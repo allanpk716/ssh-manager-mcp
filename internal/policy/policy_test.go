@@ -835,3 +835,53 @@ func TestEvaluate_ShellMismatchUsesEffectiveRuleSet(t *testing.T) {
 		t.Fatalf("disabled SHELL-MISMATCH still fired: %+v", got)
 	}
 }
+
+// TestEvaluate_PowerShellIdiomsSurvivePosixCrossJudgement:PowerShell 的
+// 惯用写法(字符串格式化操作符 -f、{0:yyyy-MM-dd} 日期格式串)在按
+// POSIX 语法试判时会解析失败,随后落进危险命令名兜底;兜底必须按命令
+// 词边界匹配,不能把日期串里的 “-dd ” 当成 dd 命令,否则整条命令被
+// SHELL-MISMATCH 误判需确认(train3060 实例,2026-12-24)。
+func TestEvaluate_PowerShellIdiomsSurvivePosixCrossJudgement(t *testing.T) {
+	t.Run("日期格式串里的 dd 不再触发试判拦截", func(t *testing.T) {
+		command := `Get-ChildItem 'C:\Users\allan716\AppData\Local\wsl\*\ext4.vhdx' | ForEach-Object { '{0}  created={1:yyyy-MM-dd}  lastwrite={2:yyyy-MM-dd HH:mm}  {3:N1} GB' -f $_.Directory.Name, $_.CreationTime, $_.LastWriteTime, ($_.Length/1GB) }`
+		got := Evaluate(models.ShellPowerShell, command, nil)
+		if got.Disposition != DispositionAllow {
+			t.Fatalf("Evaluate(PowerShell, 管道命令) = %+v, want 放行", got)
+		}
+	})
+	t.Run("解析失败文本里真正的 dd 命令仍然兜底命中", func(t *testing.T) {
+		got := evalPOSIX(t, `dd if=/dev/zero "$(broken`)
+		if got.Disposition != DispositionConfirmRequired {
+			t.Fatalf("got %+v, want 需确认", got)
+		}
+	})
+}
+
+// TestContainsDangerousNameCommandWordBoundary:危险命令名兜底按命令词
+// 边界匹配——词首须落在文本开头、空白或 ;、|、&、(、/ 之后;裸命令名
+// 的词尾不得被词字符延续。
+func TestContainsDangerousNameCommandWordBoundary(t *testing.T) {
+	tests := []struct {
+		name    string
+		command string
+		want    bool
+	}{
+		{"行首 dd 命中", `dd if=/dev/zero of=/dev/sda`, true},
+		{"路径前缀 dd 命中", `/sbin/dd if=/dev/zero`, true},
+		{"管道后的 rm 命中", `echo list | rm -rf /tmp/x`, true},
+		{"日期格式串里的 dd 不命中", `{2:yyyy-MM-dd HH:mm}`, false},
+		{"连字符延续的 rm 不命中", `train-rm backup`, false},
+		{"英文单词里的 shred 不命中", `unshredded papers`, false},
+		{"mkfs.ext4 的词尾在点号处成立", `mkfs.ext4 "$(broken`, true},
+		{"词尾延续的 mkfs 不命中", `mkfs2 notes`, false},
+		{"重定向标记不受词首边界限制", `2> /dev/sda`, true},
+		{"行首短语 iptables -F 命中", `iptables -F "$(broken`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := containsDangerousName(tt.command); got != tt.want {
+				t.Fatalf("containsDangerousName(%q) = %v, want %v", tt.command, got, tt.want)
+			}
+		})
+	}
+}

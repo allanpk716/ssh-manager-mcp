@@ -403,12 +403,65 @@ var dangerousNameMarkers = []string{
 	"docker system prune", "systemctl stop ssh", "-setremotelogin",
 }
 
-// containsDangerousName 报告文本里是否出现任何危险命令名标记。
+// containsDangerousName 报告文本里是否以命令词形态出现任何危险命令名
+// 标记。纯子串包含会把数据内容误认成命令——PowerShell 的日期格式串
+// “{2:yyyy-MM-dd HH:mm}”里就有 “dd ” 子串,曾让按 POSIX 语法试判的
+// 管道命令整条改判需确认。因此每个命中处还要求词首落在命令起点边界
+// (文本开头、空白、;、|、&、( 或 /),裸命令名(不以空白结尾、内部
+// 无空白的标记)再要求词尾不被字母数字下划线连字符延续。
 func containsDangerousName(command string) bool {
 	for _, m := range dangerousNameMarkers {
-		if strings.Contains(command, m) {
-			return true
+		from := 0
+		for from <= len(command) {
+			i := strings.Index(command[from:], m)
+			if i < 0 {
+				break
+			}
+			i += from
+			if markerAtCommandWord(command, m, i) {
+				return true
+			}
+			from = i + 1
 		}
 	}
 	return false
+}
+
+// markerAtCommandWord 报告标记在 command[at:] 处的命中是否具备命令词
+// 边界:词首前一个字符是命令起点;裸命令名还要求词尾之后不是词字符
+// 的延续。以非词字符开头的标记(如 “> /dev/”)本身就能锚定重定向
+// 写法,不参与词首边界判断。
+func markerAtCommandWord(command, marker string, at int) bool {
+	if isMarkerWordByte(marker[0]) && !atCommandStartBoundary(command, at) {
+		return false
+	}
+	if marker[len(marker)-1] == ' ' || marker[len(marker)-1] == '\t' ||
+		strings.ContainsAny(marker, " \t") {
+		return true
+	}
+	end := at + len(marker)
+	return end >= len(command) || !isMarkerWordByte(command[end])
+}
+
+// atCommandStartBoundary 报告 command[at] 前一个字符是否为命令起点:
+// 文本开头、空白、;、|、&、(、/ 或引号。路径写法 “/sbin/dd”、管道与
+// 命令表分隔后的命令名,以及嵌套执行里带引号的内层命令
+// (sh -c "mkfs.ext4 …" 的内层源码片段保留引号)都落在这些位置上。
+func atCommandStartBoundary(command string, at int) bool {
+	if at == 0 {
+		return true
+	}
+	switch command[at-1] {
+	case ' ', '\t', '\n', ';', '|', '&', '(', '/', '"', '\'', '`':
+		return true
+	}
+	return false
+}
+
+// isMarkerWordByte 报告字节是否为命令名词字符:字母、数字、下划线或
+// 连字符。“mkfs.ext4” 里的 “.” 不算,所以 “mkfs” 的词尾在 “.” 处
+// 成立;“yyyy-MM-dd” 里 “dd” 前的 “-” 算词字符的延续,词首不成立。
+func isMarkerWordByte(c byte) bool {
+	return c == '-' || c == '_' ||
+		(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 }
