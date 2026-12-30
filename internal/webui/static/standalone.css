@@ -521,9 +521,8 @@
   background: transparent;
 }
 
-.home-greeting.standalone-home-greeting .primary-action {
-  width: auto;
-  flex: 0 0 auto;
+.standalone-home-greeting + .primary-action {
+  width: fit-content;
 }
 
 .more-advanced-details {

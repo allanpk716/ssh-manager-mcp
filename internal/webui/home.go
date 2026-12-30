@@ -167,7 +167,7 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 		})
 	}
 	if h.cfg.Ops != nil && h.caps.CanQueryVaultAudit {
-		rows, err := h.cfg.Ops.QueryAudit(OpsAuditQuery{Limit: 5})
+		rows, err := h.cfg.Ops.QueryAudit(OpsAuditQuery{Limit: h.homeAuditLimit()})
 		if err != nil {
 			return nil, err
 		}
@@ -340,6 +340,14 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 	return changes
 }
 
+// homeAuditLimit 单机多取一些，过滤掉自动建的权限分组后仍能凑满 5 条。
+func (h *handler) homeAuditLimit() int {
+	if h.cfg.Role == RoleStandalone {
+		return 20
+	}
+	return 5
+}
+
 func homeRecentChangesForRole(role Role, rows []OpsAuditRow) []HomeRecentChange {
 	if role == RoleStandalone {
 		return standaloneHomeRecentChanges(rows)
@@ -350,6 +358,13 @@ func homeRecentChangesForRole(role Role, rows []OpsAuditRow) []HomeRecentChange 
 func standaloneHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 	changes := make([]HomeRecentChange, 0, len(rows))
 	for _, row := range rows {
+		// 连接 AI 助手时自动建的权限分组不单独列出，已有「连接了 AI 助手」一条。
+		if strings.HasPrefix(row.Action, "profile.") && strings.HasPrefix(auditSummaryName(row.Command), "AI 助手 · ") {
+			continue
+		}
+		if len(changes) == 5 {
+			break
+		}
 		summary := standaloneAuditSummary(row)
 		if row.Status != "" && row.Status != "ok" {
 			summary += "（失败）"

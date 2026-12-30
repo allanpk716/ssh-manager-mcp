@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"sync"
@@ -316,7 +317,9 @@ func openURLInBrowser(target string) error {
 	case "darwin":
 		name = "open"
 	case "windows":
-		name = "rundll32"
+		// 用绝对路径：管理员终端的当前目录常是 System32，按名字查找会因为
+		// 命中当前目录而被 Go 拒绝执行。
+		name = filepath.Join(os.Getenv("SystemRoot"), "System32", "rundll32.exe")
 		args = []string{"url.dll,FileProtocolHandler", target}
 	default:
 		name = "xdg-open"
