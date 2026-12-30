@@ -44,6 +44,11 @@ func Initialize(target roles.Role) (Result, error) {
 	default:
 		return result, fmt.Errorf("初始化只支持单机（standalone）与权威端（server），不支持 %q", string(target))
 	}
+	if target == roles.RoleServer {
+		if err := ValidateAuthorityVaultLocation(); err != nil {
+			return result, err
+		}
+	}
 
 	state, err := roles.Load()
 	if err != nil {
@@ -98,6 +103,11 @@ func SelectRoleWithoutVault(target roles.Role) error {
 	case roles.RoleStandalone, roles.RoleServer:
 	default:
 		return fmt.Errorf("向导只支持选择单机（standalone）或权威端（server），不支持 %q", string(target))
+	}
+	if target == roles.RoleServer {
+		if err := ValidateAuthorityVaultLocation(); err != nil {
+			return err
+		}
 	}
 	state, err := roles.Load()
 	if err != nil {

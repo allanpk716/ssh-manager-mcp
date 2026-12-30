@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	errInventoryNeedVault = errors.New("本机还没有 vault：软件清单随 vault 一起存放，请先运行初始化向导（直接执行 sshmgr）")
+	errInventoryNeedVault = errVaultNotInitialized
 	errInventoryClient    = errors.New("本机是缓存客户端：软件清单在权威端维护，请在权威端执行这条命令")
 )
 

@@ -79,6 +79,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"ssh-manager-mcp/internal/buildinfo"
+	"ssh-manager-mcp/internal/machineinit"
 	"ssh-manager-mcp/internal/mcpserver"
 	"ssh-manager-mcp/internal/paths"
 	"ssh-manager-mcp/internal/store"
@@ -91,6 +92,10 @@ import (
 // name the cli installs under; this alias keeps every existing reference
 // intact (zero behavior change).
 const serveServiceName = buildinfo.ServeServiceName
+
+// serveValidateAuthorityVaultLocation 是 `serve install` 前的位置校验入口，
+// 测试注入替身，避免为了拒绝分支而构造真实服务。
+var serveValidateAuthorityVaultLocation = machineinit.ValidateAuthorityVaultLocation
 
 // serveDisplayName / serveDescription are the human-friendly metadata written
 // into the Windows service / systemd unit / launchd plist. Post-Plan-42-批1 the
@@ -330,6 +335,13 @@ func runServeInstall(cmd *cobra.Command, addr, tlsCert, tlsKey string) error {
 // stdout, the wizard passes io.Discard and renders only the error + the manual
 // elevated command.
 func installServeService(addr, tlsCert, tlsKey string, out io.Writer) error {
+	// 0. Location guard: the authority's vault must live in the system
+	//    directory. Refuse BEFORE any read or write so a user-level vault can
+	//    never be registered as a boot-started multi-machine authority.
+	if err := serveValidateAuthorityVaultLocation(); err != nil {
+		return err
+	}
+
 	// 1. Precheck: master.key must exist + be structurally usable. The service
 	//    host (often LocalSystem / root) needs to read it; if it's missing or
 	//    corrupt the service will crash-loop at boot — the worst time to find

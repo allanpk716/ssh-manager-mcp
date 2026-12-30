@@ -17,8 +17,8 @@ import (
 	"ssh-manager-mcp/internal/termdetect"
 )
 
-// errTopologyNeedVault 是「本机既没有 vault 也没有客户端缓存」的统一引导。
-var errTopologyNeedVault = errors.New("本机还没有 vault：网络拓扑随 vault 一起存放，请先运行初始化向导（直接执行 sshmgr）")
+// errTopologyNeedVault 是「本机既没有保险库也没有客户端缓存」的统一引导。
+var errTopologyNeedVault = errVaultNotInitialized
 
 // topologyStdinIsInteractive 判断标准输入是不是交互终端。删除网络需要确认；脚本
 // 场景没有交互终端，必须显式给 --yes。

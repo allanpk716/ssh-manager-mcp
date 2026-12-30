@@ -198,6 +198,59 @@ func TestEnumClearTargets_EmptyMachine(t *testing.T) {
 	}
 }
 
+// TestEnumClearTargets_UserLevelVaultKeepsClientCacheScope: with the
+// per-user vault fallback the vault directory is a CHILD of the client cache
+// directory. clear must enumerate individual client files, never delete (or
+// enumerate as a directory) the whole client cache directory.
+func TestEnumClearTargets_UserLevelVaultKeepsClientCacheScope(t *testing.T) {
+	configRoot := t.TempDir()
+	clientDir := filepath.Join(configRoot, "ssh-manager")
+	vaultDir := filepath.Join(clientDir, "vault")
+	if err := os.MkdirAll(vaultDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSHMGR_VAULT_ROOT", "")
+	t.Setenv("SSHMGR_STORE", filepath.Join(vaultDir, "store.db"))
+	t.Setenv("SSHMGR_FILEKEY_PATH", filepath.Join(vaultDir, "master.key.plain"))
+	t.Setenv("SSHMGR_CACHE_DIR", "")
+	t.Setenv("SSHMGR_CACHE_DEK", filepath.Join(vaultDir, "cache-dek.key"))
+	t.Setenv("SSHMGR_SERVE_LOG", filepath.Join(vaultDir, "serve.log"))
+	t.Setenv("SSHMGR_SERVE_CERT", "")
+	t.Setenv("SSHMGR_SERVE_KEY", "")
+	t.Setenv("SSHMGR_SERVE_MARKER", "")
+	t.Setenv("SSHMGR_CONFIG_ROOT", configRoot)
+	t.Setenv("APPDATA", configRoot)
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+	seedClearVault(t, vaultDir)
+	for _, name := range []string{"cache.bin", "cache.auth.json", "cache.meta.json"} {
+		if err := os.WriteFile(filepath.Join(clientDir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := roles.Save(roles.State{Role: roles.RoleStandalone, SetupComplete: true}); err != nil {
+		t.Fatal(err)
+	}
+	stubClearExternals(t, nil, nil)
+
+	got := enumClearTargets(roles.RoleStandalone)
+	joined := strings.Join(got, "\n")
+	for _, want := range []string{
+		filepath.Join(vaultDir, "store.db"),
+		filepath.Join(clientDir, "cache.bin"),
+		filepath.Join(clientDir, "cache.auth.json"),
+		filepath.Join(clientDir, "cache.meta.json"),
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %q in:\n%s", want, joined)
+		}
+	}
+	for _, line := range got {
+		if line == "client: "+clientDir || line == "vault: "+clientDir {
+			t.Fatalf("the client cache directory itself must never be a deletion target:\n%s", joined)
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // makeSafetyNet
 // ---------------------------------------------------------------------------

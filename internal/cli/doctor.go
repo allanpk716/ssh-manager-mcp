@@ -64,6 +64,7 @@ var errDoctorFindings = errors.New("doctor: FAIL findings detected")
 // rider 1, see checkpointWALBare); order only affects display.
 var doctorCheckFuncs = []func() []doctorCheck{
 	checkEnv,
+	checkVaultLocation,
 	checkRole,
 	checkVaultStore,
 	checkVaultKey,
@@ -81,6 +82,8 @@ var doctorCheckFuncs = []func() []doctorCheck{
 // ones override defaults BY NAME ONLY — the values may be keys/tokens and
 // must never reach the output.
 var doctorEnvSeams = []string{
+	"SSHMGR_VAULT_ROOT",
+	"SSHMGR_CONFIG_ROOT",
 	"SSHMGR_STORE",
 	"SSHMGR_FILEKEY_PATH",
 	"SSHMGR_CACHE_DIR",
@@ -96,6 +99,34 @@ var doctorEnvSeams = []string{
 	"SSHMGR_CACHE_TOKEN",
 	"SSHMGR_UPDATE_BASE",
 	"SSHMGR_MASTERKEY_HEX",
+}
+
+// checkVaultLocation reports the directory the vault actually resolves to and
+// whether that is the per-user fallback or a machine-level location. Doctor
+// reads the resolved path only; no directory is created.
+func checkVaultLocation() []doctorCheck {
+	c := doctorCheck{Name: "vault-dir"}
+	dir, err := paths.VaultDir()
+	if err != nil {
+		c.Status = statusFail
+		c.Detail = fmt.Sprintf("vault dir unresolvable: %v", err)
+		c.Fix = "check SSHMGR_VAULT_ROOT / SSHMGR_CONFIG_ROOT and the user configuration directory"
+		return []doctorCheck{c}
+	}
+	userLevel, err := paths.VaultDirIsUserLevel()
+	if err != nil {
+		c.Status = statusFail
+		c.Detail = fmt.Sprintf("vault dir level unresolvable: %v", err)
+		c.Fix = "check SSHMGR_CONFIG_ROOT and the user configuration directory"
+		return []doctorCheck{c}
+	}
+	c.Status = statusPass
+	level := "system-level"
+	if userLevel {
+		level = "user-level"
+	}
+	c.Detail = fmt.Sprintf("vault dir: %s (%s)", dir, level)
+	return []doctorCheck{c}
 }
 
 // checkEnv reports the SSHMGR_* overrides in effect: the group gets one INFO
