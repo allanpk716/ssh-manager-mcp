@@ -84,7 +84,7 @@ sshmgr init --role standalone
 
 ## Step 2：加第一台服务器
 
-> 💡 不想背命令行？**Step 2-4（加服务器/建 profile/发 token）都可以在 Web UI 里完成**：`sshmgr ui` 打开页面——服务器页导入并逐台补全 SSH 配置，访问页建 Profile、授权与签发项目令牌（token 一次性展示并带复制按钮；不在 `~/.ssh/config` 里的新机器用下面的 `servers add` 命令录入）。页面走查看 [README「Web 管理界面」](../README.md#web-管理界面sshmgr-ui) 与 [web-ui-single-machine.md](./web-ui-single-machine.md)；概念分不清时翻 [concepts.md](./concepts.md)。
+> 💡 不想背命令行？单机用户运行 `sshmgr ui`，在页面里「添加服务器 → 连接 AI 助手」就等于下面的 Step 2-4，见 [web-ui-single-machine.md](./web-ui-single-machine.md)。本篇是命令行完整流程；概念分不清时翻 [concepts.md](./concepts.md)。
 
 ```bash
 sshmgr servers add \
@@ -131,7 +131,7 @@ sshmgr profiles grant team-a gpu          # 可一次 grant 多台：... team-a 
 
 `sshmgr profiles ls` 能看到每个 profile 里 grant 了几台 server。
 
-**Web UI 等价**：`sshmgr ui` → 「访问」→「Profile」页：表单填名称「新增」，行内「调整授权」勾选服务器保存。
+**浏览器等价**：单机在「AI 助手」页连接时直接勾选服务器即可；要单独管理权限分组，走「更多 → 高级功能」。
 
 > **为什么要有 profile？** 它是“一组服务器”。你给某个 agent 的门禁卡（project）绑一个 profile，它就只能碰这组里的机器。多 agent 隔离靠的就是“不同 agent 绑不同 profile”。详见 [agent-access.md](./agent-access.md)。
 
@@ -155,7 +155,7 @@ Token (shown once): eyJ...（一长串）
 - **马上把这段记下来**（密码管理器里）。token 之后再也查不到明文（库里只存它的 hash）。
 - 如果你弄丢了，别慌：`sshmgr projects rotate my-agent` 会换发一个新 token（旧 token 立刻失效），详见 [agent-access.md](./agent-access.md)。
 
-**Web UI 等价**：`sshmgr ui` → 「访问」→「项目令牌」页：填名称、选绑定 profile，「签发」后进入 token 一次性展示页（令牌与 `.mcp.json` 片段各带「复制」按钮）。
+**浏览器等价**：单机在「AI 助手」页点「连接 AI 助手」，选好工具和服务器后按页面提示完成。
 
 ---
 
@@ -391,7 +391,7 @@ sshmgr serve uninstall     # 停 service + 注销（不删 vault 数据）
 |---|---|
 | `本机还没有初始化 sshmgr` | 运行 `sshmgr ui`（浏览器向导）或 `sshmgr init --role standalone`。 |
 | `vault locked: run sshmgr unlock` | 数据库在，但主密钥文件 `master.key.plain` 找不到或读不了。先跑 `sshmgr doctor` 看实际目录与文件状态；从备份恢复主密钥文件，或换回有权限的用户。 |
-| `harden ACL on master key ...: needs admin`（Windows） | 首次写 `master.key.plain` 时设 ACL 失败——用 admin 跑 `unlock` 或 `serve install`（ACL 是 L1+ 唯一保护层，必须能设）。 |
+| `harden ACL on master key ...`（Windows） | 设置主密钥文件权限失败。单机版普通用户即可初始化；若数据目录是以前用管理员身份创建的，请用同一身份运行。 |
 | `master key not found: run 'sshmgr unlock' in an interactive session first`（`serve install`） | 还没 `unlock` 就装 service。先 admin 跑 `unlock` 生成 master.key，再 `serve install`。 |
 | agent 报 `server is not in your profile` | 你让它操作的 server 不在它 project 绑定的 profile 里。用 `sshmgr projects show <name>` 核对。 |
 | agent 看不到 sudo / `has_sudo=false` | 加服务器时没给 `--sudo-password`。用 `sshmgr servers edit <name> --sudo-password '...'` 补上。 |
