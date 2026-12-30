@@ -106,7 +106,7 @@ func TestServerWizardDeviceContextKeepsExistingMachine(t *testing.T) {
 
 	page := serversGet(t, h, cookie, "/ui/servers/new?device="+url.QueryEscape("工作站"))
 	for _, want := range []string{
-		"将新增到机器 工作站 上的另一个账号",
+		"沿用同一台机器", "工作站",
 		`name="device_choice" value="existing"`,
 		`name="existing_device" value="工作站"`,
 	} {
@@ -395,12 +395,20 @@ func TestServerWizardFailedTestReturnsToSavedEntryEditor(t *testing.T) {
 	h, cookie := newServersTestHandlerWithConnectionTester(t, RoleStandalone, store, &stubServerWriter{}, tester)
 
 	page := serversGet(t, h, cookie, "/ui/servers/new/test?server=srv-new&task=task-1")
-	want := `href="/ui/servers/srv-new?tab=connection&amp;edit=1"`
+	want := `href="/ui/servers/new?server=srv-new&amp;task=task-1"`
 	if !strings.Contains(page, want) {
-		t.Fatalf("连接测试失败后应返回已保存服务器条目的编辑入口，缺少 %q：%s", want, page)
+		t.Fatalf("连接测试失败后应返回修改表单入口，缺少 %q：%s", want, page)
 	}
 	if strings.Contains(page, `href="/ui/servers/new"`) {
 		t.Fatalf("连接测试失败后不得再进入会重复新建的入口：%s", page)
+	}
+	for _, want := range []string{"这台服务器已保存，改好后再测一次即可", ">返回修改<", "技术细节"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("失败页缺少 %q：%s", want, page)
+		}
+	}
+	if !strings.Contains(page, `<details class="tech-details">`) {
+		t.Fatalf("失败页技术细节应默认折叠：\n%s", page)
 	}
 }
 
@@ -442,8 +450,8 @@ func TestServerAddResultUsesStoredFactsInsteadOfQueryParameters(t *testing.T) {
 			t.Fatalf("结果页不得把网址查询参数当事实显示，包含 %q：%s", banned, page)
 		}
 	}
-	if !strings.Contains(page, "真实设备") || !strings.Contains(page, "未授权") {
-		t.Fatalf("结果页应显示存储中的设备与授权状态：%s", page)
+	if !strings.Contains(page, "web 已添加") || !strings.Contains(page, "下一步：连接 AI 助手") {
+		t.Fatalf("单机结果页应显示完成内容与下一步：%s", page)
 	}
 }
 
@@ -462,9 +470,6 @@ func TestServerWizardTestRunningReusesSharedResult(t *testing.T) {
 		"正在连接…",
 		`hx-get="/ui/servers/new/test?server=srv-new&amp;task=task-1"`,
 		`hx-trigger="every 1s"`,
-		"返回修改连接信息",
-		"先看服务器详情",
-		"shell 未验证，条目保持默认 POSIX。",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("进行中的新增向导测试页缺少 %q：\n%s", want, page)
@@ -506,9 +511,9 @@ func TestServerWizardTestSuccessReusesSharedResult(t *testing.T) {
 
 	page := serversGet(t, h, cookie, "/ui/servers/new/test?server=srv-new&task=task-1")
 	for _, want := range []string{
+		"wizard 已添加", "下一步：连接 AI 助手",
 		`class="connection-test-result is-succeeded"`,
 		"已连上 · 用的地址 192.0.2.20（家A局域网）· 耗时 42 毫秒",
-		"继续选择地点",
 		"SHA256:test-host-key",
 		"首次连接已记录主机密钥锚",
 		"无法判定 shell 类型，未猜测；请人工确认后修改标注。",
@@ -555,6 +560,7 @@ func TestServerWizardTestFailuresReusesSharedResult(t *testing.T) {
 
 		page := serversGet(t, h, cookie, "/ui/servers/new/test?server=srv-new&task=task-1")
 		for _, want := range []string{
+			"这台服务器已保存，改好后再测一次即可", ">返回修改<",
 			`class="connection-test-result is-failed"`,
 			"连不上</strong> · " + item.label,
 			"请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。",
@@ -563,10 +569,8 @@ func TestServerWizardTestFailuresReusesSharedResult(t *testing.T) {
 			"家A局域网",
 			"192.0.2.20",
 			item.label + " · 耗时 23 毫秒",
-			"返回修改连接信息",
 			"已从服务器条目 sibling 复制同端口主机密钥锚",
-			"同一设备、同一端口的其他服务器条目主机密钥锚不一致，未复制；请手工确认后锚定。",
-			"shell 未验证，条目保持默认 POSIX。",
+			"同一设备、同一端口的其他服务器条目主机密钥锚不一致，未复制。",
 		} {
 			if !strings.Contains(page, want) {
 				t.Fatalf("失败原因 %s 的新增向导测试页缺少 %q：\n%s", item.name, want, page)

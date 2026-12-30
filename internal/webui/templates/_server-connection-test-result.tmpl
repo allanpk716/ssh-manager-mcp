@@ -6,7 +6,7 @@
 <span>正在连接…</span>
 {{else if .Succeeded}}
 <span class="connection-test-icon" aria-hidden="true">✓</span>
-<span class="connection-test-main">已连上 · 用的地址 {{.SuccessAddress}}{{if .SuccessNetworkLabel}}（{{.SuccessNetworkLabel}}）{{end}}· 耗时 {{.Duration.Milliseconds}} 毫秒</span>
+<span class="connection-test-main">{{if .PlainSuccessSummary}}已连上 · 耗时 {{.Duration.Milliseconds}} 毫秒{{else}}已连上 · 用的地址 {{.SuccessAddress}}{{if .SuccessNetworkLabel}}（{{.SuccessNetworkLabel}}）{{end}}· 耗时 {{.Duration.Milliseconds}} 毫秒{{end}}</span>
 {{else}}
 <span class="connection-test-icon" aria-hidden="true">✗</span>
 <span class="connection-test-main"><strong>连不上</strong> · {{.FailureLabel}}</span>

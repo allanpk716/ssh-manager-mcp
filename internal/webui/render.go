@@ -51,6 +51,7 @@ type pageData struct {
 	ServerDetailPage                  *serverDetailPageView
 	ServerConnectionTest              *ServerConnectionTestResultView
 	ServerConnectionTestUpdateHeader  bool
+	ServerConnectionTestHeaderShort   bool
 	ServerEdit                        *serverEditView
 	ServerDeletePreview               *ServerDeletePreviewView
 	ServerDeleteNotice                string

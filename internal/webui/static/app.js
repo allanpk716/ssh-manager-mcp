@@ -1303,6 +1303,28 @@
     });
   }
 
+  // 单机详情页：旧链接带 #server-card-… 锚点指向折叠的高级信息时自动展
+  // 开；锚点指向顶部卡片时不打扰。
+  function initServerDetailAdvancedAnchor() {
+    var advanced = document.querySelector("[data-server-advanced-info]");
+    if (advanced === null) {
+      return;
+    }
+    function expandForHash() {
+      var hash = window.location.hash;
+      var cardMatch = /^#server-card-([a-z-]+)$/.exec(hash);
+      if (
+        (cardMatch !== null && cardMatch[1] !== "connection" && cardMatch[1] !== "description") ||
+        hash === "#server-advanced-actions"
+      ) {
+        advanced.open = true;
+      }
+    }
+    window.addEventListener("hashchange", expandForHash);
+    expandForHash();
+  }
+
+  initServerDetailAdvancedAnchor();
   initServerDetailDrawer();
   document
     .querySelectorAll("[data-server-detail-address-editor]")

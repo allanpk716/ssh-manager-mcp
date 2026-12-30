@@ -129,8 +129,9 @@ func TestServerDetailShowsOneColumnCardsAndLegacyTabRedirects(t *testing.T) {
 	}
 
 	labels := []string{
-		`aria-label="连接"`, `<h2>地点</h2>`, `<h2>地址</h2>`, `<h2>说明</h2>`,
-		`<h2>同一台机器上的其他账号</h2>`, `<h2>授权</h2>`, `<h2>软件清单</h2>`,
+		`aria-label="连接"`, `<h2>谁能用</h2>`, `<h2>给 AI 看的说明</h2>`, `<h2>删除</h2>`,
+		`<summary>高级信息与设置</summary>`, `<h2>地点</h2>`, `<h2>地址</h2>`,
+		`<h2>同一台机器上的其他账号</h2>`, `<h3>机密项</h3>`, `<h2>软件清单</h2>`,
 		`<h2>高级操作</h2>`,
 	}
 	position := 0
@@ -147,9 +148,9 @@ func TestServerDetailShowsOneColumnCardsAndLegacyTabRedirects(t *testing.T) {
 
 	for _, testCase := range []struct{ oldPath, want string }{
 		{"/ui/servers/srv-fine?tab=connection", "/ui/servers/srv-fine"},
-		{"/ui/servers/srv-fine?tab=addresses", "/ui/servers/srv-fine"},
-		{"/ui/servers/srv-fine?tab=authorization", "/ui/servers/srv-fine"},
-		{"/ui/servers/srv-fine?tab=software", "/ui/servers/srv-fine"},
+		{"/ui/servers/srv-fine?tab=addresses", "/ui/servers/srv-fine?advanced=open"},
+		{"/ui/servers/srv-fine?tab=authorization", "/ui/servers/srv-fine?advanced=open"},
+		{"/ui/servers/srv-fine?tab=software", "/ui/servers/srv-fine?advanced=open"},
 		{"/ui/servers/srv-fine?tab=connection&edit=1", "/ui/servers/srv-fine?edit=connection"},
 		{"/ui/servers/srv-fine?tab=addresses&location=1", "/ui/servers/srv-fine?edit=location"},
 		{"/ui/servers/srv-fine?edit=1", "/ui/servers/srv-fine?edit=connection"},
@@ -281,7 +282,7 @@ func TestServerDetailAccountsCardAndNoteEditor(t *testing.T) {
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		"同一台机器上的其他账号", `href="/ui/servers/srv-other"`, "other-account", "backup",
-		"每晚备份任务使用", "上次测试：", "已连上", `href="/ui/servers/srv-fine?edit=accounts"`,
+		"每晚备份任务使用", "上次测试：", "row-state is-succeeded", `href="/ui/servers/srv-fine?edit=accounts"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("同机账号卡片缺少 %q：\n%s", want, body)
@@ -437,8 +438,9 @@ func TestServerDetailUnifiedPageShowsCardsAndFields(t *testing.T) {
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		`id="server-card-connection"`, `href="/ui/servers/srv-fine?edit=connection"`,
-		"连接", "登录用户", "root", "端口", "认证方式", "密码",
-		"sudo 密码", "主机密钥指纹", "shell 类型",
+		"连接", "用户名", "root", "端口", "登录方式", "密码",
+		"sudo 密码", "主机密钥指纹", "系统类型",
+		`aria-label="给 AI 看的说明"`, "写在这里的内容 AI 都能看到，不要写密码",
 		`action="/ui/servers/srv-fine/test"`, "测试连接",
 		`id="server-card-location"`, `href="/ui/servers/srv-fine?edit=location"`,
 		`class="location-value"`, "机房", "地点登记在机器上",
@@ -1068,6 +1070,10 @@ func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
 		servers: store, writer: &stubServerWriter{},
 		access: &stubAccessStore{
+			profiles: []AccessProfileSummary{{
+				ID: "profile-1", Name: "全部",
+				Projects: []AccessReference{{Name: "写作助手", Status: "active"}},
+			}},
 			clients: []ClientSummary{{
 				ID: "client-1", Name: "laptop-client", ProfileID: "profile-1", ProfileName: "全部",
 			}},
@@ -1077,12 +1083,12 @@ func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		`id="server-card-authorization"`,
-		"Profile", "机密项", "共享存储",
+		"下一步：核对改动", "机密项", "共享存储",
 		`class="resource-name"`, `API_TOKEN`, `class="resource-note"`, "接口令牌第一行",
 		"环境变量 $API_TOKEN", "最近写入 /srv/app/.env",
 		`name="cell__secret-1__srv-fine"`,
 		`action="/ui/secrets/authorization/preview"`, `name="return_to" value="/ui/servers/srv-fine"`,
-		"能看到这台服务器的客户端", "laptop-client",
+		"写作助手", `aria-label="谁能用"`,
 		`action="/ui/servers/profile-authorization/preview"`, `name="profile" value="profile-1"`,
 		"由 NAS 提供", "/mnt/sshmgr/datasets",
 		"数据集备份第一行",
@@ -1374,7 +1380,7 @@ func TestServerDetailShowsPersistedConnectionTestResult(t *testing.T) {
 	})
 	page := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
-		`id="server-last-test"`, "上次测试：", "已连上", "已连上 · 用的地址 192.0.2.10（办公网）· 耗时 42 毫秒",
+		`id="server-last-test"`, "上次测试：", "已连上 · 耗时 42 毫秒",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("持久连接测试结果回显缺少 %q：\n%s", want, page)

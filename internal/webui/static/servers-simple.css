@@ -1,0 +1,289 @@
+/* 单机版服务器页的简化样式。只叠加在 app.css 之上，不改它的规则；
+   同名选择器以本文件后加载为准。 */
+
+/* .auth-fields 用 display: grid 覆盖了浏览器的 [hidden] 默认样式，
+   导致「暂不填写」时密码框仍然露出。这里用通用规则恢复 hidden 语义，
+   所有角色都受益。 */
+[hidden] {
+  display: none !important;
+}
+
+/* 单机新增：地址与端口同一行，窄屏自动换行。 */
+.wizard-connection-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(96px, 1fr);
+  gap: 12px;
+}
+
+.server-wizard-simple fieldset {
+  margin: 0 0 14px;
+}
+
+.server-wizard-simple legend {
+  margin-bottom: 10px;
+}
+
+.server-wizard-simple .auth-segments {
+  margin-bottom: 10px;
+}
+
+@media (max-width: 480px) {
+  .wizard-connection-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.wizard-intro {
+  margin: 0 0 12px;
+  color: var(--color-muted);
+}
+
+.wizard-import-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.wizard-readonly-address {
+  display: grid;
+  gap: 6px;
+}
+
+.wizard-current-address {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.wizard-readonly-address .secondary-button {
+  justify-self: start;
+}
+
+.auth-segment.auth-segment-muted {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.form-help {
+  margin: -6px 0 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* 单机连接测试失败页：先说结论，技术细节折叠。 */
+.wizard-failure-headline {
+  margin: 0;
+  color: #b42318;
+  font-size: 22px;
+  line-height: 30px;
+}
+
+.wizard-failure-advice {
+  margin: 6px 0 0;
+  color: var(--color-text);
+}
+
+.wizard-saved-note {
+  margin: 6px 0 0;
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.tech-details {
+  margin-top: 12px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 10px;
+  background: var(--color-panel);
+}
+
+.tech-details > summary {
+  min-height: 44px;
+  padding: 0 12px;
+  line-height: 44px;
+  cursor: pointer;
+  color: var(--color-muted);
+  font-weight: 650;
+}
+
+.tech-details-body {
+  padding: 0 12px 12px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+/* 用行高垂直居中；改成弹性布局会丢掉折叠箭头。 */
+.server-wizard-simple .more-options > summary,
+.server-advanced-info > summary {
+  line-height: 44px;
+}
+
+/* 完成页。 */
+.server-add-complete .inline-form {
+  margin-top: 12px;
+}
+
+/* 单机列表：AI 助手行、低调的多选按钮、空状态。 */
+.server-assistant-line {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid #f0f1f3;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.server-assistant-line strong {
+  color: var(--color-text);
+}
+
+.server-assistant-line a {
+  color: var(--color-accent);
+}
+
+.quiet-button {
+  border: 0;
+  background: transparent;
+  color: var(--color-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.server-empty-state {
+  display: grid;
+  gap: 12px;
+  padding: var(--space-large) var(--space-medium);
+  border: 1px dashed var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  text-align: center;
+}
+
+.server-empty-state p {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.server-empty-state .inline-form {
+  justify-content: center;
+}
+
+.card-test-form {
+  margin: 0;
+}
+
+.card-test-form .text-button {
+  min-height: 44px;
+}
+
+/* 单机列表卡片底部操作统一字号、基线与触控高度。 */
+.server-list-page.standalone .server-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.server-list-page.standalone .server-row-actions a,
+.server-list-page.standalone .server-row-actions .text-button {
+  color: var(--color-accent);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.server-list-page.standalone .server-row-actions a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+}
+
+/* 单机详情：顶部四块 + 高级信息折叠。 */
+.server-advanced-info {
+  margin-top: 4px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.server-advanced-info > summary {
+  min-height: 48px;
+  padding: 0 14px;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.server-advanced-info-body {
+  display: grid;
+  gap: 12px;
+  padding: 4px 14px 14px;
+}
+
+.assistant-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.assistant-row + .assistant-row {
+  border-top: 1px solid #f0f1f3;
+}
+
+.assistant-copy {
+  min-width: 0;
+}
+
+.assistant-names {
+  display: block;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+
+.assistant-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.ai-note-warning {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 10px;
+  background: var(--color-warning-background);
+  color: var(--color-warning-text);
+  font-size: 13px;
+  line-height: 21px;
+}
+
+.danger-card-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border: 1px solid var(--color-danger-border);
+  border-radius: 10px;
+  color: #dc2626;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+/* 通用表单按钮样式优先级更高，单机新增页的主按钮在这里恢复实心。 */
+.server-wizard-simple .wizard-actions button.primary-button {
+  background: var(--color-accent);
+  color: #fff;
+}

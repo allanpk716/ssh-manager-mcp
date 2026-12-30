@@ -5,15 +5,13 @@ import (
 	"testing"
 )
 
-func TestStandaloneServerPageDoesNotShowNextSteps(t *testing.T) {
-	access := &nextStepAccessStore{
-		profiles: []AccessProfileSummary{{ID: "profile-1", Name: "运维"}},
-		projects: []AccessProjectSummary{{ID: "project-1", Name: "agent"}},
-	}
+func TestStandaloneServersDoNotShowNextSteps(t *testing.T) {
+	access := &nextStepAccessStore{}
 	handler, startup, err := New(Config{
 		Role:    RoleStandalone,
 		Servers: &stubServerSource{rows: []ServerRow{{ID: "srv-1", Name: "web"}}},
-		Access:  access, Port: 18080,
+		Access:  access,
+		Port:    18080,
 	})
 	if err != nil {
 		t.Fatalf("构造单机 Web UI 失败：%v", err)
@@ -22,9 +20,12 @@ func TestStandaloneServerPageDoesNotShowNextSteps(t *testing.T) {
 	cookie := session.Cookies()[0]
 	session.Body.Close()
 
-	body := readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/servers/"))
-	if strings.Contains(body, "下一步引导") || strings.Contains(body, "录服务器") || strings.Contains(body, "建 Profile") {
-		t.Fatalf("单机服务器页不应再显示旧下一步引导：\n%s", body)
+	resp := doGetWithCookie(t, handler, cookie, "/ui/servers/")
+	defer resp.Body.Close()
+	body := readResponseBody(t, resp)
+	if strings.Contains(body, "下一步引导") || strings.Contains(body, "建 Profile 并授权") ||
+		strings.Contains(body, "建项目并取令牌") {
+		t.Fatalf("单机服务器页不应显示旧下一步引导卡片：\n%s", body)
 	}
 }
 

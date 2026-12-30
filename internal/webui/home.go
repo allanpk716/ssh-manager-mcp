@@ -75,7 +75,11 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 	attentionCount := 0
 	attentionNames := make([]string, 0, 2)
 	for _, server := range servers {
-		if len(server.AttentionReasons) == 0 {
+		reasons := server.AttentionReasons
+		if h.cfg.Role == RoleStandalone {
+			reasons = standaloneListEntryAttentionReasons(reasons, server.ConnectionTest)
+		}
+		if len(reasons) == 0 {
 			continue
 		}
 		attentionCount++

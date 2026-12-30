@@ -49,6 +49,32 @@ type serverWizardView struct {
 	ReturnTo         string
 	NeedsReverify    bool
 	ReverifyPath     string
+	// Standalone 表示使用单机角色的简化新增流程；从网络拓扑进入
+	//（return_to 非空）时仍走完整流程，此时为假。
+	Standalone bool
+	// HasNetworks 表示登记过物理或虚拟局域网；单机表单据此决定是否显示
+	// 网络下拉与「再添加一个地址」。
+	HasNetworks bool
+	// AssistantRows 是测试成功后「允许哪些 AI 助手使用这台服务器」的行，
+	// 只含有 AI 助手在用的权限分组（Profile）。
+	AssistantRows []serverAssistantRow
+	// AddResult 携带没有 AI 助手时直接显示的完成页数据。
+	AddResult *ServerAddResultView
+	// FailureHeadline 与 FailureAdvice 是失败页的大白话标题与建议。
+	FailureHeadline string
+	FailureAdvice   string
+	// EditServerID 非空表示失败后「返回修改」的编辑模式：表单提交更新
+	// 已保存的服务器条目，而不是再新增一条。
+	EditServerID      string
+	EditRevision      int64
+	EditHasCredential bool
+	// EditAddressReadOnly 为真表示当前地址登记在网络成员上，不在新增表
+	// 单里修改；页面显示实际地址并链接到详情页的地址编辑入口。
+	EditAddressReadOnly bool
+	// FixPath 是失败页「返回修改」按钮的地址；TestPath 是编辑模式取消
+	// 链接回到测试页的地址。
+	FixPath  string
+	TestPath string
 }
 
 // ConnectionTestResult 返回共享结果片段使用的页面数据。新增向导的进行中
@@ -74,9 +100,36 @@ func (h *handler) handleServerWizardStartGet(w http.ResponseWriter, r *http.Requ
 	if sess := h.currentSession(r); sess != nil {
 		h.setServerAddDraft(sess, nil)
 	}
+	// 单机连接测试失败后的「返回修改」：按已保存条目回填表单，提交时
+	// 更新同一条目，不把 owner 丢到详情页。
+	if serverID := strings.TrimSpace(r.URL.Query().Get("server")); serverID != "" && h.cfg.Role == RoleStandalone {
+		detail := h.serverWizardDetail(w, r, serverID)
+		if detail == nil {
+			return
+		}
+		var topology *TopologyData
+		if h.cfg.Topology != nil {
+			var err error
+			if topology, err = h.cfg.Topology.Topology(h.requestClientInstance(r), ""); err != nil {
+				h.renderError(w, r, http.StatusInternalServerError, "读取新增选项失败", "读取地点与网络失败，请稍后重试。")
+				return
+			}
+		}
+		currentAddress := detail.Host
+		if currentAddress == "" {
+			currentAddress = h.serverPreferredNetworkAddress(r, detail)
+		}
+		h.renderServerWizardStartForEdit(
+			w, r, standaloneFixForm(detail, currentAddress), detail, "", http.StatusOK, topology,
+		)
+		return
+	}
 	form := defaultServerAddForm()
 	form.AddressNetworks = []string{"other"}
 	form.AddressValues = []string{""}
+	if h.cfg.Role == RoleStandalone {
+		form.CredentialAction = "password"
+	}
 	var topology *TopologyData
 	if h.cfg.Topology != nil {
 		var err error
@@ -136,10 +189,31 @@ func applyServerWizardContext(form *ServerAddForm, query url.Values, topology *T
 func (h *handler) renderServerWizardStart(
 	w http.ResponseWriter, r *http.Request, form *ServerAddForm, notice string, status int, topology *TopologyData,
 ) {
+	h.renderServerWizardStartForEdit(w, r, form, nil, notice, status, topology)
+}
+
+// renderServerWizardStartForEdit 渲染单机或权威端的新增表单；fixDetail 非
+// 空时按单机「返回修改」模式渲染，提交会更新这条已保存的服务器条目。
+func (h *handler) renderServerWizardStartForEdit(
+	w http.ResponseWriter, r *http.Request, form *ServerAddForm, fixDetail *ServerDetailView,
+	notice string, status int, topology *TopologyData,
+) {
 	view := &serverWizardView{Form: form, ReturnTo: form.ReturnTo}
 	if topology != nil {
 		view.Networks = topology.Networks
 		view.MachineAddresses = wizardMachineAddresses(topology)
+	}
+	if fixDetail != nil {
+		view.EditServerID = fixDetail.ID
+		view.EditRevision = fixDetail.Revision
+		view.EditHasCredential = fixDetail.CredentialType != ""
+		view.EditAddressReadOnly = fixDetail.Host == "" && len(form.AddressValues) > 0 && form.AddressValues[0] != ""
+		view.TaskID = firstNonEmpty(r.URL.Query().Get("task"), r.PostFormValue("task_id"))
+		view.TestPath = serverWizardTestPath + "?" + serverWizardStateQuery(fixDetail.ID, view.TaskID, false, form.ReturnTo).Encode()
+	}
+	if h.cfg.Role == RoleStandalone {
+		view.Standalone = true
+		view.HasNetworks = len(view.Networks) > 0
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
 		view.NeedsReverify = true
@@ -188,6 +262,11 @@ func (h *handler) handleServerWizardStartPost(w http.ResponseWriter, r *http.Req
 	if (r.PostFormValue("same_machine") == "1" || form.DeviceChoice == "existing") && form.ExistingDeviceName != "" {
 		form.DeviceChoice = "existing"
 	}
+	// 单机失败后的「返回修改」提交：更新已保存条目并重新测试。
+	if serverID := strings.TrimSpace(r.PostFormValue("server_id")); serverID != "" && h.cfg.Role == RoleStandalone {
+		h.handleServerWizardFixPost(w, r, serverID, form)
+		return
+	}
 	var topology *TopologyData
 	if h.cfg.Topology != nil {
 		var err error
@@ -219,7 +298,13 @@ func (h *handler) handleServerWizardStartPost(w http.ResponseWriter, r *http.Req
 		h.renderServerWizardStart(w, r, &form, "已清除暂存的登录凭据，请重新填写后再保存。", http.StatusOK, topology)
 		return
 	}
-	fieldErrors = append(fieldErrors, serverWizardStartErrors(form)...)
+	if h.cfg.Role == RoleStandalone && form.Name == "" {
+		// 单机允许不填名称：用地址当名称，重名自动加序号；权威端名称仍必填。
+		if base := serverAddNameBase(form); base != "" {
+			form.Name = h.uniqueServerName(r, base)
+		}
+	}
+	fieldErrors = append(fieldErrors, serverWizardStartErrorsForRole(form, h.cfg.Role != RoleStandalone)...)
 	if len(fieldErrors) > 0 {
 		h.renderServerWizardStart(w, r, &form, strings.Join(fieldErrors, " "), http.StatusBadRequest, topology)
 		return
@@ -284,10 +369,12 @@ func registeredWizardAddresses(form ServerAddForm) ([]string, []string) {
 	return networks, addresses
 }
 
-func serverWizardStartErrors(form ServerAddForm) []string {
+func serverWizardStartErrorsForRole(form ServerAddForm, nameRequired bool) []string {
 	var errors []string
-	if form.Name == "" || form.User == "" {
+	if nameRequired && (form.Name == "" || form.User == "") {
 		errors = append(errors, "名称与用户不能为空。")
+	} else if form.User == "" {
+		errors = append(errors, "用户名不能为空。")
 	}
 	if form.Port < 1 || form.Port > 65535 {
 		errors = append(errors, "端口必须在 1 到 65535 之间。")
@@ -327,6 +414,166 @@ func wizardAddressRowError(form ServerAddForm) string {
 		}
 	}
 	return ""
+}
+
+// serverAddNameBase 返回单机留空名称时生成名称的基底：优先兜底地址，
+// 其次任一填了地址的行。
+func serverAddNameBase(form ServerAddForm) string {
+	if form.Host != "" {
+		return form.Host
+	}
+	for _, address := range form.AddressValues {
+		if address != "" {
+			return address
+		}
+	}
+	return ""
+}
+
+// uniqueServerName 返回不与现有服务器条目重名的名称：基底可用时直接
+// 返回，重名时依次尝试「-2」「-3」……
+func (h *handler) uniqueServerName(r *http.Request, base string) string {
+	rows, err := h.cfg.Servers.Servers(h.requestClientInstance(r))
+	if err != nil {
+		return base
+	}
+	existing := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		existing[row.Name] = true
+	}
+	if !existing[base] {
+		return base
+	}
+	for index := 2; ; index++ {
+		candidate := base + "-" + strconv.Itoa(index)
+		if !existing[candidate] {
+			return candidate
+		}
+	}
+}
+
+// standaloneFixForm 把已保存条目的连接信息回填成单机「返回修改」表单；
+// 凭据值绝不回填，只回填类型供页面选择默认登录方式。
+func standaloneFixForm(detail *ServerDetailView, currentAddress string) *ServerAddForm {
+	form := defaultServerAddForm()
+	form.Name = detail.Name
+	form.User = detail.User
+	form.Host = currentAddress
+	form.Port = detail.Port
+	form.Shell = detail.Shell
+	if form.Shell == "" {
+		form.Shell = "auto"
+	}
+	switch detail.CredentialType {
+	case "password":
+		form.CredentialAction = "password"
+	case "private_key":
+		form.CredentialAction = "key"
+	default:
+		form.CredentialAction = "password"
+	}
+	form.AddressNetworks = []string{ServerAddressNetworkOther}
+	form.AddressValues = []string{currentAddress}
+	return form
+}
+
+// standaloneEditForm 把单机「返回修改」提交换算成连接编辑提交；没有变化
+// 的字段保持 nil，避免误清空。「auto」系统类型不能入库，等价于不改系统
+// 类型并重新探测。
+func standaloneEditForm(
+	detail *ServerDetailView, form ServerAddForm, revision int64, addressEditable bool,
+) ServerEditForm {
+	edit := ServerEditForm{CredentialAction: "keep", ExpectedRevision: revision}
+	if form.Name != "" && form.Name != detail.Name {
+		edit.Name = &form.Name
+	}
+	if form.User != "" && form.User != detail.User {
+		edit.User = &form.User
+	}
+	if addressEditable && form.Host != "" && form.Host != detail.Host {
+		edit.Host = &form.Host
+	}
+	if form.Port >= 1 && form.Port <= 65535 && form.Port != detail.Port {
+		edit.Port = &form.Port
+	}
+	if form.Shell != "" && form.Shell != "auto" && form.Shell != detail.Shell {
+		edit.Shell = &form.Shell
+	}
+	switch form.CredentialAction {
+	case "password":
+		if form.Password != "" {
+			edit.CredentialAction = "password"
+			edit.Password = form.Password
+		}
+	case "key":
+		if form.KeyContent != "" {
+			edit.CredentialAction = "key"
+			edit.KeyContent = form.KeyContent
+			edit.KeyPassphrase = form.KeyPassphrase
+		}
+	case "none":
+		edit.CredentialAction = "clear"
+	}
+	edit.SudoPassword = form.SudoPassword
+	return edit
+}
+
+// handleServerWizardFixPost 处理单机「返回修改」的提交：更新已保存条目
+// 的连接信息，重新发起连接测试并回到测试页。
+func (h *handler) handleServerWizardFixPost(w http.ResponseWriter, r *http.Request, serverID string, form ServerAddForm) {
+	detail := h.serverWizardDetail(w, r, serverID)
+	if detail == nil {
+		return
+	}
+	var topology *TopologyData
+	if h.cfg.Topology != nil {
+		var err error
+		if topology, err = h.cfg.Topology.Topology(h.requestClientInstance(r), ""); err != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "读取新增选项失败", "读取地点与网络失败，请稍后重试。")
+			return
+		}
+	}
+	revision, _ := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("revision")), 10, 64)
+	if fieldErrors := serverWizardStartErrorsForRole(form, false); len(fieldErrors) > 0 {
+		h.renderServerWizardStartForEdit(
+			w, r, &form, detail, strings.Join(fieldErrors, " "), http.StatusBadRequest, topology,
+		)
+		return
+	}
+	edit := standaloneEditForm(detail, form, revision, detail.Host != "")
+	result, conflict, err := h.cfg.ServerWriter.EditServer(detail.ID, edit, ServerWriteSource{RemoteAddress: remoteIP(r)})
+	if err != nil {
+		if isServerFormError(err) {
+			h.renderServerWizardStartForEdit(w, r, &form, detail, err.Error(), http.StatusBadRequest, topology)
+			return
+		}
+		h.renderError(w, r, http.StatusInternalServerError, "保存修改失败", "保存连接信息失败，请稍后重试。")
+		return
+	}
+	if conflict != nil {
+		currentAddress := conflict.Current.Host
+		if currentAddress == "" {
+			currentAddress = h.serverPreferredNetworkAddress(r, conflict.Current)
+		}
+		h.renderServerWizardStartForEdit(
+			w, r, standaloneFixForm(conflict.Current, currentAddress), conflict.Current,
+			"服务器条目已被其他入口修改，以下为最新值；请核对后重新提交。", http.StatusConflict, topology,
+		)
+		return
+	}
+	updated := result.Detail
+	taskID := ""
+	if h.cfg.ServerConnectionTester != nil {
+		taskID, _ = h.cfg.ServerConnectionTester.StartServerTest(
+			updated.ID, form.Shell == "" || form.Shell == "auto",
+			ServerWriteSource{RemoteAddress: remoteIP(r)}, ServerConnectionAnchor{},
+		)
+	}
+	query := url.Values{
+		"server": {updated.ID}, "task": {taskID},
+		"return_to": {form.ReturnTo}, "same_machine": {strconv.FormatBool(false)},
+	}
+	http.Redirect(w, r, serverWizardTestPath+"?"+query.Encode(), http.StatusSeeOther)
 }
 
 // resumeServerAddCredentialFields 把会话里暂存的凭据补回提交值；请求本
@@ -380,9 +627,38 @@ func (h *handler) handleServerWizardTest(w http.ResponseWriter, r *http.Request)
 			view.ConnectionTest = status
 		}
 	}
+	if h.standaloneUsesPlainConnectionSummary(r, nil) &&
+		view.ConnectionTest != nil && view.ConnectionTest.Result != nil {
+		view.ConnectionTest.Result.PlainSuccessSummary = true
+	}
 	if view.ConnectionTest == nil {
 		view.TestNotice = "连接测试结果已失效。"
 		view.ConnectionTest = &ServerConnectionTestStatus{State: ServerConnectionTestFailed, ServerID: serverID}
+	}
+	if h.cfg.Role == RoleStandalone && view.ReturnTo == "" {
+		view.Standalone = true
+		view.FixPath = serverAddFormPath + "?" + url.Values{"server": {serverID}, "task": {taskID}}.Encode()
+		switch view.ConnectionTest.State {
+		case ServerConnectionTestSucceeded:
+			rows, err := h.standaloneAssistantRows()
+			if err != nil {
+				h.logError(r, "读取单机 AI 助手", err)
+				h.renderError(w, r, http.StatusInternalServerError, "读取 AI 助手失败", "读取 AI 助手失败，请稍后重试。")
+				return
+			}
+			view.AssistantRows = assistantRowsWithAssistants(rows)
+			view.AddResult = &ServerAddResultView{
+				Detail: detail, ConnectionTest: view.ConnectionTest, Standalone: true,
+				HasAssistants: len(view.AssistantRows) > 0,
+			}
+		case ServerConnectionTestFailed:
+			result := view.ConnectionTestResult()
+			label := ""
+			if result != nil {
+				label = result.FailureLabel
+			}
+			view.FailureHeadline, view.FailureAdvice = standaloneConnectionFailureAdvice(label)
+		}
 	}
 	next := serverWizardSitePath + "?" + serverWizardStateQuery(serverID, taskID, view.SameMachine, view.ReturnTo).Encode()
 	if view.SameMachine {
@@ -396,6 +672,25 @@ func (h *handler) handleServerWizardTest(w http.ResponseWriter, r *http.Request)
 		title = "连接测试未通过"
 	}
 	h.renderPage(w, r, http.StatusOK, "servers-wizard-test.tmpl", pageData{Title: title, ServerWizard: view})
+}
+
+// standaloneConnectionFailureAdvice 把连接测试的失败分类换成单机新增页
+// 的大白话标题与建议；未知分类给通用建议。
+func standaloneConnectionFailureAdvice(label string) (string, string) {
+	switch label {
+	case "端口不通":
+		return "连不上这台服务器", "请核对地址和端口是否写对，服务器是否开机，防火墙是否放行这个端口。"
+	case "认证失败":
+		return "用户名或登录方式不对", "请核对用户名，并确认密码或私钥文件是这台服务器认可的。"
+	case "主机密钥不符":
+		return "这台服务器的身份变了", "记录的主机密钥指纹和现在连上的不一致，可能是系统重装过。确认没问题后，到详情页的「高级信息与设置」里覆盖主机密钥指纹。"
+	case "超时":
+		return "连接超时", "网络不通或太慢。稍后再试一次，或换一个能连上的地址。"
+	case "已连上，但保存连接结果失败":
+		return "已连上，但保存结果失败", "服务器能连上，只是保存测试结果时出错。稍后再测一次即可。"
+	default:
+		return "连接失败", "请核对地址、端口、用户名和登录方式；也可以稍后再试一次。"
+	}
 }
 
 func serverWizardStateQuery(serverID, taskID string, sameMachine bool, returnTo string) url.Values {

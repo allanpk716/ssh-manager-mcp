@@ -22,20 +22,31 @@ async function openDetail(
   await page.getByRole("heading", { name: serverID, exact: true }).waitFor();
 }
 
+// openAdvancedInfo 展开单机详情页折叠的「高级信息与设置」；旧测试里的地
+// 点、地址、账号、授权、软件清单与改挂入口都在里面。
+async function openAdvancedInfo(page: import("@playwright/test").Page): Promise<void> {
+  const advanced = page.locator("[data-server-advanced-info]");
+  if ((await advanced.getAttribute("open")) === null) {
+    await advanced.locator("> summary").click();
+  }
+  await expect(advanced).toHaveAttribute("open", "");
+}
+
 test("服务器详情一列卡片并回归旧分段地址", async ({ page }) => {
   const ui = await startStandaloneUIWithTopology();
   try {
     await openDetail(page, ui);
     await expect(page.getByRole("navigation", { name: "服务器详情分段" })).toHaveCount(0);
 
-    const cardIDs = await page.locator(".detail-section > section").evaluateAll((sections) =>
+    const cardIDs = await page.locator(".detail-section section[id]").evaluateAll((sections) =>
       sections.map((section) => section.id),
     );
     const expectedOrder = [
       "server-card-connection",
+      "server-card-who-can-use",
+      "server-card-description",
       "server-card-location",
       "server-card-address",
-      "server-card-description",
       "server-card-accounts",
       "server-card-authorization",
       "server-card-software",
@@ -46,15 +57,22 @@ test("服务器详情一列卡片并回归旧分段地址", async ({ page }) => 
       expect(current, `卡片 ${id} 应存在`).toBeGreaterThan(-1);
       expect(current, `卡片 ${id} 应按顺序出现`).toBeGreaterThan(position);
       position = current;
-      await expect(page.locator(`#${id}`)).toBeVisible();
     }
     await expect(page.locator("#server-advanced-actions")).not.toHaveAttribute("open", "");
+
+    // 高级信息默认折叠；展开后其余卡片按顺序出现且都能看到。
+    const advancedInfo = page.locator("[data-server-advanced-info]");
+    await expect(advancedInfo).not.toHaveAttribute("open", "");
+    await openAdvancedInfo(page);
+    for (const id of expectedOrder) {
+      await expect(page.locator(`#${id}`)).toBeVisible();
+    }
 
     // 同机账号卡片：账号、说明与最近测试状态都来自持久数据。
     const accounts = page.locator("#server-card-accounts");
     await expect(accounts.getByRole("link", { name: "db-1" })).toBeVisible();
     await expect(accounts).toContainText("每晚备份任务使用");
-    await expect(accounts).toContainText(/上次测试：.+ 已连上/);
+    await expect(accounts).toContainText(/上次测试：(今天|昨天) \d{2}:\d{2}/);
 
     // 软件清单卡片沿用设备软件清单页的摘要，并进入设备详情。
     const software = page.locator("#server-card-software");
@@ -73,14 +91,20 @@ test("服务器详情一列卡片并回归旧分段地址", async ({ page }) => 
     await expect(page).toHaveURL(/\/ui\/software-inventory\/devices\?device=/);
     await page.goBack();
     await page.getByRole("heading", { name: "web-1", exact: true }).waitFor();
+    await openAdvancedInfo(page);
     await expect(page.locator("#server-card-software")).toBeVisible();
 
-    // 旧分段查询地址回到统一详情页。
+    // 旧分段查询地址回到统一详情页；指向折叠内容的分段会自动展开。
     for (const tab of ["connection", "addresses", "authorization", "software"]) {
       await gotoUIPath(page, `/ui/servers/web-1?tab=${tab}`);
       await page.getByRole("heading", { name: "web-1", exact: true }).waitFor();
-      await expect(page).toHaveURL(/\/ui\/servers\/web-1$/);
-      await expect(page.locator("#server-card-software")).toBeVisible();
+      if (tab === "connection") {
+        await expect(page).toHaveURL(/\/ui\/servers\/web-1$/);
+        await expect(page.locator("#server-card-software")).toBeHidden();
+      } else {
+        await expect(page).toHaveURL(/\/ui\/servers\/web-1\?advanced=open$/);
+        await expect(page.locator("#server-card-software")).toBeVisible();
+      }
     }
   } finally {
     await ui.close();
@@ -91,6 +115,7 @@ test("服务器详情分区编辑弹层支持打开取消保存与焦点返回",
   const ui = await startStandaloneUIWithTopology();
   try {
     await openDetail(page, ui);
+    await openAdvancedInfo(page);
     const drawers = [
       { scope: "connection", title: "编辑连接" },
       { scope: "location", title: "编辑地点" },
@@ -99,6 +124,9 @@ test("服务器详情分区编辑弹层支持打开取消保存与焦点返回",
       { scope: "accounts", title: "编辑其他账号说明" },
     ];
     for (const drawer of drawers) {
+      // 关闭连接弹层回到顶部锚点时高级信息会重新折叠，逐个弹层前先确保
+      // 展开状态。
+      await openAdvancedInfo(page);
       const editButton = page.locator(`[data-detail-edit-button="${drawer.scope}"]`);
       await editButton.click();
       const dialog = page.locator(`[data-server-detail-drawer="${drawer.scope}"]`);
@@ -131,6 +159,7 @@ test("服务器详情分区编辑弹层支持打开取消保存与焦点返回",
     await expect(page.locator('[data-detail-edit-button="description"]')).toBeFocused();
 
     // 保存同机账号说明：只改显示说明，登录信息仍在各自详情页。
+    await openAdvancedInfo(page);
     await page.locator('[data-detail-edit-button="accounts"]').click();
     await page.getByLabel("db-1（owner）的显示说明").fill("夜里跑备份任务");
     await expect(
@@ -151,6 +180,7 @@ test("服务器详情地址统一列表支持改归网络与删除行", async ({
   const ui = await startStandaloneUIWithTopology();
   try {
     await openDetail(page, ui);
+    await openAdvancedInfo(page);
     const card = page.locator("#server-card-address");
     for (const row of [
       { network: "家A局域网", type: "物理局域网", address: "192.168.1.20" },
@@ -225,6 +255,7 @@ test("服务器详情网段提示确认草稿并在保存后归属网络", async
   });
   try {
     await openDetail(page, ui, "subnet-hint");
+    await openAdvancedInfo(page);
     const card = page.locator("#server-card-address");
     const readOnlyRow = card.locator(".address-card-row", { hasText: "192.168.100.41" });
     await expect(readOnlyRow).toContainText("其他（公网或未登记网络）");
@@ -311,6 +342,8 @@ test("手机高级操作改挂需要二次确认并显示结果", async ({ page,
   const ui = await startStandaloneUIWithTopology();
   try {
     await openDetail(page, ui);
+    // 改挂收进「高级信息与设置」；先展开再继续。
+    await openAdvancedInfo(page);
     const advanced = page.locator("#server-advanced-actions");
     await expect(advanced).not.toHaveAttribute("open", "");
     await advanced.locator("summary").click();
@@ -426,7 +459,7 @@ test("服务器详情连接测试成功后原位显示并跨重启保存", async
       timeout: 15_000,
     });
     await expect(success).toContainText(/耗时 \d+ 毫秒/);
-    await expect(page.locator("#server-last-test")).toContainText(/上次测试：.+ 已连上/);
+    await expect(page.locator("#server-last-test")).toContainText(/上次测试：(今天|昨天) \d{2}:\d{2}/);
     await expect(page.getByText("服务器列表卡片上的显示")).toHaveCount(0);
 
     const retestButton = page.getByRole("button", { name: "测试连接", exact: true });
@@ -441,7 +474,7 @@ test("服务器详情连接测试成功后原位显示并跨重启保存", async
     await page.goto(restartedURL);
     await page.getByRole("heading", { name: "状态总览" }).waitFor();
     await gotoUIPath(page, connectionTargetPath);
-    await expect(page.locator("#server-last-test")).toContainText(/上次测试：.+ 已连上/);
+    await expect(page.locator("#server-last-test")).toContainText(/上次测试：(今天|昨天) \d{2}:\d{2}/);
     await expect(page.locator(".connection-test-result.is-succeeded")).toContainText(
       "已连上 · 用的地址 127.0.0.1（连接测试局域网）",
     );
@@ -479,6 +512,7 @@ test("服务器详情连接测试端口不通并展示候选地址", async ({ pa
   const ui = await startStandaloneUIWithTopology(undefined, port);
   try {
     await openConnectionTarget(page, ui);
+    await openAdvancedInfo(page);
     await page.locator('[data-detail-edit-button="address"]').click();
     const addressDrawer = page.locator('[data-server-detail-drawer="address"]');
     await addressDrawer

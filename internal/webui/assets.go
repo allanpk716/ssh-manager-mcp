@@ -20,7 +20,8 @@ type assetURLs map[string]string
 // 不作为可访问资源分发。
 var hashedAssetFiles = []string{
 	"htmx.min.js", "app.css", "app.js", "secrets-matrix.js",
-	"cytoscape.min.js", "topology.css", "topology.js", "standalone.css",
+	"cytoscape.min.js", "topology.css", "topology.js",
+	"standalone.css", "servers-simple.css",
 }
 
 // loadAssets 计算每个静态资源的内容哈希并生成带哈希的地址。内容变化后地址

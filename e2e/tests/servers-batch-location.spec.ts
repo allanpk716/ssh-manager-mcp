@@ -89,7 +89,8 @@ test("批量设置地点：未关联机器单列且不阻塞其余机器写入",
     await expect(page).toHaveURL(/\/ui\/servers\/\?query=batch-/);
     await expect(page.locator("[data-server-selected-count]")).toHaveText("已选 2 台");
     const toolCard = page.locator("[data-server-card]", { hasText: "batch-b-tool" });
-    await expect(toolCard.locator(".server-card-context")).toContainText("地点未登记");
+    // 单机卡片不再显示「地点未登记」占位。
+    await expect(toolCard).not.toContainText("地点未登记");
   } finally {
     await ui.close();
   }
