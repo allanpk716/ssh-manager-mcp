@@ -1,29 +1,36 @@
 {{define "content"}}
-<section class="initialization-page">
-<h1>选择本机角色</h1>
+<section class="initialization-page initialization-role-choice">
+<h1>欢迎使用 sshmgr</h1>
+<p class="initialization-intro">让 AI 助手帮你操作服务器，而它看不到你的密码和私钥。</p>
 {{if .InitializationError}}<div class="operation-refusal"><p>{{.InitializationError.Lead}}{{if .InitializationError.Command}} <code>{{.InitializationError.Command}}</code>{{end}}{{.InitializationError.Tail}}</p></div>{{end}}
 <div class="initialization-choices">
 <form method="post" action="/ui/init/role">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="role" value="standalone">
-<h2>单机</h2>
-<p>一台机器自持 vault，适合只在当前电脑上使用 sshmgr。</p>
-<button type="submit">选择单机</button>
+<div class="initialization-choice-heading">
+<h2>只在这台电脑上用</h2>
+<span class="assistant-choice-badge">推荐</span>
+</div>
+<p>密码和私钥保存在这台电脑上，AI 助手按你选的范围使用服务器。</p>
+<button class="primary-button initialization-start-button" type="submit">开始使用</button>
 </form>
+<details class="initialization-advanced-roles">
+<summary>多台电脑共用一套服务器（高级）</summary>
 <form method="post" action="/ui/init/role">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="role" value="server">
-<h2>权威端</h2>
-<p>多机部署里常驻权威 vault，其余机器经配对入网。</p>
-<button type="submit">选择权威端</button>
+<h2>这台当中心机（权威端）</h2>
+<p>密码和私钥保存在这台电脑上，其他电脑经配对使用。</p>
+<button class="initialization-advanced-button" type="submit">选择权威端</button>
 </form>
 <form method="post" action="/ui/init/role">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="role" value="client">
-<h2>客户端</h2>
-<p>只持本地只读快照，修改数据到权威端 Web UI 做。</p>
-<button type="submit">选择客户端</button>
+<h2>这台接入已有的中心机（客户端）</h2>
+<p>这台电脑只读使用服务器，修改到中心机做。</p>
+<button class="initialization-advanced-button" type="submit">选择客户端</button>
 </form>
+</details>
 </div>
 </section>
 {{end}}

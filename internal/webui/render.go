@@ -51,6 +51,7 @@ type pageData struct {
 	ServerDetailPage                  *serverDetailPageView
 	ServerConnectionTest              *ServerConnectionTestResultView
 	ServerConnectionTestUpdateHeader  bool
+	ServerConnectionTestHeaderShort   bool
 	ServerEdit                        *serverEditView
 	ServerDeletePreview               *ServerDeletePreviewView
 	ServerDeleteNotice                string
@@ -134,6 +135,12 @@ type pageData struct {
 	ClientNotice                      string
 	ClientMachineChoices              []ClientMachineChoice
 	AccessProjectFormProfileID        string
+	AssistantList                     []AssistantSummary
+	AssistantNew                      *AssistantNewView
+	AssistantServers                  *AssistantServersView
+	AssistantRotate                   *AssistantRotateView
+	AssistantRemove                   *AssistantRemoveView
+	AssistantResult                   *AssistantResultView
 	AccessDeleteRefusal               *AccessProfileInUse
 	AccessGrant                       *AccessGrantView
 	AccessGrantNotice                 string

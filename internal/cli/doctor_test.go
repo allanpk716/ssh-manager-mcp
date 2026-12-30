@@ -161,6 +161,29 @@ func TestDoctorEnvSeamsReported(t *testing.T) {
 	}
 }
 
+// TestDoctorReportsVaultDirAndPathSeams pins the two fixes the task calls out:
+// the path-changing SSHMGR_VAULT_ROOT / SSHMGR_CONFIG_ROOT variables must be
+// listed, and the report must show the resolved vault directory with its level.
+func TestDoctorReportsVaultDirAndPathSeams(t *testing.T) {
+	stubServeServiceState(t, "Running")
+	vd, _ := withDoctorDirs(t)
+	out, err := driveDoctor(t)
+	if err != nil {
+		t.Fatalf("a resolvable vault location must not FAIL: %v\n%s", err, out)
+	}
+	for _, name := range []string{"SSHMGR_VAULT_ROOT", "SSHMGR_CONFIG_ROOT"} {
+		if !strings.Contains(out, name) {
+			t.Fatalf("path seam %s must be listed by name:\n%s", name, out)
+		}
+	}
+	if !strings.Contains(out, "vault-dir:  PASS") {
+		t.Fatalf("the vault location row must be present:\n%s", out)
+	}
+	if !strings.Contains(out, "vault dir: "+vd+" (system-level)") {
+		t.Fatalf("the resolved vault directory and its level must be shown:\n%s", out)
+	}
+}
+
 // TestDoctorRoleStates pins the role check's remaining states: incomplete
 // wizard → WARN, completed role → PASS with the role value in Detail, and
 // dual-location role.json residue → WARN. The vault is seeded up front so the

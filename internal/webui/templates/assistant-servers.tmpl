@@ -1,0 +1,30 @@
+{{define "content"}}
+<section class="assistant-form-page">
+<header class="assistant-header">
+<div>
+<p class="assistant-kicker">可用服务器</p>
+<h1>更换可用服务器</h1>
+<p>调整 <strong>{{.AssistantServers.Assistant.Name}}</strong> 能使用的服务器。</p>
+</div>
+</header>
+
+{{if .AssistantServers.SharedProfileNames}}<div class="operation-refusal"><p>会同时影响：{{.AssistantServers.SharedProfileNames}}。它们和这个助手共用同一组服务器。</p></div>{{end}}
+{{if .AssistantServers.Error}}<div class="operation-refusal"><p>{{.AssistantServers.Error}}</p></div>{{end}}
+
+<form method="post" action="/ui/assistants/{{.AssistantServers.Assistant.ID}}/servers" class="assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<fieldset>
+<legend>可用服务器</legend>
+{{range .AssistantServers.Servers}}
+<label class="assistant-server-choice">
+<input type="checkbox" name="server" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+<span>{{.Name}}</span>
+</label>{{end}}
+</fieldset>
+<div class="form-actions">
+<button class="primary-button" type="submit">保存可用服务器</button>
+<a class="secondary-button" href="/ui/assistants/">取消</a>
+</div>
+</form>
+</section>
+{{end}}

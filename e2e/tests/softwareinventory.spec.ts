@@ -5,7 +5,7 @@ async function openSoftwareInventory(
   ui: { startupURL: string },
 ): Promise<void> {
   await page.goto(ui.startupURL);
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
   await gotoUIPath(page, "/ui/software-inventory/");
   await page.getByRole("heading", { name: "软件清单", exact: true }).waitFor();
 }

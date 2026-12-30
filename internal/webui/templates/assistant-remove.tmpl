@@ -1,0 +1,33 @@
+{{define "content"}}
+<section class="assistant-form-page">
+<header class="assistant-header">
+<div>
+<p class="assistant-kicker">移除</p>
+<h1>移除 AI 助手</h1>
+<p>移除 <strong>{{.AssistantRemove.Assistant.Name}}</strong>。</p>
+</div>
+</header>
+
+{{if .AssistantRemove.SharedProfileNames}}<div class="operation-refusal"><p>会同时影响：{{.AssistantRemove.SharedProfileNames}}。它们和这个助手共用同一组服务器。</p></div>{{end}}
+{{if .AssistantRemove.Error}}<div class="operation-refusal"><p>{{.AssistantRemove.Error}}</p></div>{{end}}
+
+<div class="assistant-consequence">
+<p>移除后：</p>
+<ul>
+<li>这个 AI 助手不能再连接 sshmgr。</li>
+<li>它的配置立即失效。</li>
+<li>已经发生的操作记录会保留。</li>
+<li>如果这组服务器只给它用，授权也会一并删除。</li>
+</ul>
+</div>
+
+<form method="post" action="/ui/assistants/{{.AssistantRemove.Assistant.ID}}/remove" class="assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<label class="assistant-confirm-choice"><input type="checkbox" name="confirm" value="1" required><span>我确定要移除这个 AI 助手</span></label>
+<div class="form-actions">
+<button class="danger-button" type="submit">移除 AI 助手</button>
+<a class="secondary-button" href="/ui/assistants/">取消</a>
+</div>
+</form>
+</section>
+{{end}}

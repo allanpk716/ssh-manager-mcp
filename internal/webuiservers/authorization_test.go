@@ -472,6 +472,9 @@ func TestServerDetailEditsProfileAuthorization(t *testing.T) {
 	if err := st.GrantServers(profileIDs["team-a"], []string{server}); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := st.AddProject("写作助手", profileIDs["team-a"]); err != nil {
+		t.Fatal(err)
+	}
 	handler, cookie := newAuthorizationTestHandler(t, st)
 	csrf := authorizationCSRF(t, handler, cookie)
 
@@ -497,7 +500,7 @@ func TestServerDetailEditsProfileAuthorization(t *testing.T) {
 		!strings.Contains(previewBody, "新增") || !strings.Contains(previewBody, "team-b") ||
 		!strings.Contains(previewBody, "team-c") || !strings.Contains(previewBody, "移除") ||
 		!strings.Contains(previewBody, "team-a") ||
-		!strings.Contains(previewBody, "确认保存 profile 授权") {
+		!strings.Contains(previewBody, "确认保存 AI 助手权限") {
 		t.Fatalf("profile 授权预览应显示新增与移除清单，状态码=%d：\n%s", preview.StatusCode, previewBody)
 	}
 	summary := authorizationHiddenValues(previewBody, "summary")
@@ -511,7 +514,7 @@ func TestServerDetailEditsProfileAuthorization(t *testing.T) {
 	}
 	confirmed := authorizationRequest(handler, cookie, http.MethodPost, "/ui/servers/profile-authorization/confirm", confirmForm)
 	confirmedBody := authorizationBody(t, confirmed)
-	if confirmed.StatusCode != http.StatusOK || !strings.Contains(confirmedBody, "已保存 profile 授权") {
+	if confirmed.StatusCode != http.StatusOK || !strings.Contains(confirmedBody, "已保存 AI 助手权限") {
 		t.Fatalf("确认 profile 授权失败，状态码=%d：\n%s", confirmed.StatusCode, confirmedBody)
 	}
 	for name, wantGranted := range map[string]bool{
@@ -593,7 +596,7 @@ func TestServerDetailProfileAuthorizationNoChangeAndConflict(t *testing.T) {
 	})
 	noChangeBody := authorizationBody(t, noChange)
 	if noChange.StatusCode != http.StatusOK || !strings.Contains(noChangeBody, "没有变化") ||
-		strings.Contains(noChangeBody, "确认保存 profile 授权") {
+		strings.Contains(noChangeBody, "确认保存 AI 助手权限") {
 		t.Fatalf("无变化预览不应提供确认按钮，状态码=%d：\n%s", noChange.StatusCode, noChangeBody)
 	}
 
@@ -617,8 +620,8 @@ func TestServerDetailProfileAuthorizationNoChangeAndConflict(t *testing.T) {
 	conflict := authorizationRequest(handler, cookie, http.MethodPost, "/ui/servers/profile-authorization/confirm", confirmForm)
 	conflictBody := authorizationBody(t, conflict)
 	if conflict.StatusCode != http.StatusConflict ||
-		!strings.Contains(conflictBody, "profile 授权已被其他入口修改") ||
-		!strings.Contains(conflictBody, "当前授予的 profile") ||
+		!strings.Contains(conflictBody, "AI 助手权限已被其他入口修改") ||
+		!strings.Contains(conflictBody, "当前允许的权限分组") ||
 		!strings.Contains(conflictBody, "team-a") || !strings.Contains(conflictBody, "team-b") {
 		t.Fatalf("过期摘要应整体拒绝并显示最新集合，状态码=%d：\n%s", conflict.StatusCode, conflictBody)
 	}
@@ -639,7 +642,7 @@ func TestServerDetailProfileAuthorizationNoChangeAndConflict(t *testing.T) {
 	confirmForm.Set("summary", latestSummary[0])
 	confirmed := authorizationRequest(handler, cookie, http.MethodPost, "/ui/servers/profile-authorization/confirm", confirmForm)
 	confirmedBody := authorizationBody(t, confirmed)
-	if confirmed.StatusCode != http.StatusOK || !strings.Contains(confirmedBody, "已保存 profile 授权") {
+	if confirmed.StatusCode != http.StatusOK || !strings.Contains(confirmedBody, "已保存 AI 助手权限") {
 		t.Fatalf("按最新摘要重新确认失败，状态码=%d：\n%s", confirmed.StatusCode, confirmedBody)
 	}
 	for profileID, wantGranted := range map[string]bool{profileA: false, profileB: true} {

@@ -398,7 +398,8 @@ func TestTopologyWithoutVaultOrCacheGuidesInitialization(t *testing.T) {
 		{"devices", "show", "工作站"},
 	} {
 		errText := runCliErr(t, args...)
-		if !strings.Contains(errText, "请先运行初始化向导") {
+		if !strings.Contains(errText, "本机还没有初始化 sshmgr") ||
+			!strings.Contains(errText, "`sshmgr ui`（浏览器向导）") {
 			t.Fatalf("%v must guide initialization, got:\n%s", args, errText)
 		}
 	}

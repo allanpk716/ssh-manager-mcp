@@ -1,4 +1,10 @@
 {{define "content"}}
+{{if .ServerAddResult.Standalone}}
+<section class="server-add-result server-add-complete"{{if and .ServerAddResult.ConnectionTest (eq .ServerAddResult.ConnectionTest.State "running")}} id="server-add-result" hx-get="{{.ServerAddResult.ConnectionTestPollPath}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+{{if .ServerAddResult.ConnectionTestNotice}}<div class="notice notice-warning"><p>{{.ServerAddResult.ConnectionTestNotice}}</p></div>{{end}}
+{{template "serverAddCompleteBody" .ServerAddResult}}
+</section>
+{{else}}
 <section class="server-add-result"{{if and .ServerAddResult.ConnectionTest (eq .ServerAddResult.ConnectionTest.State "running")}} id="server-add-result" hx-get="{{.ServerAddResult.ConnectionTestPollPath}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
 {{if .ServerAddResult.FromServerDetail}}
 <h1>{{if .ServerAddResult.ConnectionTest}}{{if eq .ServerAddResult.ConnectionTest.State "running"}}连接测试进行中{{else if eq .ServerAddResult.ConnectionTest.State "succeeded"}}连接测试完成{{else}}连接测试未通过{{end}}{{else}}连接测试未启动{{end}}</h1>
@@ -36,4 +42,5 @@
 {{end}}
 </div>
 </section>
+{{end}}
 {{end}}

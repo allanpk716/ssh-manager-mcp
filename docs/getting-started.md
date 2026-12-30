@@ -71,10 +71,10 @@ sshmgr init --role standalone
 | 平台 | store.db / master.key.plain / cache-dek.key / serve.log |
 |---|---|
 | Windows | `C:\ProgramData\ssh-manager\` |
-| Linux | `/var/lib/ssh-manager/` |
-| macOS | `/var/lib/ssh-manager/` |
+| Linux | `/var/lib/ssh-manager/`；普通用户单机使用时为 `~/.config/ssh-manager/vault/` |
+| macOS | `/var/lib/ssh-manager/`；普通用户单机使用时为 `~/Library/Application Support/ssh-manager/vault/` |
 
-> **首次创建路径需要权限**：Windows 上首次跑 `unlock` / `serve install` 需 admin（建 `C:\ProgramData\ssh-manager\` + 设 ACL）；Linux/macOS 上需 root 或 `serve install` 时建目录 + chown 给 service 账户。非特权进程建不了 `/var/lib/` 下的目录——程序会报错提示先 `serve install`。
+> **单机初始化不需要管理员权限**。Windows 普通用户可以直接创建 `C:\ProgramData\ssh-manager\`。Linux 与 macOS 上，系统目录已存在或当前用户能创建时用系统目录，否则自动用上表的用户目录；`sshmgr doctor` 的 `vault-dir` 一行显示实际位置。多机的权威端必须用系统目录，需要管理员权限安装（见 [ADR 0022](./adr/0022-standalone-ui-one-concept-ai-assistant.md)）。
 
 > **威胁模型（L1+，必读）**：master.key 是**裸明文**——admin/root 可读、离线拷盘可得。仅适用于"单用户、机器可信"。完整前提 / 残留风险 R1-R3 / 升级路径 U1-U3 见 [threat-model.md](./threat-model.md)。**不要把 `SSHMGR_MASTERKEY_HEX` 环境变量用于生产 boot 自起**（明文会落进 service 配置）。
 
@@ -84,7 +84,7 @@ sshmgr init --role standalone
 
 ## Step 2：加第一台服务器
 
-> 💡 不想背命令行？**Step 2-4（加服务器/建 profile/发 token）都可以在 Web UI 里完成**：`sshmgr ui` 打开页面——服务器页导入并逐台补全 SSH 配置，访问页建 Profile、授权与签发项目令牌（token 一次性展示并带复制按钮；不在 `~/.ssh/config` 里的新机器用下面的 `servers add` 命令录入）。页面走查看 [README「Web 管理界面」](../README.md#web-管理界面sshmgr-ui) 与 [web-ui-single-machine.md](./web-ui-single-machine.md)；概念分不清时翻 [concepts.md](./concepts.md)。
+> 💡 不想背命令行？单机用户运行 `sshmgr ui`，在页面里「添加服务器 → 连接 AI 助手」就等于下面的 Step 2-4，见 [web-ui-single-machine.md](./web-ui-single-machine.md)。本篇是命令行完整流程；概念分不清时翻 [concepts.md](./concepts.md)。
 
 ```bash
 sshmgr servers add \
@@ -131,7 +131,7 @@ sshmgr profiles grant team-a gpu          # 可一次 grant 多台：... team-a 
 
 `sshmgr profiles ls` 能看到每个 profile 里 grant 了几台 server。
 
-**Web UI 等价**：`sshmgr ui` → 「访问」→「Profile」页：表单填名称「新增」，行内「调整授权」勾选服务器保存。
+**浏览器等价**：单机在「AI 助手」页连接时直接勾选服务器即可；要单独管理权限分组，走「更多 → 高级功能」。
 
 > **为什么要有 profile？** 它是“一组服务器”。你给某个 agent 的门禁卡（project）绑一个 profile，它就只能碰这组里的机器。多 agent 隔离靠的就是“不同 agent 绑不同 profile”。详见 [agent-access.md](./agent-access.md)。
 
@@ -155,7 +155,7 @@ Token (shown once): eyJ...（一长串）
 - **马上把这段记下来**（密码管理器里）。token 之后再也查不到明文（库里只存它的 hash）。
 - 如果你弄丢了，别慌：`sshmgr projects rotate my-agent` 会换发一个新 token（旧 token 立刻失效），详见 [agent-access.md](./agent-access.md)。
 
-**Web UI 等价**：`sshmgr ui` → 「访问」→「项目令牌」页：填名称、选绑定 profile，「签发」后进入 token 一次性展示页（令牌与 `.mcp.json` 片段各带「复制」按钮）。
+**浏览器等价**：单机在「AI 助手」页点「连接 AI 助手」，选好工具和服务器后按页面提示完成。
 
 ---
 
@@ -389,8 +389,9 @@ sshmgr serve uninstall     # 停 service + 注销（不删 vault 数据）
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `vault locked: run sshmgr unlock` | 没跑过 `unlock`（`master.key.plain` 还没生成）；或非特权进程建不了固定路径目录（Windows 需 admin / Unix 需 root 先 `serve install` 建目录）。 |
-| `harden ACL on master key ...: needs admin`（Windows） | 首次写 `master.key.plain` 时设 ACL 失败——用 admin 跑 `unlock` 或 `serve install`（ACL 是 L1+ 唯一保护层，必须能设）。 |
+| `本机还没有初始化 sshmgr` | 运行 `sshmgr ui`（浏览器向导）或 `sshmgr init --role standalone`。 |
+| `vault locked: run sshmgr unlock` | 数据库在，但主密钥文件 `master.key.plain` 找不到或读不了。先跑 `sshmgr doctor` 看实际目录与文件状态；从备份恢复主密钥文件，或换回有权限的用户。 |
+| `harden ACL on master key ...`（Windows） | 设置主密钥文件权限失败。单机版普通用户即可初始化；若数据目录是以前用管理员身份创建的，请用同一身份运行。 |
 | `master key not found: run 'sshmgr unlock' in an interactive session first`（`serve install`） | 还没 `unlock` 就装 service。先 admin 跑 `unlock` 生成 master.key，再 `serve install`。 |
 | agent 报 `server is not in your profile` | 你让它操作的 server 不在它 project 绑定的 profile 里。用 `sshmgr projects show <name>` 核对。 |
 | agent 看不到 sudo / `has_sudo=false` | 加服务器时没给 `--sudo-password`。用 `sshmgr servers edit <name> --sudo-password '...'` 补上。 |

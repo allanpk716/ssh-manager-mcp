@@ -11,7 +11,7 @@ async function openTopologyPage(
   ui: { startupURL: string },
 ): Promise<void> {
   await page.goto(ui.startupURL);
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
   await gotoUIPath(page, "/ui/topology/");
   await page.getByRole("heading", { name: "网络拓扑" }).waitFor();
 }
@@ -1237,7 +1237,7 @@ test("客户端与手机没有布局保存入口", async ({ page, isMobile }) =>
     if (isMobile) {
       await gotoUIPath(page, "/ui/servers/");
       await page.getByRole("heading", { name: "服务器" }).waitFor();
-      await expect(page.getByRole("link", { name: "新增服务器" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "添加服务器" })).toBeVisible();
     }
   } finally {
     await ui.close();

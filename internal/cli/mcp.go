@@ -128,7 +128,13 @@ func newMCPCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			token = resolveToken(token)
 			if token == "" {
-				return fmt.Errorf("--token or SSHMGR_TOKEN is required")
+				return fmt.Errorf("--token or SSHMGR_TOKEN is required\n到 `sshmgr ui` 的「AI 助手」页面生成 MCP 访问配置")
+			}
+			// The MCP server opens the vault itself; without this pre-check an
+			// uninitialized machine would surface the misleading "vault locked"
+			// wording. Cache mode needs no local vault and keeps its own errors.
+			if !useCache && vaultNotInitialized() {
+				return errVaultNotInitialized
 			}
 			if useCache {
 				if _, err := dropInheritedCacheDirOverride(instance); err != nil {

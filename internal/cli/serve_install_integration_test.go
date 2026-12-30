@@ -105,6 +105,10 @@ func TestServeInstallIntegration(t *testing.T) {
 	// Both are pinned to per-test temp dirs so a prior run's vault can never
 	// poison the assertions.
 	vaultDir := t.TempDir()
+	// The serve-install location guard resolves paths.VaultDir (SSHMGR_STORE
+	// does not move it), so pin the vault root too: the service-install path
+	// must never resolve against the runner's real user or system directory.
+	t.Setenv("SSHMGR_VAULT_ROOT", vaultDir)
 	storePath := filepath.Join(vaultDir, "store.db")
 	masterKeyPath := filepath.Join(vaultDir, "master.key.plain")
 	t.Setenv("SSHMGR_STORE", storePath)

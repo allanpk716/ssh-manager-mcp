@@ -6,6 +6,14 @@ Credentials live only in an encrypted vault. The agent's tools go through a brok
 
 Single Go binary. Cross-platform (Windows / Linux / macOS). No daemon — the broker runs in-process inside the MCP server the agent spawns.
 
+### 快速开始（单机，约 5 分钟）
+
+1. 从 [发布页](https://github.com/allanpk716/ssh-manager-mcp/releases) 下载并解压。Windows 双击 `sshmgr.exe`；macOS / Linux 运行 `./sshmgr ui`（不需要管理员权限）。
+2. 在打开的浏览器页面里添加服务器，测试连接。
+3. 点「连接 AI 助手」，选择 Claude Code、Codex 或 Cursor，然后重新打开它，说「列出我可以用的服务器」。
+
+完整步骤见 [单机快速上手](docs/quickstart-single-machine.md)。其他功能都是可选的。
+
 ---
 
 ## Documentation (中文使用文档)
@@ -201,7 +209,7 @@ sshmgr ui
 
 空机器运行后，会在本机回环地址的随机端口启动**初始化向导**（终端打印带一次性启动令牌的网址并自动打开浏览器；只监听 `127.0.0.1`，命令退出即停）。第一步选角色：**单机**（一台机器自持 vault） / **权威端**（多机部署里常驻权威 vault） / **客户端**（只持本地只读快照）。
 
-- 选**单机**：向导只建 vault（随机主密钥加密钥文件），显示主密钥文件位置与备份提醒，然后**直接进入单机正式页面**；首页给「录服务器 → 建 Profile 并授权 → 建项目并取令牌」下一步引导，全部完成后消失。
+- 选**单机**：创建本机数据并提示备份密钥文件，然后进入主页，按「添加服务器 → 连接 AI 助手 → 试一下」三步走完即可用；权限分组、机密项等高级功能收在「更多」里。走查见 [`docs/web-ui-single-machine.md`](docs/web-ui-single-machine.md)。
 - 选**权威端**：向导按「建 vault → 设管理员口令 → 安装 serve」三步走。安装页按本机操作系统显示**完整提权命令**（含 sshmgr 可执行文件绝对路径）和复制按钮；页面每 2 秒自动检查 serve，检测到运行后显示正式 Web UI 全部地址，`sshmgr ui` 随即退出并在终端打印这些地址。
 - 选**客户端**：页面显示 `sshmgr pair` 的命令写法与「到权威端 Web UI 的配对页批准」说明，随后 `sshmgr ui` 退出（不在向导里做配对、不写 `role.json`）。
 

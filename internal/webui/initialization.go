@@ -267,7 +267,9 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 		return nil, Startup{}, err
 	}
 	wizard := wizardHandler.(*handler)
-	wizard.caps = capabilities{RoleLabel: "初始化向导"}
+	wizard.caps = capabilities{
+		RoleLabel: "初始化向导", HidePrimaryNavigation: true,
+	}
 	destination.wizard = wizard
 	destination.formal = formalHandler.(*handler)
 	destination.initializer = initializer
@@ -318,11 +320,19 @@ func (w *initializationWizard) handleRoleChoice(response http.ResponseWriter, re
 			w.render(response, request, http.StatusBadRequest, "initialization-role-choice.tmpl", data)
 			return
 		}
-		nextPath := "/ui/init/standalone"
-		if role == InitializationRoleServer {
-			nextPath = "/ui/init/server/vault"
+		if role == InitializationRoleStandalone {
+			result, err := w.initializer.Initialize(InitializationRoleStandalone)
+			if err != nil {
+				data.InitializationError = initializationErrorWithAdvice(err)
+				w.render(response, request, http.StatusInternalServerError, "initialization-role-choice.tmpl", data)
+				return
+			}
+			w.render(response, request, http.StatusOK, "initialization-standalone-complete.tmpl", pageData{
+				Title: "准备好了", InitializationMasterKeyPath: result.MasterKeyPath,
+			})
+			return
 		}
-		http.Redirect(response, request, nextPath, http.StatusSeeOther)
+		http.Redirect(response, request, "/ui/init/server/vault", http.StatusSeeOther)
 	case InitializationRoleClient:
 		http.Redirect(response, request, "/ui/init/client", http.StatusSeeOther)
 	default:
@@ -377,7 +387,12 @@ func (w *initializationWizard) handleStandaloneFinish(response http.ResponseWrit
 	}
 	w.formal.adoptLoopbackSession(session)
 	w.completed.Store(true)
-	http.Redirect(response, request, listPath, http.StatusSeeOther)
+	nextPath := listPath
+	switch request.PostFormValue("next") {
+	case "/ui/servers/new":
+		nextPath = "/ui/servers/new"
+	}
+	http.Redirect(response, request, nextPath, http.StatusSeeOther)
 }
 
 func (w *initializationWizard) handleServerEntry(response http.ResponseWriter, request *http.Request) {

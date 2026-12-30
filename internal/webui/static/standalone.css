@@ -1,0 +1,600 @@
+/* 单机新手主线的页面样式：只补充 app.css 没有的组件，不改既有组件。 */
+
+.initialization-intro {
+  margin: 0 0 var(--space-medium);
+  color: var(--color-muted);
+}
+
+.initialization-role-choice .initialization-choices {
+  grid-template-columns: 1fr;
+}
+
+.initialization-choice-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.initialization-choice-heading h2 {
+  margin: 0;
+}
+
+.initialization-advanced-roles {
+  margin: 0;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.initialization-role-choice .initialization-advanced-roles {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
+}
+
+.initialization-advanced-roles summary {
+  min-height: 52px;
+  padding: var(--space-small) var(--space-medium);
+  color: var(--color-muted);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.initialization-advanced-roles[open] summary {
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.initialization-advanced-roles form {
+  padding: var(--space-small) var(--space-medium) var(--space-medium);
+}
+
+.assistant-choice-badge {
+  display: inline-block;
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.initialization-start-button,
+.initialization-advanced-button,
+.initialization-next-button,
+.initialization-secondary-next-button,
+.assistant-result-page .copy-button,
+.standalone-example .copy-button {
+  min-height: 44px;
+}
+
+.initialization-complete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: var(--space-medium);
+}
+
+.standalone-steps {
+  display: grid;
+  gap: 12px;
+}
+
+.standalone-step {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.standalone-step.current {
+  border-color: #bfdbfe;
+  background: var(--color-accent-soft);
+}
+
+.standalone-step.done {
+  opacity: 1;
+}
+
+.standalone-step-heading {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.standalone-step-number {
+  display: flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-panel);
+  color: var(--color-muted);
+  font-weight: 700;
+}
+
+.standalone-step.current .standalone-step-number {
+  color: #ffffff;
+  background: var(--color-accent);
+}
+
+.standalone-step.done .standalone-step-number {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.standalone-step-heading h3,
+.standalone-step-heading p {
+  margin: 0;
+}
+
+.standalone-step-heading p {
+  margin-top: 2px;
+  color: var(--color-muted);
+}
+
+.standalone-step-status {
+  margin: 12px 0 0;
+  color: var(--color-muted);
+}
+
+.standalone-step-action {
+  margin-top: 12px;
+}
+
+.standalone-examples {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.standalone-examples p,
+.standalone-example {
+  margin: 0;
+}
+
+.standalone-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.standalone-example code {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--color-panel);
+  overflow-wrap: anywhere;
+}
+
+.assistant-page,
+.assistant-form-page,
+.assistant-result-page {
+  display: grid;
+  gap: var(--space-medium);
+}
+
+.assistant-header {
+  display: grid;
+  gap: 12px;
+}
+
+.assistant-header h1,
+.assistant-header p,
+.assistant-result-header h1,
+.assistant-result-header p {
+  margin: 0;
+}
+
+.assistant-header p:not(.assistant-kicker) {
+  color: var(--color-muted);
+}
+
+.assistant-kicker {
+  color: var(--color-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.assistant-card-list {
+  display: grid;
+  gap: 12px;
+}
+
+.assistant-card {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.assistant-card h2 {
+  margin: 0 0 12px;
+  font-size: 18px;
+}
+
+.assistant-card dl,
+.assistant-card div {
+  margin: 0;
+}
+
+.assistant-card dl > div {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+}
+
+.assistant-card dt {
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+.assistant-card dd {
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+.assistant-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.assistant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.assistant-secondary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-small-action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 10px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.assistant-small-action:hover {
+  border-color: var(--color-accent);
+}
+
+.assistant-danger-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 4px;
+  color: #b42318;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.assistant-actions form {
+  margin: 0;
+}
+
+.assistant-actions a,
+.assistant-actions button,
+.assistant-form .primary-button,
+.assistant-form .secondary-button,
+.assistant-form .danger-button,
+.assistant-empty a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  text-decoration: none;
+}
+
+.assistant-empty,
+.assistant-consequence,
+.assistant-success,
+.assistant-manual {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.assistant-empty h2,
+.assistant-empty p,
+.assistant-consequence p,
+.assistant-success p,
+.assistant-manual p {
+  margin: 0;
+}
+
+.assistant-empty p,
+.assistant-consequence ul,
+.assistant-success p + p,
+.assistant-manual p + p {
+  margin-top: 8px;
+}
+
+.assistant-consequence ul {
+  padding-left: 20px;
+  color: var(--color-muted);
+}
+
+.assistant-success {
+  border-color: #bfdbfe;
+  background: var(--color-accent-soft);
+  display: grid;
+  gap: 8px;
+}
+
+.assistant-prompt {
+  font-weight: 700;
+}
+
+.assistant-form,
+.assistant-form fieldset {
+  display: grid;
+  gap: 12px;
+}
+
+.assistant-form fieldset {
+  margin: 0;
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.assistant-form legend {
+  padding: 0 4px;
+  color: var(--color-muted);
+  font-weight: 650;
+}
+
+.assistant-form fieldset > p {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.assistant-tool-row {
+  display: grid;
+  gap: 8px;
+}
+
+.assistant-server-choice,
+.assistant-auto-choice,
+.assistant-confirm-choice,
+.assistant-more-options {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--color-background);
+}
+
+.assistant-tool-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-background);
+}
+
+.assistant-choice-copy {
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.assistant-choice-copy small {
+  color: var(--color-accent);
+}
+
+.assistant-tool-choice:has(input:checked),
+.assistant-server-choice:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.assistant-auto-choice {
+  display: none;
+  margin-left: 26px;
+}
+
+.assistant-tool-row:has(input[value="claude-code"]:checked) .assistant-auto-choice[data-auto-for="claude-code"],
+.assistant-tool-row:has(input[value="codex"]:checked) .assistant-auto-choice[data-auto-for="codex"] {
+  display: grid;
+}
+
+.assistant-more-options {
+  border: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+}
+
+.assistant-more-options summary {
+  min-height: 44px;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.assistant-steps {
+  margin: 12px 0 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 12px;
+}
+
+.assistant-steps p {
+  margin: 0;
+}
+
+.assistant-steps pre {
+  margin-top: 8px;
+}
+
+.assistant-steps .copy-button {
+  margin-top: 8px;
+}
+
+.assistant-config-details {
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.assistant-config-details summary {
+  min-height: 48px;
+  padding: var(--space-small) var(--space-medium);
+  color: var(--color-muted);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.assistant-config-details[open] summary {
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.assistant-config-details .token-block {
+  margin: 0;
+  padding: var(--space-medium);
+  border: 0;
+  border-top: 1px solid var(--color-panel-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.assistant-config-details .token-block:first-of-type {
+  border-top: 0;
+}
+
+.assistant-config-details > :last-child,
+.assistant-more-options > :last-child,
+.more-advanced-details > :last-child {
+  margin-bottom: 0;
+}
+
+.assistant-config-path {
+  overflow-wrap: anywhere;
+}
+
+.assistant-finish-button {
+  margin-top: 12px;
+}
+
+.assistant-success .primary-button {
+  justify-self: start;
+}
+
+.home-greeting.standalone-home-greeting {
+  background: transparent;
+}
+
+.standalone-home-greeting + .primary-action {
+  width: fit-content;
+}
+
+.more-advanced-details {
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.more-advanced-details summary {
+  min-height: 52px;
+  padding: var(--space-small) var(--space-medium);
+  color: var(--color-muted);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.more-advanced-details[open] summary {
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.more-advanced-note {
+  margin: 0;
+  padding: var(--space-small) var(--space-medium);
+  color: var(--color-muted);
+}
+
+@media (max-width: 420px) {
+  .assistant-card dl > div,
+  .standalone-example {
+    grid-template-columns: 1fr;
+  }
+
+  .standalone-example .copy-button {
+    justify-self: start;
+  }
+
+  .assistant-actions a,
+  .assistant-actions button {
+    width: auto;
+  }
+
+  .assistant-form .form-actions,
+  .assistant-form .form-actions * {
+    width: 100%;
+  }
+}
+
+@media (min-width: 721px) {
+  .initialization-advanced-roles form {
+    max-width: 520px;
+  }
+
+  .assistant-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .assistant-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-medium);
+  }
+
+  .assistant-form {
+    max-width: 720px;
+  }
+}
+
+/* app.css 给初始化页的全部按钮设了空心样式；主按钮在这里恢复实心。 */
+.initialization-page button.primary-button {
+  background: var(--color-accent);
+  color: #fff;
+}

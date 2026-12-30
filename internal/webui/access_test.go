@@ -299,13 +299,11 @@ func TestAccessRoutesAndNoticeFollowRole(t *testing.T) {
 
 func TestAccessNavigationFollowsRoleCapabilities(t *testing.T) {
 	standalonePage := loginAndGetList(t, RoleStandalone, []ServerRow{{Name: "web-1"}}, "")
-	for _, want := range []string{
-		`href="/ui/authorization/"`,
-		`>授权<`,
-	} {
-		if !strings.Contains(standalonePage, want) {
-			t.Fatalf("单机导航应包含 %q：\n%s", want, standalonePage)
-		}
+	if !strings.Contains(standalonePage, `href="/ui/assistants/"`) || !strings.Contains(standalonePage, ">AI 助手<") {
+		t.Fatalf("单机导航应显示 AI 助手标签：\n%s", standalonePage)
+	}
+	if strings.Contains(standalonePage, `href="/ui/authorization/"`) || strings.Contains(standalonePage, ">授权<") {
+		t.Fatalf("单机一级导航不应显示授权标签：\n%s", standalonePage)
 	}
 	if strings.Contains(standalonePage, "/ui/access/pairing") || strings.Contains(standalonePage, "/ui/access/device-codes") {
 		t.Fatalf("单机导航不应显示配对或设备码入口：\n%s", standalonePage)

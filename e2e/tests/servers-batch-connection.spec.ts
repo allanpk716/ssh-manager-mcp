@@ -42,7 +42,7 @@ test("批量测试连接逐卡显示进行中与结果并在刷新后保留", as
   });
   try {
     await page.goto(ui.startupURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
     await gotoUIPath(page, "/ui/servers/");
 
     const names = ["batch-connection-1", "batch-connection-2", "batch-connection-3"];
@@ -56,7 +56,8 @@ test("批量测试连接逐卡显示进行中与结果并在刷新后保留", as
     for (const name of names) {
       await page.getByLabel(`选择 ${name}`).check();
     }
-    const testButton = page.getByRole("button", { name: "测试连接" });
+    // 单机卡片也有「测试连接」入口；批量按钮用专属定位避免歧义。
+    const testButton = page.locator("[data-server-test-connection-action]");
     await expect(testButton).toBeEnabled();
     await testButton.click();
 
@@ -95,7 +96,7 @@ test("筛选变化后批量选择只作用于仍显示的服务器", async ({ pa
   });
   try {
     await page.goto(ui.startupURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
     await gotoUIPath(page, "/ui/servers/?query=batch-");
     await page.getByRole("button", { name: "多选" }).click();
     for (const name of ["batch-a-web", "batch-a-db", "batch-b-tool"]) {
@@ -117,7 +118,7 @@ test("筛选变化后批量选择只作用于仍显示的服务器", async ({ pa
         body: JSON.stringify({ tasks: [] }),
       });
     });
-    await page.getByRole("button", { name: "测试连接" }).click();
+    await page.locator("[data-server-test-connection-action]").click();
     await expect(page.locator("[data-server-batch-connection-summary]")).toBeVisible();
     expect(testedServerCount).toBe(2);
 

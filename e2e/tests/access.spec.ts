@@ -3,7 +3,7 @@ import { expect, gotoUIPath, openStandaloneUI, test } from "../helpers";
 test("调整 profile 授权后显示结果摘要", async ({ page, standaloneUI }) => {
   await openStandaloneUI(page, standaloneUI);
 
-  await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "授权" }).click();
+  await gotoUIPath(page, "/ui/authorization/profiles");
   await page.getByRole("heading", { name: "Profile" }).waitFor();
   await page.getByRole("link", { name: "运维" }).click();
   await page.getByRole("link", { name: "调整服务器" }).click();

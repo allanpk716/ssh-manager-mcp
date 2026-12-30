@@ -1,125 +1,73 @@
-# 单机快速上手（Quickstart）
+# 单机快速上手
 
-> **场景**：只有一台操作机 + 一台目标服务器，让 Claude Code / Cursor 这类 AI agent 在目标机上跑命令、传文件、转发端口 —— **而 agent 全程看不到你的 SSH 密码或私钥**。
->
-> 15 分钟、5 步搞定。全文只讲「最少要做什么」；想了解每一步在干嘛、所有可选项、排错，看详尽版 [`getting-started.md`](./getting-started.md)。
+> 只有一台电脑，想让 Claude Code、Codex、Cursor 这类 AI 工具帮你操作服务器，**又不想把密码和私钥交给它**——看这一篇就够了。大约 5 分钟。
+
+## 第 1 步：下载并启动
+
+从 [发布页](https://github.com/allanpk716/ssh-manager-mcp/releases) 下载对应系统的压缩包，解压后把 `sshmgr` 放到一个**固定的位置**（AI 工具以后会从这里启动它，移动了就要重新连接）。
+
+- **Windows**：双击 `sshmgr.exe`，浏览器会自动打开。黑色窗口要保持打开，关掉它就等于关掉管理界面。
+- **macOS / Linux**：在终端运行 `./sshmgr ui`。不需要管理员权限。
+
+第一次会看到欢迎页，点「开始使用」。
+
+## 第 2 步：添加服务器
+
+填写地址、用户名、密码（或选择私钥文件），点「保存并测试连接」。测试没通过会告诉你原因，改好再测一次就行。
+
+电脑上已经有 `~/.ssh/config`？可以在「服务器」页一次导入多台。
+
+## 第 3 步：连接 AI 助手
+
+选你在用的 AI 工具，勾选它能用哪些服务器，点「连接」。
+
+- 检测到 Claude Code 或 Codex 时会自动写好配置。
+- 其他工具会给你一段内容，按页面步骤粘贴即可。
+
+然后**重新打开 AI 工具**，对它说：
+
+> 列出我可以用的服务器
+
+> 看看 web-1 的磁盘还剩多少
+
+能回答就成功了。管理界面这时可以关掉，AI 工具不依赖它。
 
 ---
 
-## 它是什么
+## 日常会用到的
 
-`sshmgr` 把你的 SSH 凭据锁进一个**本地加密保险柜**。AI agent 不直接拿凭据，而是通过一个 broker 工具去操作服务器 —— broker 在 agent 启动的 MCP server 进程里跑，**单机模式不需要任何常驻服务、不需要网络监听**。凭据永远不进 agent 的上下文。
+| 我想…… | 去哪里 |
+|---|---|
+| 再加一台服务器 | 「服务器」→ 添加，最后一步勾选哪些 AI 助手能用它 |
+| 不让某个 AI 再用某台服务器 | 「AI 助手」→ 更换可用服务器 |
+| 暂停或移除某个 AI | 「AI 助手」→ 暂停 / 移除 |
+| 看 AI 执行过什么 | 「更多」→ 操作记录 |
+| 换电脑前存一份 | 「更多」→ 备份 |
 
----
+「更多 → 高级功能」里的内容（权限分组、机密项、共享存储、软件清单、网络拓扑等）**一般用不到**，忽略它们不影响使用。
 
-## Step 1 — 拿到二进制
+## 需要知道的两件事
 
-```bash
-# 推荐：直接下载预编译二进制
-#   https://github.com/allanpk716/ssh-manager-mcp/releases
-# 或本地编译（需要 Go）：
-go build -o sshmgr ./cmd/sshmgr
+- **AI 看不到密码和私钥，但它真的能在服务器上执行命令。** 不放心的服务器不要勾选，或者给它一个权限小的账号。
+- **数据和解锁它的钥匙都在这台电脑上。** 能完全控制这台电脑的人也能打开它；换电脑或重装系统前先备份。细节见 [threat-model.md](./threat-model.md)。
 
-sshmgr version      # 验证：打印版本号
-```
+## 遇到问题
 
-> Windows：二进制是 `sshmgr.exe`，放进 PATH 或后续命令用绝对路径。
+| 现象 | 怎么办 |
+|---|---|
+| 浏览器没有自动打开 | 把窗口里显示的网址完整复制到浏览器 |
+| 网址提示失效 | 网址只能用一次，关掉重新启动 |
+| AI 说没有这个工具 | 先完全退出再打开 AI 工具；还不行就看 `sshmgr` 是不是被移动过，是的话到「AI 助手」点「重新生成配置」 |
+| AI 看不到某台服务器 | 「AI 助手」→ 更换可用服务器，勾上它 |
+| 其他情况 | 在终端运行 `sshmgr doctor`，它会逐项检查 |
 
----
-
-## Step 2 — 初始化本机为单机（一次性）
-
-**Web UI（推荐）**：空机器直接运行 `sshmgr ui`——终端打印一个带一次性启动令牌的本机网址并自动打开浏览器；向导里选**单机** → 确认创建 → 建好 vault 后进入正式页面。
-
-**命令行等价命令**：
+## 更喜欢命令行
 
 ```bash
 sshmgr init --role standalone
-# 输出主密钥文件位置（Win C:\ProgramData\ssh-manager\master.key.plain /
-# Unix /var/lib/ssh-manager/，权限 0600 + ACL 硬化）与备份提醒
+sshmgr servers add --name web-1 --host 203.0.113.10 --user root --password '…'   # 或 --key ~/.ssh/id_ed25519
+sshmgr profiles add my-servers && sshmgr profiles grant my-servers web-1
+sshmgr projects add my-agent --profile my-servers    # 打印一次性令牌和配置片段
 ```
 
-**跑一次即可**，之后不用再跑。
-
-> 这是 **L1+ 威胁模型**：防同机非特权进程读，**不**防 admin/root 或离线拷盘。适用于单用户、机器可信的部署。详见 [`threat-model.md`](./threat-model.md)。
-
----
-
-## Step 3 — 录入一台服务器
-
-> 💡 Step 3-4 也可在 Web UI 里完成：`sshmgr ui` 打开单机页面，服务器页「导入 SSH 配置」、访问页建 Profile 与项目令牌（浏览器操作走查见 [web-ui-single-machine.md](./web-ui-single-machine.md)）。
-
-```bash
-sshmgr servers add --name gpu \
-    --host 192.0.2.10 --user deploy \
-    --password '你的SSH密码'          # 或: --key ~/.ssh/id_ed25519
-```
-
-可选：加 sudo 密码让 agent 能跑 `sudo`（`--sudo-password '...'`）。还可以挂结构化备注给 agent 看（`--role` / `--hardware` 等，**别放机密**）。
-
-```bash
-sshmgr servers ls                 # 看已录入的服务器
-```
-
----
-
-## Step 4 — 建一个 profile + project（授权 agent）
-
-```bash
-# profile = 一组服务器；project = 一张发给 agent 的「通行证」
-sshmgr profiles add team-a
-sshmgr profiles grant team-a gpu
-
-sshmgr projects add my-agent --profile team-a
-```
-
-`projects add` 会**打印一个一次性 token** + 一段 `.mcp.json` 片段，**当场记下来**（token 只显示一次）：
-
-```json
-{"mcpServers":{"ssh":{"command":"sshmgr","args":["mcp"],"env":{"SSHMGR_TOKEN":"<TOKEN>"}}}}
-```
-
----
-
-## Step 5 — 配进 Claude Code
-
-把上面的片段写进 `~/.mcp.json`（或项目级 `.mcp.json`），重启 Claude Code。现在 agent 有了 12 个 SSH 工具（`list_servers` / `exec_command` / `download_file` / `upload_file` / `forward_port` / `close_port` / 后台三件套 `exec_background` / `exec_output` / `exec_stop` / `upload_content` / `exec_context` / `relay_file`），范围仅限 `team-a` profile 里你授权的服务器。
-
-对 agent 说「列出可用服务器」→ 它先调 `list_servers` 拿到真实 id → 就能跑命令了。
-
----
-
-## 你（owner）自己也能用
-
-agent 之外，你本人可以用存储的凭据直接在服务器上跑**单条命令**（非交互；连接+执行共享 120 秒超时，输出不封顶，远端非零退出会使本命令以非零码退出（码值见 stderr 错误消息））：
-
-```bash
-sshmgr ssh gpu nvidia-smi         # 直接跑一条命令（不带命令会显式报错）
-```
-
-> 这条路**不是交互式终端**。要开终端，用你自己的 ssh 客户端（凭据需自行已有或另行配置——它们可能只存在本 vault 里）。
-
----
-
-## 常用维护命令
-
-日常管理推荐运行 `sshmgr ui` 打开 Web 页面（增删改查 / 授权 / 发码浏览器完成，每步页面与命令行等价）；命令行等价命令：
-
-```bash
-sshmgr servers edit gpu --hardware "8x A100"   # 改服务器信息（id/profile 绑定不变）
-sshmgr projects rotate my-agent                # 换 token（旧的立即失效）
-sshmgr projects revoke my-agent                # 永久吊销
-sshmgr export                                  # 备份整个 vault（口令加密文件）
-sshmgr lock                                    # 锁回（删内存里的 key；要再跑 unlock）
-```
-
----
-
-## 接下来
-
-- 完整流程 / 所有可选项 / 排错 → [`getting-started.md`](./getting-started.md)
-- 服务器增删改查 → [`managing-servers.md`](./managing-servers.md)
-- token 生命周期（轮换 / 吊销）→ [`agent-access.md`](./agent-access.md)
-- 应用场景示例 → [`scenarios.md`](./scenarios.md)
-- Web UI 全程操作教程 → [`web-ui-single-machine.md`](./web-ui-single-machine.md)；把 [agent-tools.md](./agent-tools.md) 的规则模板贴进 CLAUDE.md，agent 会更守规矩
-- **多台机器共用一份 vault** → [`quickstart-multi-machine.md`](./quickstart-multi-machine.md)
+全部命令与选项见 [getting-started.md](./getting-started.md)；多台电脑共用见 [quickstart-multi-machine.md](./quickstart-multi-machine.md)。

@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"ssh-manager-mcp/internal/assistantsetup"
 	"ssh-manager-mcp/internal/clientops"
 	"ssh-manager-mcp/internal/machineinit"
 	"ssh-manager-mcp/internal/servermanage"
@@ -217,13 +218,19 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		RequestShutdown:        requestShutdown,
 		ClientInstance:         resolvedInstance,
 	}
-	if initializing {
+	if webRole == webui.RoleStandalone {
 		executablePath, err := os.Executable()
 		if err != nil {
 			return fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
 		}
+		// 不解析符号链接：AI 工具配置要保留 owner 启动命令对应的稳定路径，
+		// 不应跟随临时版本目录。
+		config.AssistantSetup = assistantsetup.New()
+		config.AssistantExecutablePath = executablePath
+	}
+	if initializing {
 		config.InitializationOperatingSystem = runtime.GOOS
-		config.InitializationExecutablePath = executablePath
+		config.InitializationExecutablePath = config.AssistantExecutablePath
 		completions := make(chan webui.InitializationCompletion, 1)
 		config.InitializationComplete = func(completion webui.InitializationCompletion) {
 			completions <- completion
@@ -261,6 +268,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 
 	startupURL := startup.URL(fmt.Sprintf("127.0.0.1:%d", port))
 	fmt.Fprintf(cmd.OutOrStdout(), "Web UI 已启动：%s\n", startupURL)
+	fmt.Fprintln(cmd.OutOrStdout(), "保持这个窗口打开；按 Ctrl+C 停止。")
 	if err := uiOpenBrowser(startupURL); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "自动打开浏览器失败（%v）。请把上面的网址手动复制到浏览器打开。\n", err)
 	}

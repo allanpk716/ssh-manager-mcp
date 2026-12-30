@@ -400,8 +400,11 @@ func TestProjectRoutesFollowRole(t *testing.T) {
 
 func TestProjectNavigationFollowsRoleCapabilities(t *testing.T) {
 	standalonePage := loginAndGetList(t, RoleStandalone, []ServerRow{{Name: "web-1"}}, "")
-	if !strings.Contains(standalonePage, `href="/ui/access/profiles"`) || !strings.Contains(standalonePage, ">授权<") {
-		t.Fatalf("单机一级导航应显示授权标签：\n%s", standalonePage)
+	if !strings.Contains(standalonePage, `href="/ui/assistants/"`) || !strings.Contains(standalonePage, ">AI 助手<") {
+		t.Fatalf("单机一级导航应显示 AI 助手标签：\n%s", standalonePage)
+	}
+	if strings.Contains(standalonePage, `href="/ui/authorization/"`) || strings.Contains(standalonePage, ">授权<") {
+		t.Fatalf("单机一级导航不应显示授权标签：\n%s", standalonePage)
 	}
 	clientPage := loginAndGetList(t, RoleClient, []ServerRow{{Name: "web-1"}}, "")
 	if strings.Contains(clientPage, `<a href="/ui/ops/access-tokens">MCP 访问令牌</a>`) {

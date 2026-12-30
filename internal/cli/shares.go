@@ -16,7 +16,7 @@ import (
 	"ssh-manager-mcp/internal/termdetect"
 )
 
-var errSharesNeedVault = errors.New("本机还没有 vault：共享存储随 vault 一起存放，请先运行初始化向导（直接执行 sshmgr）")
+var errSharesNeedVault = errVaultNotInitialized
 
 var sharesStdinIsInteractive = func() bool {
 	return termdetect.IsTerminal(os.Stdin.Fd())

@@ -112,13 +112,19 @@ func TestServerDetailShowsReverseReadGroups(t *testing.T) {
 		},
 		SourceServerName: "worker",
 	}}
-	handler, cookie := newServersTestHandler(t, RoleStandalone, store, &stubServerWriter{})
+	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
+		servers: store, writer: &stubServerWriter{},
+		access: &stubAccessStore{profiles: []AccessProfileSummary{{
+			ID: "profile-1", Name: "运维",
+			Projects: []AccessReference{{Name: "写作助手", Status: "active"}},
+		}}},
+	})
 
 	page := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		"机密项", "API_TOKEN", "接口令牌", "环境变量",
 		"共享存储", "datasets", "NAS", "/mnt/sshmgr/datasets",
-		"Profile", "运维",
+		"权限分组", "运维",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("服务器详情页缺少 %q：\n%s", want, page)
@@ -137,7 +143,7 @@ func TestServerDetailShowsReverseReadGroups(t *testing.T) {
 	}
 
 	empty := serversGet(t, handler, cookie, "/ui/servers/srv-bare")
-	for _, want := range []string{"暂无可写入的机密项", "暂无可挂载的共享存储", "暂无可选 profile"} {
+	for _, want := range []string{"暂无可写入的机密项", "暂无可挂载的共享存储", "还没有权限分组"} {
 		if !strings.Contains(empty, want) {
 			t.Fatalf("服务器详情页空状态缺少 %q：\n%s", want, empty)
 		}
@@ -480,7 +486,7 @@ func TestServersListFilterAndDetail(t *testing.T) {
 	}
 
 	detail := serversGet(t, h, cookie, "/ui/servers/srv-fine")
-	for _, want := range []string{"fine", "root@192.0.2.10:22", "密码", "已设 sudo 密码", "完整角色", "gpu", "向 agent 展示主机地址"} {
+	for _, want := range []string{"fine", "root@192.0.2.10:22", "密码", "已设置", "完整角色", "gpu", "告诉 AI 助手真实地址"} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("详情页缺少 %q：\n%s", want, detail)
 		}

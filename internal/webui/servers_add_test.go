@@ -36,8 +36,10 @@ func TestServerWizardStepOneRunsConnectionTestBeforeNextStep(t *testing.T) {
 
 	page := serversGet(t, h, cookie, "/ui/servers/new")
 	for _, want := range []string{
-		"连接与地址", `name="address_network"`, `value="other"`, "其他（公网或未登记网络）",
-		"私钥文件", "改为粘贴私钥", "sudo 密码", "测试连接并下一步",
+		"保存并测试连接", "地址", "端口", "用户名", "登录方式",
+		"私钥文件", "改为粘贴私钥", "sudo 密码", "系统类型", "自动识别",
+		"名称（可不填）", "重名会自动加序号", "已有 ~/.ssh/config？一次导入多台",
+		"以后再填",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("第 1 步缺少 %q：\n%s", want, page)
@@ -76,7 +78,8 @@ func TestServerWizardTestGateAndFollowingSteps(t *testing.T) {
 	}}
 	h, cookie := newServersTestHandlerWithConnectionTester(t, RoleStandalone, store, writer, tester)
 
-	testPage := serversGet(t, h, cookie, "/ui/servers/new/test?server=srv-new&task=task-1")
+	// 从网络拓扑进入（return_to 非空）时保留完整流程。
+	testPage := serversGet(t, h, cookie, "/ui/servers/new/test?server=srv-new&task=task-1&return_to="+url.QueryEscape("/ui/topology/"))
 	if !strings.Contains(testPage, "SHA256:test-host-key") || !strings.Contains(testPage, "继续选择地点") {
 		t.Fatalf("测试成功后才能进入地点步骤：\n%s", testPage)
 	}
@@ -120,8 +123,10 @@ func TestServerAddResultShowsConnectionTestOutcome(t *testing.T) {
 
 	success := serversGet(t, h, cookie, "/ui/servers/new/result?server=srv-new&task=task-1")
 	for _, want := range []string{
-		"已连上", "SHA256:known-host-key-fingerprint", "首次连接已记录主机密钥锚",
-		"100.64.0.20:22", "shell 类型已保存为 powershell",
+		"web 已添加", "已连上", "下一步：连接 AI 助手",
+		"SHA256:known-host-key-fingerprint", "首次连接已记录主机密钥锚",
+		"100.64.0.20:22", "系统类型判定：Windows PowerShell", "系统类型判定依据：PowerShell 输出了版本表",
+		"技术细节",
 	} {
 		if !strings.Contains(success, want) {
 			t.Fatalf("成功结果页缺少 %q：\n%s", want, success)
