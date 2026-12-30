@@ -50,10 +50,19 @@ const (
 // pin and look like a MITM). (xcheck F10)
 const ServeCertMarkerFilename = ".serve-cert-initialized"
 
+// userLevelVaultDirName is the last path element of the per-user vault
+// directory. It is intentionally a SIBLING of the client cache directory
+// (<user config root>/ssh-manager/), never the same directory: the client
+// cache belongs to the user-level role state, while the per-user vault is the
+// single-machine fallback used when the system directory is not usable.
+const userLevelVaultDirName = "vault"
+
 // VaultDir returns the program's vault directory. The SSHMGR_VAULT_ROOT
 // environment variable replaces the platform-specific root directory, and
-// "ssh-manager" is always appended. See spec §3.1. Per-file overrides such as
-// SSHMGR_STORE are handled by their own path functions, not here.
+// "ssh-manager" is always appended. On Windows the system directory is always
+// used; on Linux/macOS a non-root user without a usable system directory falls
+// back to the per-user vault directory. See spec §3.1. Per-file overrides such
+// as SSHMGR_STORE are handled by their own path functions, not here.
 func VaultDir() (string, error) {
 	if v := os.Getenv(VaultRootEnv); v != "" {
 		return filepath.Join(v, "ssh-manager"), nil
@@ -61,11 +70,40 @@ func VaultDir() (string, error) {
 	if testing.Testing() {
 		return "", errors.New("SSHMGR_VAULT_ROOT must be set in tests; refusing to use the real vault dir")
 	}
-	root, err := vaultRoot()
+	return platformVaultDir()
+}
+
+// VaultDirIsUserLevel reports whether VaultDir resolved to the per-user vault
+// directory (the single-machine fallback). It returns false for the system
+// directory and for an explicit SSHMGR_VAULT_ROOT override. Authority-side
+// entry points use this to refuse a user-level vault, because a multi-machine
+// authority must live in the system directory.
+func VaultDirIsUserLevel() (bool, error) {
+	dir, err := VaultDir()
+	if err != nil {
+		return false, err
+	}
+	userDir, err := userLevelVaultDir()
+	if err != nil {
+		return false, err
+	}
+	return samePath(dir, userDir), nil
+}
+
+// userLevelVaultDir returns the per-user vault directory:
+// <os.UserConfigDir()>/ssh-manager/vault. SSHMGR_CONFIG_ROOT is honored
+// through UserConfigDir.
+func userLevelVaultDir() (string, error) {
+	base, err := UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, "ssh-manager"), nil
+	return filepath.Join(base, "ssh-manager", userLevelVaultDirName), nil
+}
+
+// samePath compares two paths without touching the filesystem.
+func samePath(a, b string) bool {
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // StorePath returns the store.db path. SSHMGR_STORE overrides (test/migrate).

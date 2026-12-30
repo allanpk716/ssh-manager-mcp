@@ -50,4 +50,25 @@ func TestMcpRequiresTokenOrEnv(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--token or SSHMGR_TOKEN is required") {
 		t.Fatalf("want '--token or SSHMGR_TOKEN is required', got %v", err)
 	}
+	if !strings.Contains(err.Error(), "到 `sshmgr ui` 的「AI 助手」页面生成 MCP 访问配置") {
+		t.Fatalf("缺令牌时应引导到 Web UI 的 AI 助手页面，实际：%v", err)
+	}
+}
+
+// TestMcpWithTokenGuidesUninitializedMachine: the MCP server opens the vault
+// itself, so the CLI entry checks first and turns the "vault locked" wording
+// into the initialization guide.
+func TestMcpWithTokenGuidesUninitializedMachine(t *testing.T) {
+	dir := t.TempDir()
+	withEnv(t, map[string]string{
+		"SSHMGR_TOKEN":        "project-token",
+		"SSHMGR_STORE":        filepath.Join(dir, "store.db"),
+		"SSHMGR_FILEKEY_PATH": filepath.Join(dir, "master.key.plain"),
+	})
+	root := NewRootCmd()
+	root.SetArgs([]string{"mcp"})
+	err := root.Execute()
+	if err == nil || err.Error() != "本机还没有初始化 sshmgr：运行 `sshmgr ui`（浏览器向导）或 `sshmgr init --role standalone`" {
+		t.Fatalf("未初始化的机器应得到初始化引导，实际：%v", err)
+	}
 }

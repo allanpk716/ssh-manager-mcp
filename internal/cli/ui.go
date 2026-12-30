@@ -261,6 +261,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 
 	startupURL := startup.URL(fmt.Sprintf("127.0.0.1:%d", port))
 	fmt.Fprintf(cmd.OutOrStdout(), "Web UI 已启动：%s\n", startupURL)
+	fmt.Fprintln(cmd.OutOrStdout(), "保持这个窗口打开；按 Ctrl+C 停止。")
 	if err := uiOpenBrowser(startupURL); err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "自动打开浏览器失败（%v）。请把上面的网址手动复制到浏览器打开。\n", err)
 	}

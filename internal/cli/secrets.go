@@ -28,9 +28,9 @@ var secretsReadHiddenLine = func() ([]byte, error) {
 	return term.ReadPassword(int(os.Stdin.Fd()))
 }
 
-// errSecretsNeedVault 是「本机还没有 vault」的统一报错：机密项随 vault 存
-// 放，无 vault 也无客户端缓存的机器先跑初始化向导。
-var errSecretsNeedVault = errors.New("本机还没有 vault：机密项随 vault 一起存放，请先运行初始化向导（直接执行 sshmgr）")
+// errSecretsNeedVault 是「本机还没有初始化」的统一报错：机密项随保险库
+// 存放，无保险库也无客户端缓存的机器先完成初始化。
+var errSecretsNeedVault = errVaultNotInitialized
 
 // secretsRoleFor 判定本机在机密项命令下的角色，与 policy 命令组共用同一套
 // 判定链（vault 优先，其次看客户端缓存登记）。只返回权威端（或单机）与客

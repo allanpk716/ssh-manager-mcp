@@ -213,6 +213,9 @@ func TestUICommandStandaloneListensOnLoopbackRandomPort(t *testing.T) {
 	if !strings.Contains(stdout.String(), u.String()) {
 		t.Fatalf("终端应打印完整启动网址 %q，实际输出：\n%s", u.String(), stdout.String())
 	}
+	if !strings.Contains(stdout.String(), "保持这个窗口打开；按 Ctrl+C 停止。") {
+		t.Fatalf("启动后应提示保持窗口打开，实际输出：\n%s", stdout.String())
+	}
 
 	if _, err := http.Get("http://" + u.Host + "/ui/"); err == nil {
 		t.Fatal("命令退出后监听应关闭")
