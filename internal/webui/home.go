@@ -20,6 +20,17 @@ type HomeRecentChange struct {
 	Summary  string
 }
 
+// HomeStandaloneStep 是单机主页「三步开始用」中的一步。
+type HomeStandaloneStep struct {
+	Number      string
+	Title       string
+	Description string
+	Href        string
+	Status      string
+	Example1    string
+	Example2    string
+}
+
 // homeView 是主页状态总览的展示数据。
 type homeView struct {
 	RoleLabel     string
@@ -32,6 +43,10 @@ type homeView struct {
 	ClientCount   int
 	ProfileCount  int
 	RecentChanges []HomeRecentChange
+	// StandaloneSteps 只在单机且三步未全部完成时渲染。
+	StandaloneSteps []HomeStandaloneStep
+	StandaloneDone  bool
+	AssistantCount  int
 }
 
 // handleHomePage 渲染权威端与回环模式共用的主页状态总览。
@@ -101,12 +116,32 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 			}
 		}
 	}
+	var profiles []AccessProfileSummary
 	if h.cfg.Access != nil && h.caps.CanManageProfiles {
-		profiles, err := h.cfg.Access.ListProfiles()
+		profiles, err = h.cfg.Access.ListProfiles()
 		if err != nil {
 			return nil, err
 		}
 		view.ProfileCount = len(profiles)
+	}
+	if h.cfg.Role == RoleStandalone && h.cfg.Access != nil {
+		projects, err := h.cfg.Access.ListProjects(true)
+		if err != nil {
+			return nil, err
+		}
+		activeProjects := make([]AccessProjectSummary, 0, len(projects))
+		for _, project := range projects {
+			if project.Status == "active" {
+				activeProjects = append(activeProjects, project)
+				view.AssistantCount++
+			}
+		}
+		steps, err := h.standaloneHomeSteps(servers, profiles, activeProjects, projects)
+		if err != nil {
+			return nil, err
+		}
+		view.StandaloneSteps = steps
+		view.StandaloneDone = len(steps) == 0
 	}
 	if missingSecrets, missingShares := h.missingSecretNoteCount(), h.missingShareNoteCount(); missingSecrets > 0 || missingShares > 0 {
 		details := make([]string, 0, 2)
@@ -138,6 +173,104 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 		view.RecentChanges = homeRecentChanges(rows)
 	}
 	return view, nil
+}
+
+// standaloneHomeSteps 计算单机三步引导。第三步不能只按来源 agent 过滤：
+// 现有 MCP 工具大多只写项目标识符、不写来源。这里按项目标识符查询，再排
+// 除 project.* 生命周期动作与命令行、Web UI 来源，剩下的就是项目令牌发起
+// 的工具操作；这不改变 MCP 侧审计行为。
+func (h *handler) standaloneHomeSteps(
+	servers []ServerListEntry, profiles []AccessProfileSummary,
+	activeProjects, allProjects []AccessProjectSummary,
+) ([]HomeStandaloneStep, error) {
+	serverDone := len(servers) > 0
+	profileByID := make(map[string]AccessProfileSummary, len(profiles))
+	for _, profile := range profiles {
+		profileByID[profile.ID] = profile
+	}
+	assistantDone := false
+	for _, project := range activeProjects {
+		if profile, ok := profileByID[project.ProfileID]; ok && len(profile.Servers) > 0 {
+			assistantDone = true
+			break
+		}
+	}
+	agentTried, err := h.projectTokenHasAuditActivity(allProjects)
+	if err != nil {
+		return nil, err
+	}
+
+	firstServerName := ""
+	if serverDone {
+		firstServerName = servers[0].Name
+	} else {
+		firstServerName = "第一台服务器"
+	}
+	steps := []HomeStandaloneStep{
+		{
+			Number: "①", Title: "添加服务器",
+			Description: "先录入一台服务器。AI 助手之后只能使用你选中的服务器。",
+			Href:        "/ui/servers/new",
+		},
+		{
+			Number: "②", Title: "连接 AI 助手",
+			Description: "生成一张访问令牌，并选择它能用的服务器。",
+			Href:        "/ui/assistants/new",
+		},
+		{
+			Number: "③", Title: "让 AI 试一次",
+			Description: "回到你的 AI 工具，让它查看磁盘空间。只让它列出服务器不会留下记录。",
+			Example1:    "列出我可以用的服务器",
+			Example2:    "看看 " + firstServerName + " 的磁盘还剩多少",
+		},
+	}
+	done := []bool{serverDone, assistantDone, agentTried}
+	currentFound := false
+	if serverDone && assistantDone && agentTried {
+		return nil, nil
+	}
+	for index, step := range steps {
+		switch {
+		case done[index]:
+			step.Status = "done"
+		case !currentFound:
+			step.Status = "current"
+			currentFound = true
+		default:
+			step.Status = "not-started"
+		}
+		steps[index] = step
+	}
+	return steps, nil
+}
+
+// projectTokenHasAuditActivity 判断是否已有项目令牌发起的工具操作。项目
+// 生命周期动作虽然带项目标识符，但来源是命令行或 Web UI；MCP 工具操作带
+// 项目标识符且来源不是这两类。
+func (h *handler) projectTokenHasAuditActivity(projects []AccessProjectSummary) (bool, error) {
+	if h.cfg.Ops == nil || !h.caps.CanQueryVaultAudit || len(projects) == 0 {
+		return false, nil
+	}
+	ids := make([]string, 0, len(projects))
+	for _, project := range projects {
+		ids = append(ids, project.ID)
+	}
+	rows, err := h.cfg.Ops.QueryAudit(OpsAuditQuery{Projects: ids, Limit: 100})
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if auditRowIsProjectTokenActivity(row) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func auditRowIsProjectTokenActivity(row OpsAuditRow) bool {
+	return row.ProjectID != "" &&
+		!strings.HasPrefix(row.Action, "project.") &&
+		row.Source != opsAuditSourceCLI && row.Source != opsAuditSourceWebUI
 }
 
 // homeRecentChanges 把审计行换算成主页时间线；优先展示写入时留下的摘要，

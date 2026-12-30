@@ -1,0 +1,44 @@
+{{define "content"}}
+<section class="assistant-page">
+<header class="assistant-header">
+<div>
+<p class="assistant-kicker">AI 助手</p>
+<h1>AI 助手</h1>
+<p>每个 AI 助手有一张访问令牌和一组可用服务器。它看不到你的密码和私钥。</p>
+</div>
+<a class="primary-action" href="/ui/assistants/new">＋ 连接 AI 助手</a>
+</header>
+
+{{if .AssistantList}}
+<div class="assistant-card-list">
+{{range .AssistantList}}
+<article class="assistant-card">
+<div class="assistant-card-copy">
+<h2>{{.Name}}</h2>
+<dl>
+<div><dt>可用服务器</dt><dd>{{.ServerNamesText}}</dd></div>
+<div><dt>状态</dt><dd>{{.StatusText}}</dd></div>
+{{if .LastUsedText}}<div><dt>最近使用</dt><dd>{{.LastUsedText}}</dd></div>{{end}}
+</dl>
+</div>
+<div class="assistant-actions">
+<a class="secondary-button" href="/ui/assistants/{{.ID}}/servers">更换可用服务器</a>
+<a class="secondary-button" href="/ui/assistants/{{.ID}}/rotate">重新生成配置</a>
+{{if eq .Status "active"}}
+<form method="post" action="/ui/assistants/{{.ID}}/disable"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><button class="secondary-button" type="submit">暂停</button></form>
+{{else if eq .Status "disabled"}}
+<form method="post" action="/ui/assistants/{{.ID}}/enable"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><button class="secondary-button" type="submit">恢复</button></form>
+{{end}}
+<a class="danger-button" href="/ui/assistants/{{.ID}}/remove">移除</a>
+</div>
+</article>{{end}}
+</div>
+{{else}}
+<div class="assistant-empty">
+<h2>还没有 AI 助手</h2>
+<p>连接你的 AI 工具后，它就能按你选的范围使用服务器。</p>
+<a class="primary-button" href="/ui/assistants/new">连接第一个 AI 助手</a>
+</div>
+{{end}}
+</section>
+{{end}}

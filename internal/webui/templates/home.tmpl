@@ -5,9 +5,43 @@
 <p class="home-kicker">sshmgr {{.Home.RoleLabel}}</p>
 <h1>状态总览</h1>
 </div>
-{{if .Caps.CanWrite}}<span class="owner-badge" aria-label="管理员">owner</span>{{end}}
+{{if and .Caps.CanWrite (not .Caps.IsStandalone)}}<span class="owner-badge" aria-label="管理员">owner</span>{{end}}
 </header>
-{{if .Caps.CanWrite}}<a class="primary-action" href="/ui/servers/new">＋ 添加服务器</a>{{end}}
+{{if and .Caps.CanWrite (or (not .Caps.IsStandalone) .Home.StandaloneDone)}}<a class="primary-action" href="/ui/servers/new">＋ 添加服务器</a>{{end}}
+
+{{if .Home.StandaloneSteps}}
+<section class="home-section standalone-steps-section" aria-labelledby="home-standalone-steps-title">
+<div class="home-section-heading">
+<h2 id="home-standalone-steps-title">三步开始用</h2>
+</div>
+<div class="standalone-steps">
+{{range .Home.StandaloneSteps}}
+<article class="standalone-step {{.Status}}">
+<div class="standalone-step-heading">
+<span class="standalone-step-number" aria-hidden="true">{{.Number}}</span>
+<div>
+<h3>{{.Title}}</h3>
+<p>{{.Description}}</p>
+</div>
+</div>
+{{if eq .Status "current"}}
+{{if .Href}}<a class="primary-button standalone-step-action" href="{{.Href}}">{{if eq .Number "①"}}添加服务器{{else}}连接 AI 助手{{end}}</a>{{end}}
+{{else if eq .Status "done"}}
+<p class="standalone-step-status">已完成</p>
+{{else}}
+<p class="standalone-step-status">未开始</p>
+{{end}}
+{{if .Example1}}
+<div class="standalone-examples">
+<p>可以这样说：</p>
+<div class="standalone-example"><code id="home-example-1">{{.Example1}}</code><button type="button" class="copy-button" data-copy-target="home-example-1">复制</button></div>
+<div class="standalone-example"><code id="home-example-2">{{.Example2}}</code><button type="button" class="copy-button" data-copy-target="home-example-2">复制</button></div>
+</div>
+{{end}}
+</article>{{end}}
+</div>
+</section>
+{{end}}
 
 <section class="home-section" aria-labelledby="home-tasks-title">
 <div class="home-section-heading">
@@ -21,8 +55,11 @@
 <span class="home-task-action">处理<svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
 </a>{{end}}
 </div>
+{{else if .Home.StandaloneSteps}}<div class="home-empty-card">先完成上面的三步。</div>
 {{else}}<div class="home-empty-card">一切正常，没有等待处理的事项。</div>{{end}}
 </section>
+
+{{if or (not .Caps.IsStandalone) .Home.StandaloneDone}}
 
 <section class="home-section" aria-labelledby="home-stats-title">
 <div class="home-section-heading"><h2 id="home-stats-title">概况</h2></div>
@@ -39,18 +76,25 @@
 <small>进入客户端列表</small>
 </a>
 {{end}}
-{{if .Caps.CanManageProfiles}}
+{{if and .Caps.CanManageProfiles (not .Caps.IsStandalone)}}
 <a class="home-stat" href="{{.Caps.AuthorizationTabPath}}">
 <span class="home-stat-label">profile</span>
 <strong>{{.Home.ProfileCount}}<small>个</small></strong>
 <small>进入授权管理</small>
 </a>
 {{end}}
+{{if .Caps.IsStandalone}}
+<a class="home-stat" href="/ui/assistants/">
+<span class="home-stat-label">AI 助手</span>
+<strong>{{.Home.AssistantCount}}<small>个</small></strong>
+<small>进入 AI 助手列表</small>
+</a>
+{{end}}
 </div>
 </section>
 
 <section class="home-section" aria-labelledby="home-recent-title">
-<div class="home-section-heading"><h2 id="home-recent-title">最近变化</h2></div>
+<div class="home-section-heading"><h2 id="home-recent-title">{{if .Caps.IsStandalone}}最近活动{{else}}最近变化{{end}}</h2></div>
 {{if .Home.RecentChanges}}
 <div class="home-recent-card">
 {{range .Home.RecentChanges}}<div class="home-timeline-item">
@@ -60,5 +104,6 @@
 </div>
 {{else}}<div class="home-empty-card">还没有审计记录。</div>{{end}}
 </section>
+{{end}}
 </section>
 {{end}}

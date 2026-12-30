@@ -1,0 +1,81 @@
+{{define "content"}}
+<section class="assistant-result-page">
+<header class="assistant-result-header">
+<div>
+<p class="assistant-kicker">{{.AssistantResult.AssistantName}}</p>
+<h1>{{if .AssistantResult.Setup.Configured}}已连接{{else}}配置已生成{{end}}</h1>
+</div>
+</header>
+
+{{if .AssistantResult.Setup.Configured}}
+<div class="assistant-success">
+<p><strong>{{.AssistantResult.ToolName}} 已写好配置。</strong></p>
+<p>重新打开 {{.AssistantResult.ToolName}}，然后对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p>
+<button type="button" class="copy-button" data-copy-target="assistant-success-prompt">复制这句话</button>
+<span id="assistant-success-prompt" hidden>列出我可以用的服务器</span>
+</div>
+{{else}}
+<div class="assistant-manual">
+{{if .AssistantResult.Rotated}}<p>旧配置已失效。请把下面的新配置写入 {{.AssistantResult.ToolName}}。</p>{{end}}
+{{if .AssistantResult.Setup.Reason}}<p>{{.AssistantResult.Setup.Reason}}</p>{{end}}
+{{if or .AssistantResult.Setup.AlreadyExists .AssistantResult.Setup.ForeignEntry}}
+<p>可以先移除旧条目，再添加新配置。两条命令都在下面。</p>
+{{if .AssistantResult.Setup.RemoveCommand}}
+<div class="token-block">
+<p><strong>先移除旧配置</strong></p>
+<pre id="assistant-remove-command" class="token-snippet"><code>{{.AssistantResult.Setup.RemoveCommand}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-remove-command">复制移除命令</button>
+</div>
+{{end}}
+{{if .AssistantResult.Setup.AddCommand}}
+<div class="token-block">
+<p><strong>再添加新配置</strong></p>
+<pre id="assistant-add-command" class="token-snippet"><code>{{.AssistantResult.Setup.AddCommand}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-add-command">复制添加命令</button>
+</div>
+{{end}}
+{{end}}
+{{if .AssistantResult.Setup.ForeignEntry}}<p>为了避免覆盖别的配置，sshmgr 没有改动这个同名条目。</p>{{end}}
+</div>
+{{end}}
+
+<div class="token-block">
+<p><strong>访问令牌</strong></p>
+<code id="assistant-token-value" class="token-value">{{.AssistantResult.Token}}</code>
+<button type="button" class="copy-button" data-copy-target="assistant-token-value">复制令牌</button>
+<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>
+</div>
+
+{{if and .AssistantResult.Manual.Command (not .AssistantResult.Setup.AddCommand)}}
+<div class="token-block">
+<p><strong>{{.AssistantResult.Manual.CommandName}}</strong></p>
+<pre id="assistant-manual-command" class="token-snippet"><code>{{.AssistantResult.Manual.Command}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-command">复制命令</button>
+<p>{{.AssistantResult.Manual.CommandNote}}完成后重新打开 {{.AssistantResult.ToolName}}，对它说「列出我可以用的服务器」。</p>
+</div>
+{{end}}
+
+<div class="token-block">
+<p><strong>MCP 配置 JSON</strong></p>
+<pre id="assistant-manual-json" class="token-snippet"><code>{{.AssistantResult.Manual.JSON}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-json">复制 JSON</button>
+<p>{{.AssistantResult.Manual.JSONNote}}保存后重新打开 {{.AssistantResult.ToolName}}，对它说「列出我可以用的服务器」。</p>
+</div>
+
+{{if .AssistantResult.OtherGuides}}
+<details class="assistant-other-tools">
+<summary>其他工具的手动方式</summary>
+{{range $index, $item := .AssistantResult.OtherGuides}}
+<div class="token-block">
+<p><strong>{{$item.ToolName}}</strong></p>
+{{if $item.Guide.Command}}<pre id="assistant-other-command-{{$index}}" class="token-snippet"><code>{{$item.Guide.Command}}</code></pre>{{end}}
+<pre id="assistant-other-json-{{$index}}" class="token-snippet"><code>{{$item.Guide.JSON}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-other-json-{{$index}}">复制 JSON</button>
+<p>{{$item.Guide.JSONNote}}</p>
+</div>{{end}}
+</details>
+{{end}}
+
+<p><a href="/ui/assistants/">回到 AI 助手列表</a></p>
+</section>
+{{end}}

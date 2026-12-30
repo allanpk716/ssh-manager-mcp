@@ -12,6 +12,7 @@ async function prepareMobilePage(page: Page): Promise<void> {
 async function openMoreMenu(page: Page): Promise<void> {
   await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "更多" }).click();
   await page.getByRole("heading", { name: "更多" }).waitFor();
+  await page.locator(".more-advanced-details > summary").click();
 }
 
 function locationNode(page: Page, path: string) {

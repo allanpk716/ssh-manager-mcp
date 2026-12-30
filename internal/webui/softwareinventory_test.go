@@ -446,8 +446,11 @@ func TestSoftwareInventoryNavigationUsesMeasuredDeviceSummary(t *testing.T) {
 	}
 	more := doGetWithCookie(t, handler, cookie, "/ui/more/")
 	moreBody := readResponseBody(t, more)
-	if !strings.Contains(moreBody, "2 项需要处理") {
-		t.Fatalf("更多菜单应显示需要处理的软件清单数量：\n%s", moreBody)
+	if strings.Contains(moreBody, "2 项需要处理") || strings.Contains(moreBody, "项需要处理") {
+		t.Fatalf("单机“更多”折叠摘要不应制造待处理数量焦虑：\n%s", moreBody)
+	}
+	if !strings.Contains(moreBody, "软件清单") || !strings.Contains(moreBody, "查看服务器上装了哪些软件") {
+		t.Fatalf("单机“更多”仍应保留软件清单入口：\n%s", moreBody)
 	}
 }
 

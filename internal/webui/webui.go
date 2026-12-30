@@ -172,6 +172,13 @@ type Config struct {
 	// MachineInit 是单机升级为权威端时调用的初始化模块适配器。适配器内部
 	// 调用 machineinit.Initialize 并把权威端作为目标角色；本包不写 role.json。
 	MachineInit MachineInitializer
+	// AssistantSetup 检测本机 AI 工具并代为调用这些工具自己的配置命令。
+	// 实现放在 assistantsetup 包；Web UI 包只依赖这个窄接口，不直接执行命令。
+	AssistantSetup AssistantSetupStore
+	// AssistantExecutablePath 是写入 AI 工具配置的 sshmgr 可执行文件路径。
+	// 命令行适配器传入 os.Executable 的结果；这里不做符号链接解析，保留
+	// owner 启动命令使用的稳定路径。
+	AssistantExecutablePath string
 	// RequestShutdown 在升级成功页、客户端配对指引页或权威端完成页完整写
 	// 给浏览器后触发，由 `sshmgr ui` 的服务循环注入，用于优雅关闭本次回环
 	// Web UI 进程。参数说明触发关闭的页面，命令行适配器按它决定终端输出。
@@ -274,6 +281,8 @@ func navigationArea(path string) string {
 		strings.HasPrefix(path, "/ui/secrets/") ||
 		strings.HasPrefix(path, "/ui/shares/"):
 		return "authorization"
+	case strings.HasPrefix(path, "/ui/assistants/"):
+		return "assistants"
 	default:
 		return "more"
 	}
@@ -292,6 +301,8 @@ func sortNeedsAttentionFirst(rows []ServerRow) []ServerRow {
 // capabilities 是页面能力开关：模板按它决定显示哪些标记与入口。写操作页面
 // 上线时扩展这个结构，不另造机制。
 type capabilities struct {
+	// IsStandalone 标记单机角色；单机导航与页头文案使用专属新手信息架构。
+	IsStandalone bool
 	// RoleLabel 是页头展示的本机角色标记。
 	RoleLabel string
 	// CanWrite 表示本机角色是否可写 vault；客户端恒为 false。
@@ -383,7 +394,16 @@ func (c capabilities) ClientsTabPath() string {
 }
 
 func (c capabilities) ShowAuthorizationTab() bool {
+	if c.IsStandalone {
+		return false
+	}
 	return c.CanManageProfiles || c.ShowSecretsArea || c.ShowSharesArea || c.ShowAccessArea
+}
+
+// ShowAssistantsTab 只在单机显示「AI 助手」一级导航；权威端和客户端的
+// 导航保持既有结构不变。
+func (c capabilities) ShowAssistantsTab() bool {
+	return c.IsStandalone
 }
 
 func (c capabilities) AuthorizationTabPath() string {
@@ -404,6 +424,12 @@ func (c capabilities) AuthorizationTabPath() string {
 
 func (c capabilities) ShowMoreTab() bool {
 	return c.ShowOpsArea || c.ShowSoftwareInventoryArea || c.ShowTopologyArea
+}
+
+// ShowWritableRoleLabel 控制页头是否附加「全功能可写」。单机改用更贴近
+// 新手理解的「本机使用」，不展示这个实现层标记。
+func (c capabilities) ShowWritableRoleLabel() bool {
+	return c.CanWrite && !c.IsStandalone
 }
 
 func (c capabilities) MoreTabPath() string {
@@ -455,7 +481,7 @@ func capabilitiesForRole(role Role) capabilities {
 		}
 	}
 	return capabilities{
-		RoleLabel: "单机", CanWrite: true,
+		IsStandalone: true, RoleLabel: "本机使用", CanWrite: true,
 		ShowAccessArea: true, CanManageProfiles: true, CanManageProjects: true,
 		CanManageSecrets: true,
 		ShowOpsArea:      true, CanManageBackups: true, CanManageSettings: true,
@@ -533,6 +559,9 @@ func New(cfg Config) (http.Handler, Startup, error) {
 		h.registerTopologyRoutes()
 		h.registerAccessRoutes()
 		h.registerServerRoutes()
+		if cfg.Role == RoleStandalone {
+			h.registerAssistantRoutes()
+		}
 		h.registerSecretRoutes()
 		h.registerShareRoutes()
 		h.registerSoftwareInventoryRoutes()

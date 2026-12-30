@@ -158,7 +158,7 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	start.Body.Close()
 
 	choice := wizardPage(t, handler, cookie, "/ui/")
-	for _, want := range []string{"选择本机角色", "单机", "权威端", "客户端"} {
+	for _, want := range []string{"欢迎使用 sshmgr", "只在这台电脑上用", "推荐", "开始使用", "多台电脑共用一套服务器（高级）", "权威端", "客户端"} {
 		if !strings.Contains(choice, want) {
 			t.Fatalf("选角色页应包含 %q：\n%s", want, choice)
 		}
@@ -171,38 +171,30 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	}
 
 	selected := wizardPost(t, handler, cookie, "/ui/init/role", hiddenInputValue(t, choice, "csrf_token"), url.Values{"role": {"standalone"}})
+	selectedBody, _ := io.ReadAll(selected.Body)
 	selected.Body.Close()
-	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/standalone" {
-		t.Fatalf("选单机应进入确认页，状态码=%d 跳转=%q", selected.StatusCode, selected.Header.Get("Location"))
+	if selected.StatusCode != http.StatusOK {
+		t.Fatalf("选单机应直接创建并显示完成页，状态码=%d，页面：\n%s", selected.StatusCode, selectedBody)
 	}
 	if initializer.selectedRole != InitializationRoleStandalone {
 		t.Fatalf("应先写入单机角色，实际 %q", initializer.selectedRole)
 	}
-
-	confirmation := wizardPage(t, handler, cookie, "/ui/init/standalone")
-	if !strings.Contains(confirmation, "创建 vault") {
-		t.Fatalf("确认页应说明创建 vault：\n%s", confirmation)
-	}
-
-	created := wizardPost(t, handler, cookie, "/ui/init/standalone/create", hiddenInputValue(t, confirmation, "csrf_token"), nil)
-	createdBody, _ := io.ReadAll(created.Body)
-	created.Body.Close()
-	if created.StatusCode != http.StatusOK {
-		t.Fatalf("创建 vault 后应显示完成提示，状态码=%d，页面：\n%s", created.StatusCode, createdBody)
-	}
-	for _, want := range []string{initializer.result.MasterKeyPath, "请备份此文件", "进入单机正式页面"} {
-		if !strings.Contains(string(createdBody), want) {
-			t.Fatalf("创建 vault 完成页应包含 %q：\n%s", want, createdBody)
+	for _, want := range []string{
+		"准备好了", initializer.result.MasterKeyPath, "换电脑或重装系统前要备份它",
+		"添加第一台服务器", "先看看主页",
+	} {
+		if !strings.Contains(string(selectedBody), want) {
+			t.Fatalf("单机完成页应包含 %q：\n%s", want, selectedBody)
 		}
 	}
 	if initializer.initializedRole != InitializationRoleStandalone {
 		t.Fatalf("应初始化为单机，实际 %q", initializer.initializedRole)
 	}
 
-	finished := wizardPost(t, handler, cookie, "/ui/init/standalone/finish", hiddenInputValue(t, string(createdBody), "csrf_token"), nil)
+	finished := wizardPost(t, handler, cookie, "/ui/init/standalone/finish", hiddenInputValue(t, string(selectedBody), "csrf_token"), url.Values{"next": {"/ui/servers/new"}})
 	finished.Body.Close()
-	if finished.StatusCode != http.StatusSeeOther || finished.Header.Get("Location") != "/ui/" {
-		t.Fatalf("完成页应跳转正式首页，状态码=%d 跳转=%q", finished.StatusCode, finished.Header.Get("Location"))
+	if finished.StatusCode != http.StatusSeeOther || finished.Header.Get("Location") != "/ui/servers/new" {
+		t.Fatalf("完成页应按按钮跳转新增服务器页，状态码=%d 跳转=%q", finished.StatusCode, finished.Header.Get("Location"))
 	}
 
 	formal := wizardPage(t, handler, cookie, "/ui/servers/")

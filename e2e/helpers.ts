@@ -351,6 +351,27 @@ async function startStandaloneUI(setup?: (runDir: string) => void): Promise<stan
   return startUIProcess(runDir);
 }
 
+// startStandaloneUIWithEnvironment 用同一份普通种子数据启动单机 Web UI，
+// 并把额外环境变量传给界面进程。AI 助手自动配置测试用它注入只含假工具
+// 的 PATH，避免检测或调用真实的 claude / codex。
+export async function startStandaloneUIWithEnvironment(
+  environment: Record<string, string>,
+  afterSeed?: (runDir: string) => void,
+): Promise<standaloneUI> {
+  const runDir = mkdtempSync(path.join(os.tmpdir(), "sshmgr-e2e-assistant-"));
+  const seed = spawnSync("go", ["run", "./e2e/tools/seedvault", runDir], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: seedVaultEnvironment(runDir),
+  });
+  if (seed.status !== 0) {
+    await rm(runDir, { recursive: true, force: true });
+    throw new Error(`准备临时加密库失败：${seed.stdout}\n${seed.stderr}`);
+  }
+  afterSeed?.(runDir);
+  return startUIProcess(runDir, environment);
+}
+
 // startEmptyMachineUI 在空临时目录上启动 `sshmgr ui`，用于浏览器里的初始
 // 化向导测试。
 async function startEmptyMachineUI(): Promise<standaloneUI> {
@@ -745,6 +766,7 @@ export {
   startAuthorityUI,
   startClientUI,
   startStandaloneUI,
+  startStandaloneUIWithEnvironment,
   startStandaloneUIWithSoftwareInventory,
   startEmptyMachineUI,
 };

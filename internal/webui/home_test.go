@@ -91,7 +91,7 @@ func TestAuthorityHomePageShowsOverviewAndFiveTabs(t *testing.T) {
 	}
 }
 
-func TestNavigationHidesUnavailableClientTabForStandaloneRole(t *testing.T) {
+func TestStandaloneNavigationShowsAssistantTabAndHomeSteps(t *testing.T) {
 	handler, startup, err := New(Config{
 		Role:    RoleStandalone,
 		Servers: &stubServerSource{rows: []ServerRow{{Name: "web-1"}}},
@@ -112,13 +112,64 @@ func TestNavigationHidesUnavailableClientTabForStandaloneRole(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	body := recorder.Body.String()
-	for _, want := range []string{"主页", "服务器", "授权", "更多"} {
+	for _, want := range []string{"主页", "服务器", "AI 助手", "更多"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("单机一级导航应保留 %q：\n%s", want, body)
 		}
 	}
+	for _, want := range []string{
+		"三步开始用", ">①</span>", "<h3>添加服务器</h3>", "<h3>连接 AI 助手</h3>", "<h3>让 AI 试一次</h3>",
+		"列出我可以用的服务器", "看看 web-1 的磁盘还剩多少",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("单机主页应包含新手步骤 %q：\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `href="/ui/authorization/"`) || strings.Contains(body, ">授权<") {
+		t.Fatalf("单机一级导航不应显示授权标签：\n%s", body)
+	}
 	if strings.Contains(body, `href="/ui/access/pairing"`) || strings.Contains(body, ">客户端<") {
 		t.Fatalf("单机没有客户端实例数据，应隐藏客户端标签：\n%s", body)
+	}
+	if strings.Contains(body, "一切正常，没有等待处理的事项") {
+		t.Fatalf("三步未完成时主页不应显示一切正常：\n%s", body)
+	}
+}
+
+func TestStandaloneHomeShowsOverviewAfterThreeStepsComplete(t *testing.T) {
+	access := &nextStepAccessStore{
+		profiles: []AccessProfileSummary{{
+			ID: "profile-1", Name: "AI 助手 · agent",
+			Servers: []AccessServerRef{{ID: "srv-1", Name: "web"}},
+		}},
+		projects: []AccessProjectSummary{{ID: "project-1", Name: "agent", Status: "active", ProfileID: "profile-1"}},
+	}
+	handler, startup, err := New(Config{
+		Role:    RoleStandalone,
+		Servers: &stubServerSource{rows: []ServerRow{{ID: "srv-1", Name: "web"}}},
+		Access:  access, Ops: &stubOpsStore{rows: []OpsAuditRow{
+			{ProjectID: "project-1", Action: "exec", Command: "df -h", Status: "ok"},
+		}}, Port: 18080,
+	})
+	if err != nil {
+		t.Fatalf("构造单机 Web UI 失败：%v", err)
+	}
+	session := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := session.Cookies()[0]
+	session.Body.Close()
+
+	body := readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/"))
+	for _, want := range []string{
+		"概况", "服务器", "AI 助手", "最近活动", "df -h", "一切正常，没有等待处理的事项",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("三步完成后的主页应包含 %q：\n%s", want, body)
+		}
+	}
+	for _, hidden := range []string{"三步开始用", "owner", "profile"} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("三步完成后的单机主页不应显示 %q：\n%s", hidden, body)
+		}
 	}
 }
 

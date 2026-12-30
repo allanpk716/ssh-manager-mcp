@@ -1,0 +1,60 @@
+{{define "content"}}
+<section class="assistant-form-page">
+<header class="assistant-header">
+<div>
+<p class="assistant-kicker">新建</p>
+<h1>连接 AI 助手</h1>
+<p>选择工具和服务器。sshmgr 会生成一张只给这个助手用的访问令牌。</p>
+</div>
+</header>
+
+{{if .AssistantNew.Error}}<div class="operation-refusal"><p>{{.AssistantNew.Error}}</p></div>{{end}}
+
+{{if not .AssistantNew.Servers}}
+<div class="assistant-empty">
+<h2>先添加一台服务器</h2>
+<p>AI 助手需要至少一台可用服务器。添加服务器后再回来连接它。</p>
+<a class="primary-button" href="/ui/servers/new">添加第一台服务器</a>
+</div>
+{{else}}
+<form method="post" action="/ui/assistants/new" class="assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+
+<fieldset>
+<legend>使用哪个 AI 工具</legend>
+{{range .AssistantNew.Tools}}
+<div class="assistant-tool-row">
+<input id="assistant-tool-{{.ID}}" type="radio" name="tool" value="{{.ID}}" required{{if eq .ID $.AssistantNew.FormToolID}} checked{{end}}>
+<label for="assistant-tool-{{.ID}}">{{.Name}}{{if .Detected}}<small>已检测到</small>{{end}}</label>
+{{if and .Detected .SupportsAutoConfigure}}
+<label class="assistant-auto-choice" data-auto-for="{{.ID}}">
+<input type="checkbox" name="auto_configure" value="1" checked>
+<span>帮我自动写好配置</span>
+</label>
+{{end}}
+</div>{{end}}
+</fieldset>
+
+<fieldset>
+<legend>可用服务器</legend>
+<p>默认全部选择。以后可以随时更换。</p>
+{{range .AssistantNew.Servers}}
+<label class="assistant-server-choice">
+<input type="checkbox" name="server" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+<span>{{.Name}}</span>
+</label>{{end}}
+</fieldset>
+
+<details class="assistant-more-options">
+<summary>更多选项</summary>
+<label for="assistant-name">名称</label>
+<input id="assistant-name" name="name" value="{{.AssistantNew.FormName}}" required>
+</details>
+
+<div class="form-actions">
+<button class="primary-button" type="submit">创建并取得配置</button>
+</div>
+</form>
+{{end}}
+</section>
+{{end}}

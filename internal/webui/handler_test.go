@@ -583,10 +583,13 @@ func loginAndGetList(t *testing.T, role Role, rows []ServerRow, versionHint stri
 	return rec.Body.String()
 }
 
-func TestStandaloneRoleShowsWritableBadgeWithoutReadOnlyNotice(t *testing.T) {
+func TestStandaloneRoleShowsPlainUseLabelWithoutReadOnlyNotice(t *testing.T) {
 	page := loginAndGetList(t, RoleStandalone, []ServerRow{{Name: "web-1"}}, "")
-	if !strings.Contains(page, "单机 · 全功能可写") {
-		t.Fatalf("单机角色应显示全功能可写标记：\n%s", page)
+	if !strings.Contains(page, "本机使用") {
+		t.Fatalf("单机角色应显示本机使用标记：\n%s", page)
+	}
+	if strings.Contains(page, "全功能可写") {
+		t.Fatalf("单机页头不应显示全功能可写标记：\n%s", page)
 	}
 	if strings.Contains(page, "只读") {
 		t.Fatalf("单机角色不应显示只读提示：\n%s", page)
