@@ -353,9 +353,9 @@ func TestHandlerAddServerSavesDeviceMembershipAndAuthorization(t *testing.T) {
 
 	formPage := h.do(http.MethodGet, "/ui/servers/new", nil)
 	formBody := integrationBody(t, formPage)
-	if formPage.StatusCode != http.StatusOK || !strings.Contains(formBody, "保存后自动探测") ||
+	if formPage.StatusCode != http.StatusOK || !strings.Contains(formBody, "自动识别") ||
 		!strings.Contains(formBody, "改为粘贴私钥") ||
-		!strings.Contains(formBody, "测试连接并下一步") {
+		!strings.Contains(formBody, "保存并测试连接") {
 		t.Fatalf("新增表单缺少关键字段，状态码=%d：\n%s", formPage.StatusCode, formBody)
 	}
 	csrf := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(formBody)

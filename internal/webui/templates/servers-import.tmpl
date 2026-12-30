@@ -1,6 +1,11 @@
 {{define "content"}}
 <section class="server-import">
+{{if eq .Caps.RoleLabel "单机"}}
+<h1>从 SSH 配置导入</h1>
+<p class="wizard-intro">从你电脑上已有的 SSH 配置一次加入多台服务器。</p>
+{{else}}
 <h1>导入 SSH 配置</h1>
+{{end}}
 <form method="post" action="/ui/servers/import/plan" class="server-form">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <div class="form-field"><label for="import-path">SSH 配置路径</label><input id="import-path" name="path" value="{{defaultConfigPath}}"></div>

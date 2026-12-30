@@ -529,6 +529,16 @@ func (h *handler) handleServerAddResult(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	view.ConnectionNetwork, view.ConnectionAddress = h.serverConnectionRoute(r, detail, view.ConnectionTest)
+	if h.cfg.Role == RoleStandalone && view.ReturnTo == "" {
+		view.Standalone = true
+		rows, err := h.standaloneAssistantRows()
+		if err != nil {
+			h.logError(r, "读取单机 AI 助手", err)
+			h.renderError(w, r, http.StatusInternalServerError, "读取 AI 助手失败", "读取 AI 助手失败，请稍后重试。")
+			return
+		}
+		view.HasAssistants = len(assistantRowsWithAssistants(rows)) > 0
+	}
 	title := "新增结果 · " + detail.Name
 	if view.FromServerDetail {
 		title = "连接测试结果 · " + detail.Name

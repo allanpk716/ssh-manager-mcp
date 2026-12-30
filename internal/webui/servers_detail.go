@@ -188,6 +188,18 @@ type serverDetailPageView struct {
 	Software                *serverDetailSoftwareView
 	Move                    *serverDetailMoveDraft
 	AdvancedOpen            bool
+	// Standalone 表示单机详情页：顶部连接、谁能用、给 AI 看的说明与
+	// 删除，其余内容折叠进「高级信息与设置」。
+	Standalone bool
+	// AssistantRows 是「谁能用」的 AI 助手开关行，一个权限分组一行。
+	AssistantRows []serverDetailAssistantRow
+}
+
+// serverDetailAssistantRow 是详情页「谁能用」的一行：权限分组加上绑定
+// 它的 AI 助手名字与当前授权状态。
+type serverDetailAssistantRow struct {
+	serverAssistantRow
+	Checked bool
 }
 
 // serverDetailMoveDraft 保存改挂确认框里 owner 已选择的目标机器与确认状态。
@@ -211,6 +223,10 @@ func (v serverDetailPageView) DrawerCaption() string {
 func (h *handler) handleServerDetail(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		if target, ok := serverDetailLegacyRedirect(id, r.URL.Query()); ok {
+			if h.cfg.Role == RoleStandalone && serverDetailStandaloneAdvancedTab(r) && target == serverDetailPath(id) {
+				// 旧分段链接指向折叠内容时，重定向后自动展开高级信息。
+				target += "?advanced=open"
+			}
 			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
@@ -238,11 +254,40 @@ func (h *handler) handleServerDetail(w http.ResponseWriter, r *http.Request, id 
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		if r.URL.Query().Get("move") == "confirm" {
 			options.move = &serverDetailMoveDraft{}
-		} else if r.URL.Query().Get("advanced") == "open" {
+		}
+		if r.URL.Query().Get("advanced") == "open" {
+			options.advancedOpen = true
+		}
+		if h.cfg.Role == RoleStandalone && serverDetailStandaloneAdvancedScope(r) != "" {
+			// 旧链接带 ?edit= 或 ?move= 指向折叠内容时自动展开。
 			options.advancedOpen = true
 		}
 	}
 	h.renderServerDetailPageView(w, r, detail, options)
+}
+
+// serverDetailStandaloneAdvancedTab 判断旧分段链接是否指向单机详情页折
+// 叠起来的内容；连接分段在页面顶部，不需要展开。
+func serverDetailStandaloneAdvancedTab(r *http.Request) bool {
+	switch r.URL.Query().Get("tab") {
+	case "", "connection":
+		return false
+	default:
+		return true
+	}
+}
+
+// serverDetailStandaloneAdvancedScope 返回会打开单机「高级信息与设置」的
+// 编辑分区；连接与说明在页面顶部，无需展开。
+func serverDetailStandaloneAdvancedScope(r *http.Request) string {
+	switch serverDetailEditScopeFromQuery(r) {
+	case serverDetailEditLocation, serverDetailEditAddress, serverDetailEditAccounts:
+		return serverDetailEditScopeFromQuery(r)
+	}
+	if r.URL.Query().Get("move") == "confirm" {
+		return "move"
+	}
+	return ""
 }
 
 // renderServerDetailPage 组装并渲染详情页；notice 与 noticeKind 为空时不显
@@ -404,6 +449,26 @@ func (h *handler) serverDetailPageWith(
 	view.SecretRows = serverDetailSecretRows(detail)
 	view.ProfileRows = h.serverDetailProfileRows(r, detail)
 	view.ShareRows = detail.SharedStorageChoices
+	if h.cfg.Role == RoleStandalone {
+		view.Standalone = true
+		rows, err := h.standaloneAssistantRows()
+		if err != nil {
+			return nil, err
+		}
+		assistantNames := make(map[string][]string, len(rows))
+		for _, row := range rows {
+			assistantNames[row.ProfileID] = row.AssistantNames
+		}
+		for _, choice := range detail.ProfileChoices {
+			view.AssistantRows = append(view.AssistantRows, serverDetailAssistantRow{
+				serverAssistantRow: serverAssistantRow{
+					ProfileID: choice.ID, ProfileName: choice.Name,
+					AssistantNames: assistantNames[choice.ID],
+				},
+				Checked: choice.Checked,
+			})
+		}
+	}
 	return view, nil
 }
 

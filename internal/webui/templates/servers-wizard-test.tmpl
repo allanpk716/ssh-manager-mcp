@@ -1,4 +1,59 @@
 {{define "content"}}
+{{if .ServerWizard.Standalone}}
+<section class="server-wizard-test server-wizard-simple"{{if and .ServerWizard.ConnectionTest (eq .ServerWizard.ConnectionTest.State "running")}} hx-get="{{.ServerWizard.TestPollPath}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+{{if and .ServerWizard.ConnectionTest (ne .ServerWizard.ConnectionTest.State "failed") (ne .ServerWizard.ConnectionTest.State "succeeded")}}
+<h1>正在测试连接</h1>
+<p class="wizard-intro">正在连 {{.ServerWizard.Detail.Name}}，一般几秒内就有结果。</p>
+{{template "serverConnectionTestResult" .ServerWizard.ConnectionTestResult}}
+{{if .ServerWizard.ConnectionTest.AnchorCopied}}<p class="section-note">已从服务器条目 {{.ServerWizard.ConnectionTest.AnchorCopyFromServerName}} 复制同端口主机密钥锚。</p>{{end}}
+{{if .ServerWizard.ConnectionTest.AnchorCopyConflict}}<p class="section-note">同一设备、同一端口的其他服务器条目主机密钥锚不一致，未复制。</p>{{end}}
+{{else if .ServerWizard.ConnectionTest}}{{if eq .ServerWizard.ConnectionTest.State "failed"}}
+<h1>连接测试没通过</h1>
+<div class="notice notice-error connection-test-error">
+<h2 class="wizard-failure-headline">{{.ServerWizard.FailureHeadline}}</h2>
+<p class="wizard-failure-advice">{{.ServerWizard.FailureAdvice}}</p>
+<p class="wizard-saved-note">这台服务器已保存，改好后再测一次即可。</p>
+</div>
+{{if .ServerWizard.TestNotice}}<div class="notice notice-warning"><p>{{.ServerWizard.TestNotice}}</p></div>{{end}}
+<details class="tech-details">
+<summary>技术细节</summary>
+<div class="tech-details-body">
+{{template "serverConnectionTestResult" .ServerWizard.ConnectionTestResult}}
+{{if .ServerWizard.ConnectionTest.Message}}<p>{{.ServerWizard.ConnectionTest.Message}}</p>{{end}}
+{{if .ServerWizard.ConnectionTest.ShellNotice}}<p>{{.ServerWizard.ConnectionTest.ShellNotice}}</p>{{end}}
+{{if .ServerWizard.ConnectionTest.AnchorFingerprint}}<p>主机密钥指纹：{{.ServerWizard.ConnectionTest.AnchorFingerprint}}</p>{{end}}
+{{if .ServerWizard.ConnectionTest.AnchorCopied}}<p>已从服务器条目 {{.ServerWizard.ConnectionTest.AnchorCopyFromServerName}} 复制同端口主机密钥锚。</p>{{end}}
+{{if .ServerWizard.ConnectionTest.AnchorCopyConflict}}<p>同一设备、同一端口的其他服务器条目主机密钥锚不一致，未复制。</p>{{end}}
+</div>
+</details>
+<div class="inline-form">
+<a class="primary-button" href="{{.ServerWizard.FixPath}}">返回修改</a>
+<a class="button-link" href="/ui/servers/{{.ServerWizard.Detail.ID}}">先看服务器详情</a>
+</div>
+{{else}}
+{{if .ServerWizard.AssistantRows}}
+<h1>连接测试通过</h1>
+{{template "serverConnectionTestResult" .ServerWizard.ConnectionTestResult}}
+<form method="post" action="/ui/servers/new/profile" class="wizard-form server-assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="server_id" value="{{.ServerWizard.ServerID}}">
+<input type="hidden" name="task_id" value="{{.ServerWizard.TaskID}}">
+<input type="hidden" name="site_action" value="skip">
+<input type="hidden" name="return_to" value="{{.ServerWizard.ReturnTo}}">
+<fieldset><legend>允许哪些 AI 助手使用这台服务器</legend>
+{{range .ServerWizard.AssistantRows}}
+<label class="choice profile-choice"><input type="checkbox" name="profile_id" value="{{.ProfileID}}" checked><span><strong>{{.AssistantNamesText}}</strong><small>共用权限分组「{{.ProfileName}}」</small></span></label>
+{{end}}
+<p class="section-note">不勾选的 AI 助手之后也能在服务器详情页打开。</p>
+</fieldset>
+<footer class="wizard-actions"><a class="button-link" href="{{.ServerWizard.FixPath}}">返回修改</a><button type="submit" class="primary-button">完成</button></footer>
+</form>
+{{else}}
+{{template "serverAddCompleteBody" .ServerWizard.AddResult}}
+{{end}}
+{{end}}{{end}}
+</section>
+{{else}}
 <section class="server-wizard-test"{{if and .ServerWizard.ConnectionTest (eq .ServerWizard.ConnectionTest.State "running")}} hx-get="{{.ServerWizard.TestPollPath}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
 <h1>{{if .ServerWizard.ConnectionTest}}{{if eq .ServerWizard.ConnectionTest.State "running"}}连接测试进行中{{else if eq .ServerWizard.ConnectionTest.State "succeeded"}}连接测试完成{{else}}连接测试未通过{{end}}{{end}}</h1>
 <p>{{.ServerWizard.Detail.Name}} 的连接测试在进入下一步前执行。</p>
@@ -16,4 +71,5 @@
 {{if .ServerWizard.ReturnTo}}<a class="button-link" href="{{.ServerWizard.ReturnTo}}">返回网络拓扑</a>{{end}}
 </div>
 </section>
+{{end}}
 {{end}}

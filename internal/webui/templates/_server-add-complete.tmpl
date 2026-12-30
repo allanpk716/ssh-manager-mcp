@@ -1,0 +1,42 @@
+{{define "serverAddCompleteBody"}}
+<section class="server-add-complete">
+<h1>{{.Detail.Name}} 已添加</h1>
+{{if .ConnectionTest}}
+{{if eq .ConnectionTest.State "succeeded"}}
+<p class="wizard-intro">连接测试已通过，这台服务器可以用了。</p>
+{{template "serverConnectionTestResult" .ConnectionTestResultView}}
+{{else if eq .ConnectionTest.State "running"}}
+<p class="wizard-intro">连接测试还在进行，一般几秒内就有结果。</p>
+{{template "serverConnectionTestResult" .ConnectionTestResultView}}
+{{else}}
+<div class="notice notice-error connection-test-error">
+<p>连接测试没有通过。这台服务器已保存，可以稍后从详情页再测。</p>
+</div>
+{{end}}
+{{end}}
+<div class="inline-form">
+{{if .HasAssistants}}
+<a class="primary-button" href="/ui/servers/">返回服务器列表</a>
+<a class="button-link" href="/ui/servers/new">再加一台</a>
+{{else}}
+<a class="primary-button" href="/ui/assistants/new">下一步：连接 AI 助手</a>
+<a class="button-link" href="/ui/servers/">返回服务器列表</a>
+{{end}}
+</div>
+<details class="tech-details">
+<summary>技术细节</summary>
+<div class="tech-details-body">
+<p>连接：{{if .Detail.Host}}{{.Detail.User}}@{{.Detail.Host}}:{{.Detail.Port}}{{else if .PreferredNetworkAddress}}{{.Detail.User}}@{{.PreferredNetworkAddress}}:{{.Detail.Port}}{{else}}{{.Detail.User}} · 端口 {{.Detail.Port}}{{end}}</p>
+{{if .ConnectionTest}}
+{{if .ConnectionTest.AnchorFingerprint}}<p>主机密钥指纹：{{.ConnectionTest.AnchorFingerprint}}</p>{{end}}
+{{if .ConnectionTest.AnchorResult}}<p>{{.ConnectionTest.AnchorResult}}{{if .ConnectionTest.HandshakeAddress}}（真实握手地址 {{.ConnectionTest.HandshakeAddress}}）{{end}}</p>{{end}}
+{{if .ConnectionTest.ShellDetected}}<p>系统类型判定：{{.ShellDetectedLabel}}</p>{{end}}
+{{if .ConnectionTest.ShellEvidence}}<p>系统类型判定依据：{{.ConnectionTest.ShellEvidence}}</p>{{end}}
+{{if .ConnectionTest.ShellNotice}}<p>{{.ConnectionTest.ShellNotice}}</p>{{end}}
+{{if .ConnectionTest.AnchorCopied}}<p>已从服务器条目 {{.ConnectionTest.AnchorCopyFromServerName}} 复制同端口主机密钥锚。</p>{{end}}
+{{if .ConnectionTest.AnchorCopyConflict}}<p>同一设备、同一端口的其他服务器条目主机密钥锚不一致，未复制。</p>{{end}}
+{{end}}
+</div>
+</details>
+</section>
+{{end}}

@@ -3,7 +3,11 @@
 <div class="title-row">
 <h1>服务器<span class="title-count">{{len .ServerCards}}</span></h1>
 {{if .Caps.CanWrite}}<div class="title-actions">
+{{if .ServerListFilter.Standalone}}
+<a class="primary-button" href="/ui/servers/new">添加服务器</a>
+{{else}}
 <a class="primary-button" href="/ui/servers/new">新增服务器</a>
+{{end}}
 </div>{{end}}
 </div>
 {{if .NextSteps}}
@@ -17,15 +21,23 @@
 <div class="inline-form server-actions">
 {{if .Caps.CanWrite}}
 <a class="secondary-button" href="/ui/servers/import">导入 SSH 配置</a>
+{{if .ServerListFilter.Standalone}}
+{{$hasAttention := false}}{{range .ServerList}}{{if .AttentionReasons}}{{$hasAttention = true}}{{end}}{{end}}
+{{if $hasAttention}}<a class="secondary-button" href="/ui/servers/complete?{{completeQueue .ServerList}}&amp;position=0">逐台补全需要注意的服务器</a>{{end}}
+<button class="quiet-button" type="button" aria-pressed="false" data-server-multi-select><span data-server-multi-select-label>多选</span></button>
+{{else}}
 <a class="secondary-button" href="/ui/servers/complete?{{completeQueue .ServerList}}&amp;position=0">逐台补全需要注意的服务器</a>
 <button class="secondary-button" type="button" aria-pressed="false" data-server-multi-select><span data-server-multi-select-label>多选</span></button>
 {{end}}
+{{end}}
 </div>
 <form class="server-filter-form" method="get" action="/ui/servers/" aria-label="搜索与筛选服务器" data-server-filter-form>
+{{if .ServerListFilter.ShowSearch}}
 <div class="form-field search-field">
 <label for="server-search">搜索</label>
 <input id="server-search" name="query" value="{{.ServerListFilter.Query}}" type="search" autocomplete="off" aria-label="搜索服务器" placeholder="名称、地址、地点或网络">
 </div>
+{{end}}
 <div class="server-filter-pills" role="group" aria-label="筛选条件">
 {{if .ServerListFilter.HasTopology}}
 <div class="server-filter-selects" data-server-filter-selects>
@@ -68,9 +80,16 @@
 </div>
 {{if $.Caps.CanWrite}}<label class="server-select-control" title="选择 {{.Name}}"><input type="checkbox" value="{{.ID}}" aria-label="选择 {{.Name}}"></label>{{end}}
 </div>
+{{if .Standalone}}
+{{if or .SitePath .NetworkNames}}<p class="server-card-context">{{if .SitePath}}{{.SitePath}}{{if .NetworkNames}} · {{joinTags .NetworkNames}}{{end}}{{else}}{{joinTags .NetworkNames}}{{end}}{{if gt .SameMachineCount 1}}<span class="same-machine-chip">同机 {{.SameMachineCount}} 个账号</span>{{end}}</p>{{end}}
+{{if .AttentionReasons}}<div class="server-attention-tags" aria-label="需要注意的原因">{{range .AttentionLabelList}}<span class="attention-reason-tag">{{.}}</span>{{end}}</div>{{end}}
+{{if or .SecretCount .SharedStoreCount}}<p class="server-card-stats">{{if .SecretCount}}<span><strong>{{.SecretCount}}</strong> 个机密项</span>{{end}}{{if .SharedStoreCount}}<span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span>{{end}}</p>{{end}}
+{{if .AssistantCount}}<p class="server-assistant-line"><strong>{{.AssistantCount}}</strong> 个 AI 助手可用</p>{{else}}<p class="server-assistant-line">还没有 AI 助手能用它，<a href="/ui/assistants/">去连接</a></p>{{end}}
+{{else}}
 <p class="server-card-context">{{if .SitePath}}{{.SitePath}}{{else}}地点未登记{{end}}{{if .NetworkNames}} · {{joinTags .NetworkNames}}{{end}}{{if gt .SameMachineCount 1}}<span class="same-machine-chip">同机 {{.SameMachineCount}} 个账号</span>{{end}}</p>
 {{if .AttentionReasons}}<div class="server-attention-tags" aria-label="需要注意的原因">{{range .AttentionReasons}}<span class="attention-reason-tag">{{reasonLabel .}}</span>{{end}}</div>{{end}}
 <p class="server-card-stats"><span>能看见 <strong>{{.ClientCount}}</strong> 个客户端</span><span><strong>{{.SecretCount}}</strong> 个机密项</span><span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span></p>
+{{end}}
 {{if $.Caps.CanWrite}}{{if .ConnectionTest}}
 <p class="server-test-line {{if .ConnectionTest.Succeeded}}is-succeeded{{else}}is-failed{{end}}" data-server-connection-status>
 <span class="status-dot" aria-hidden="true"></span>
@@ -85,11 +104,25 @@
 {{end}}
 <div class="server-row-actions">
 <a href="/ui/servers/{{.ID}}">详情</a>
+{{if .Standalone}}
+{{if $.Caps.CanWrite}}<form method="post" action="/ui/servers/{{.ID}}/test" class="card-test-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><button type="submit" class="text-button">测试连接</button></form><a href="/ui/servers/{{.ID}}/delete">删除</a>{{end}}
+{{else}}
 {{if $.Caps.CanWrite}}<a href="/ui/servers/{{.ID}}/edit">编辑</a><a href="/ui/servers/{{.ID}}/delete">删除</a>{{end}}
+{{end}}
 </div>
 </article>
 {{else}}
+{{if and .ServerListFilter.Standalone (not .ServerList)}}
+<section class="server-empty-state">
+<p>还没有服务器。添加一台，AI 助手就能用它执行命令。</p>
+<div class="inline-form">
+<a class="primary-button" href="/ui/servers/new">添加服务器</a>
+<a class="secondary-button" href="/ui/servers/import">从 SSH 配置导入</a>
+</div>
+</section>
+{{else}}
 <section class="empty-inline">没有符合条件的服务器。<a href="{{.ServerListFilter.ClearAllHref}}">清除筛选</a></section>
+{{end}}
 {{end}}
 </div>
 {{if .ServerListFilter.HasTopology}}

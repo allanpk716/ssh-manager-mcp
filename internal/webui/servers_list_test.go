@@ -73,15 +73,18 @@ func TestServerListCardsShowFiltersAndBatchEntrances(t *testing.T) {
 	page := serversGet(t, h, cookie, "/ui/servers/")
 
 	for _, want := range []string{
-		`aria-label="搜索服务器"`, `aria-label="按地点筛选"`, `aria-label="按网络筛选"`,
+		`aria-label="按地点筛选"`, `aria-label="按网络筛选"`,
 		"root@192.0.2.10:22", "root@192.0.2.11:22",
-		"家A", "家A局域网", "能看见", "个客户端", "个机密项", "个共享存储", "同机 2 个账号",
+		"家A", "家A局域网", "同机 2 个账号",
 		"server-attention-tags", "未挂凭据", "未设角色", "需要注意",
-		"加入 profile", "授权机密项", "授权共享存储", "导入 SSH 配置",
+		"还没有 AI 助手能用它", "加入 profile", "授权机密项", "授权共享存储", "导入 SSH 配置",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("服务器列表缺少 %q：\n%s", want, page)
 		}
+	}
+	if strings.Contains(page, `aria-label="搜索服务器"`) {
+		t.Fatalf("单机服务器少于 6 台时不显示搜索框：\n%s", page)
 	}
 	if strings.Index(page, "bare") > strings.Index(page, "fine") {
 		t.Fatalf("需要注意的卡片应排在最前：\n%s", page)
@@ -89,6 +92,9 @@ func TestServerListCardsShowFiltersAndBatchEntrances(t *testing.T) {
 	filtered := serversGet(t, h, cookie, "/ui/servers/?"+url.Values{
 		"query": {"fine"}, "site": {"site-1"}, "network": {"net-physical"},
 	}.Encode())
+	if !strings.Contains(filtered, `aria-label="搜索服务器"`) {
+		t.Fatalf("带搜索词时照常显示搜索框：\n%s", filtered)
+	}
 	if strings.Contains(filtered, `value="srv-bare"`) || !strings.Contains(filtered, `value="srv-fine"`) {
 		t.Fatalf("搜索与筛选应只留下匹配卡片：\n%s", filtered)
 	}

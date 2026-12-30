@@ -47,9 +47,64 @@ type ServerCard struct {
 	PreferredNetworkAddress string
 	SameMachineCount        int
 	ClientCount             int
+	// AssistantCount 是单机里能使用这台服务器的 AI 助手数量：各授权权
+	// 限分组（Profile）上未吊销项目令牌的数量之和。
+	AssistantCount  int
 	SecretCount             int
 	SharedStoreCount        int
 	SearchText              string
+	// Standalone 表示这张卡片按单机口径渲染：AI 助手行、隐藏零值计数
+	// 与口语化的注意原因。
+	Standalone bool
+}
+
+// AttentionLabelList 把注意原因代号换成单机列表的口语化文案；未知代号
+// 沿用通用映射。
+func (c ServerCard) AttentionLabelList() []string {
+	labels := make([]string, 0, len(c.AttentionReasons))
+	for _, code := range c.AttentionReasons {
+		switch code {
+		case models.ReasonNoCredential:
+			labels = append(labels, "还没有登录方式")
+		case models.ReasonNeedsPassphrase:
+			labels = append(labels, "私钥口令缺失")
+		case serverAttentionConnectionTestFailed:
+			labels = append(labels, "连接测试失败")
+		default:
+			labels = append(labels, attentionReasonLabel(code))
+		}
+	}
+	return labels
+}
+
+// serverAttentionConnectionTestFailed 是单机列表专用的注意原因代号：最
+// 近一次连接测试失败。它不出现在存储层，命令行 --attention 口径不变。
+const serverAttentionConnectionTestFailed = "connection-test-failed"
+
+// standaloneAttentionReasons 返回单机界面层的注意原因：只保留真正影响
+// 使用的情形，过滤「未填用途」。底层 AttentionReasons 与命令行
+// --attention 的口径不变；主页在合并后可复用这个函数。
+func standaloneAttentionReasons(reasons []string) []string {
+	out := make([]string, 0, len(reasons))
+	for _, reason := range reasons {
+		if reason == models.ReasonNoRole {
+			continue
+		}
+		out = append(out, reason)
+	}
+	return out
+}
+
+// standaloneListEntryAttentionReasons 在过滤「未填用途」之外，把最近一次
+// 连接测试失败也计入单机列表的注意原因。
+func standaloneListEntryAttentionReasons(
+	reasons []string, connectionTest *ServerConnectionTestResultView,
+) []string {
+	out := standaloneAttentionReasons(reasons)
+	if connectionTest != nil && connectionTest.State == ServerConnectionTestFailed {
+		out = append(out, serverAttentionConnectionTestFailed)
+	}
+	return out
 }
 
 // ServerListFilterView 是服务器列表搜索与筛选的当前值与可选项。
@@ -65,6 +120,12 @@ type ServerListFilterView struct {
 	NetworkLabel string
 	Pills        []ServerListFilterPill
 	ClearAllHref string
+	// Standalone 表示单机列表口径：少于 6 台隐藏搜索框、零服务器空状
+	// 态、卡片显示 AI 助手行。
+	Standalone bool
+	// ShowSearch 控制搜索框是否显示；单机在服务器少于 6 台且没有搜索
+	// 词时隐藏。
+	ShowSearch bool
 }
 
 // ServerListOption 是服务器列表一个筛选选项；Note 说明地点层级或网络类
@@ -165,6 +226,14 @@ type ServerDetailView struct {
 	// ConnectionTest 是这个服务器条目最近一次完成的连接测试结果；从未
 	// 测试时为空。该视图同时供页头短状态与连接卡片结果区复用。
 	ConnectionTest *ServerConnectionTestResultView
+}
+
+// ShellTypeLabel 返回详情页「系统类型」一行的中文文案；未知代号原样返回。
+func (d *ServerDetailView) ShellTypeLabel() string {
+	if d == nil {
+		return ""
+	}
+	return ServerShellTypeLabel(d.Shell)
 }
 
 // ServerDetailHostKeyAnchor 是服务器详情页主机密钥锚信息区的展示数据：
@@ -353,6 +422,53 @@ type ServerAddResultView struct {
 	FromServerDetail         bool
 	ConnectionNetwork        string
 	ConnectionAddress        string
+	// Standalone 表示单机简化流程的完成页；有 AI 助手时主按钮回列表，
+	// 没有时引导去连接第一个 AI 助手。
+	Standalone    bool
+	HasAssistants bool
+}
+
+// ConnectionTestResultView 返回共享结果片段使用的页面数据；结果缺失时按
+// 状态给占位结果，避免空指针。
+func (v *ServerAddResultView) ConnectionTestResultView() *ServerConnectionTestResultView {
+	if v == nil || v.ConnectionTest == nil {
+		return nil
+	}
+	if v.ConnectionTest.Result != nil {
+		return v.ConnectionTest.Result
+	}
+	result := &ServerConnectionTestResultView{State: v.ConnectionTest.State}
+	if v.ConnectionTest.State == ServerConnectionTestSucceeded {
+		result.Succeeded = true
+		return result
+	}
+	result.FailureLabel = firstNonEmpty(v.ConnectionTest.Message, "其他连接失败")
+	return result
+}
+
+// ShellDetectedLabel 返回技术细节里系统类型探测结果的中文文案。
+func (v *ServerAddResultView) ShellDetectedLabel() string {
+	if v == nil || v.ConnectionTest == nil {
+		return ""
+	}
+	return ServerShellTypeLabel(v.ConnectionTest.ShellDetected)
+}
+
+// ServerShellTypeLabel 把系统类型代号换成页面文案；未知代号原样返回，
+// 供新增表单、完成页与详情页共用。
+func ServerShellTypeLabel(shell string) string {
+	switch shell {
+	case "", "auto":
+		return "自动识别"
+	case "posix":
+		return "Linux·macOS"
+	case "powershell":
+		return "Windows PowerShell"
+	case "cmd":
+		return "Windows 命令提示符"
+	default:
+		return shell
+	}
 }
 
 // ServerAddFinishForm 是分步新增第 2、3 步的提交值。地点与 profile 都可
@@ -639,6 +755,17 @@ func (h *handler) handleServerList(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusInternalServerError, "读取服务器列表失败", "读取服务器列表失败，请稍后重试。")
 		return
 	}
+	if h.cfg.Role == RoleStandalone {
+		// 单机界面层过滤「未填用途」这类不影响使用的注意原因，并把连接
+		// 测试失败计入；补全队列随同一口径生成。
+		standaloneRows := make([]ServerListEntry, len(rows))
+		copy(standaloneRows, rows)
+		for index := range standaloneRows {
+			standaloneRows[index].AttentionReasons = standaloneListEntryAttentionReasons(
+				standaloneRows[index].AttentionReasons, standaloneRows[index].ConnectionTest)
+		}
+		rows = standaloneRows
+	}
 	nextSteps, err := h.standaloneNextSteps(r)
 	if err != nil {
 		h.renderError(w, r, http.StatusInternalServerError, "读取下一步引导失败", "读取服务器、Profile 与 MCP 访问令牌失败，请稍后重试。")
@@ -675,6 +802,9 @@ func (h *handler) serverListViews(
 		Query: strings.TrimSpace(query.Get("query")), Site: strings.TrimSpace(query.Get("site")),
 		Network: strings.TrimSpace(query.Get("network")), Attention: query.Get("attention") == "1",
 	}
+	if h.cfg.Role == RoleStandalone {
+		filter.Standalone = true
+	}
 	var topology *TopologyData
 	if h.cfg.Topology != nil {
 		var err error
@@ -683,6 +813,10 @@ func (h *handler) serverListViews(
 			return nil, nil, nil, err
 		}
 		filter.HasTopology = true
+		if h.cfg.Role == RoleStandalone {
+			// 单机只有登记过地点或网络才显示这两个筛选。
+			filter.HasTopology = topologyHasFilterOptions(topology)
+		}
 	}
 	if !filter.HasTopology {
 		filter.Site, filter.Network = "", ""
@@ -694,6 +828,7 @@ func (h *handler) serverListViews(
 		return nil, nil, nil, err
 	}
 	profileIDsByServer, clientCountByProfile := serverProfileAuthorizationIndexes(profiles, clients)
+	assistantCountByProfile := standaloneAssistantCountByProfile(profiles)
 	secretCounts, shareCounts := serverResourceCounts(secrets, shares)
 	allCards := make([]ServerCard, 0, len(rows))
 	for _, row := range rows {
@@ -713,6 +848,14 @@ func (h *handler) serverListViews(
 		}
 		for _, profileID := range profileIDsByServer[row.ID] {
 			card.ClientCount += clientCountByProfile[profileID]
+			if h.cfg.Role == RoleStandalone {
+				card.AssistantCount += assistantCountByProfile[profileID]
+			}
+		}
+		if h.cfg.Role == RoleStandalone {
+			card.Standalone = true
+			card.AttentionReasons = standaloneListEntryAttentionReasons(
+				card.AttentionReasons, card.ConnectionTest)
 		}
 		card.SearchText = strings.ToLower(strings.Join([]string{
 			row.Name, row.User, row.Host, strconv.Itoa(row.Port), card.SitePath,
@@ -732,7 +875,47 @@ func (h *handler) serverListViews(
 	filter.NetworkLabel = serverListSelectedOptionLabel(filter.Networks, filter.Network)
 	filter.Pills = serverListFilterPills(filter)
 	filter.ClearAllHref = serverListFilterHref(filter, "all")
+	filter.ShowSearch = true
+	if filter.Standalone && len(rows) < 6 && filter.Query == "" {
+		// 服务器太少时搜索框帮不上忙，先把屏幕留给内容；带搜索词时照常
+		// 显示，便于清除筛选。
+		filter.ShowSearch = false
+	}
 	return cards, filter, h.serverBatchView(profiles, secrets, shares), nil
+}
+
+// topologyHasFilterOptions 判断拓扑里是否有可用的地点或网络筛选选项；空
+// 标识符的占位数据不算。
+func topologyHasFilterOptions(topology *TopologyData) bool {
+	if topology == nil {
+		return false
+	}
+	sites, networks := 0, 0
+	for _, site := range topology.Sites {
+		if site.ID != "" {
+			sites++
+		}
+	}
+	for _, network := range topology.Networks {
+		if network.ID != "" {
+			networks++
+		}
+	}
+	return sites > 0 || networks > 0
+}
+
+// standaloneAssistantCountByProfile 统计每个权限分组（Profile）上未吊销
+// 的项目令牌数量，即单机口径的 AI 助手数量。
+func standaloneAssistantCountByProfile(profiles []AccessProfileSummary) map[string]int {
+	counts := map[string]int{}
+	for _, profile := range profiles {
+		for _, project := range profile.Projects {
+			if project.Status != "revoked" && project.Name != "" {
+				counts[profile.ID]++
+			}
+		}
+	}
+	return counts
 }
 
 type serverListNetworkIndexes struct {

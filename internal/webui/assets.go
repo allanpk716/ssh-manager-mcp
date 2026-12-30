@@ -19,7 +19,7 @@ type assetURLs map[string]string
 // hashedAssetFiles 是唯一的静态资源登记表；third-party.json 是清单文件，
 // 不作为可访问资源分发。
 var hashedAssetFiles = []string{
-	"htmx.min.js", "app.css", "app.js", "secrets-matrix.js",
+	"htmx.min.js", "app.css", "app.js", "secrets-matrix.js", "servers-simple.css",
 	"cytoscape.min.js", "topology.css", "topology.js",
 }
 

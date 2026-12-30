@@ -53,13 +53,15 @@ async function assertListStatusFitsMobileViewport(page: import("@playwright/test
 test("过滤需要注意的服务器并编辑补齐角色", async ({ page, standaloneUI }) => {
   await openStandaloneUI(page, standaloneUI);
 
+  // 单机口径：种子库里 db-1 只缺用途，不再算「需要注意」。
+  await expect(serverCard(page, "db-1")).not.toContainText("未设角色");
   await filterAttentionOnly(page);
-  await expect(serverCard(page, "db-1")).toContainText("未设角色");
-  await expect(serverCard(page, "web-1")).toHaveCount(0);
+  await expect(page.getByText("没有符合条件的服务器")).toBeVisible();
+  await expect(serverCard(page, "db-1")).toHaveCount(0);
 
-  await serverCard(page, "db-1").getByRole("link", { name: "编辑" }).click();
+  await gotoUIPath(page, "/ui/servers/");
+  await serverCard(page, "db-1").getByRole("link", { name: "详情" }).click();
   await expect(page.getByRole("heading", { name: "db-1" })).toBeVisible();
-  await page.locator('[data-server-detail-drawer="connection"]').getByRole("link", { name: "取消" }).click();
   await page.locator('[data-detail-edit-button="description"]').click();
   await page.getByLabel("用途", { exact: true }).fill("生产数据库");
   await page.getByRole("button", { name: "保存说明" }).click();
@@ -188,7 +190,7 @@ test("删除前查看影响预览并一次确认", async ({ page, standaloneUI }
   await expect(page.getByRole("heading", { name: "删除 old-1" })).toBeVisible();
   await expect(page.getByText("设备保留：old-1")).toBeVisible();
   await expect(page.getByText("主机密钥锚")).toBeVisible();
-  await expect(page.getByText("失去这台服务器的 profile").locator("..")).toContainText("运维");
+  await expect(page.getByText("失去这台服务器的权限分组").locator("..")).toContainText("运维");
 
   await page.getByRole("button", { name: "确认删除" }).click();
   await expect(page.getByRole("heading", { name: "服务器" })).toBeVisible();
