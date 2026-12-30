@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -52,13 +53,18 @@ func TestManualGuideUsesSSHMGRServiceAndEnvironment(t *testing.T) {
 	if !strings.Contains(guide.Command, "claude mcp add sshmgr -s user") {
 		t.Fatalf("Claude command should use the sshmgr service and user scope: %s", guide.Command)
 	}
+	// Windows 上 `--` 必须带引号，否则会被 PowerShell 吃掉。
+	separator := "--"
+	if runtime.GOOS == "windows" {
+		separator = `"--"`
+	}
 	for _, want := range []string{
 		`-e SSHMGR_TOKEN=one-time-token`,
 		`-e SSHMGR_VAULT_ROOT=/tmp/vault-root`,
 		`-e SSHMGR_CONFIG_ROOT=/tmp/config-root`,
 		`-e SSHMGR_STORE=/tmp/vault-root/store.db`,
 		`-e SSHMGR_FILEKEY_PATH=/tmp/vault-root/master.key`,
-		`-- /opt/sshmgr mcp`,
+		separator + ` /opt/sshmgr mcp`,
 	} {
 		if !strings.Contains(guide.Command, want) {
 			t.Fatalf("Claude command missing %q: %s", want, guide.Command)
@@ -146,6 +152,7 @@ func TestConfigureGivesEachToolCommandItsOwnDeadline(t *testing.T) {
 			t.Fatalf("command %q deadline should be within %.0f seconds, remaining=%v", command, commandTimeout.Seconds(), remaining)
 		}
 		deadlines = append(deadlines, deadline)
+		time.Sleep(30 * time.Millisecond) // 超过 Windows 系统时钟的刻度（约 16 毫秒）
 		if len(arguments) == 3 && arguments[1] == "get" {
 			return "sshmgr command=/opt/sshmgr args=[mcp]", nil
 		}
