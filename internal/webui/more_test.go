@@ -107,12 +107,16 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 	}
 
 	standaloneBody := standalone(RoleStandalone)
-	for _, want := range []string{"资产", "地点与网络", "运维", "备份", "设置"} {
+	for _, want := range []string{
+		"常用", "备份", "把服务器资料存一份", "检查更新", "操作记录", "看 AI 助手执行过什么",
+		"高级功能", "一般用不到。下面每一项都可以忽略，不影响 AI 使用服务器",
+		"权限分组（Profile）", "地点与网络", "网络拓扑图", "手动管理访问令牌", "多机共用设置",
+	} {
 		if !strings.Contains(standaloneBody, want) {
 			t.Fatalf("单机“更多”菜单应显示 %q：\n%s", want, standaloneBody)
 		}
 	}
-	for _, hidden := range []string{"手动添加客户端", "账号", "修改管理员口令", "注销全部会话"} {
+	for _, hidden := range []string{"资产", "运维", "审计日志", "项需要处理", "手动添加客户端", "账号", "修改管理员口令", "注销全部会话"} {
 		if strings.Contains(standaloneBody, hidden) {
 			t.Fatalf("单机“更多”菜单不应显示 %q：\n%s", hidden, standaloneBody)
 		}

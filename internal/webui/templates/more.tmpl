@@ -2,6 +2,89 @@
 <section class="more-menu">
 <h1>更多</h1>
 
+{{if .Caps.IsStandalone}}
+<section class="menu-group" aria-labelledby="more-common">
+<h2 id="more-common">常用</h2>
+<div class="menu-card">
+{{if .Caps.CanManageBackups}}
+<a class="menu-row" href="/ui/ops/backup">
+<span class="menu-copy"><span class="menu-title">备份</span>
+<span class="menu-sub">把服务器资料存一份，防止电脑损坏</span></span>
+{{if .More.BackupSummary}}<span class="menu-summary">{{.More.BackupSummary}}</span>{{end}}
+</a>
+{{end}}
+{{if .Caps.CanUpgradeBinary}}
+<a class="menu-row" href="/ui/ops/update">
+<span class="menu-copy"><span class="menu-title">检查更新</span>
+<span class="menu-sub">看看 sshmgr 有没有新版本</span></span>
+</a>
+{{end}}
+{{if .Caps.CanQueryVaultAudit}}
+<a class="menu-row" href="/ui/ops/audit">
+<span class="menu-copy"><span class="menu-title">操作记录</span>
+<span class="menu-sub">看 AI 助手执行过什么</span></span>
+</a>
+{{end}}
+</div>
+</section>
+
+<details class="more-advanced-details">
+<summary>高级功能</summary>
+<p class="more-advanced-note">一般用不到。下面每一项都可以忽略，不影响 AI 使用服务器。</p>
+<div class="menu-card">
+<a class="menu-row" href="/ui/authorization/profiles">
+<span class="menu-copy"><span class="menu-title">权限分组（Profile）</span>
+<span class="menu-sub">把服务器分成几组，不同助手用不同范围</span></span>
+</a>
+{{if .Caps.ShowSecretsArea}}
+<a class="menu-row" href="/ui/secrets/">
+<span class="menu-copy"><span class="menu-title">密码与密钥变量（机密项）</span>
+<span class="menu-sub">保管要传给服务器的密码和密钥</span></span>
+</a>
+{{end}}
+{{if .Caps.ShowSharesArea}}
+<a class="menu-row" href="/ui/shares/">
+<span class="menu-copy"><span class="menu-title">共享存储</span>
+<span class="menu-sub">登记网络硬盘等共用存储</span></span>
+</a>
+{{end}}
+{{if .Caps.ShowSoftwareInventoryArea}}
+<a class="menu-row" href="/ui/software-inventory/">
+<span class="menu-copy"><span class="menu-title">软件清单</span>
+<span class="menu-sub">查看服务器上装了哪些软件</span></span>
+</a>
+{{end}}
+{{if .Caps.ShowTopologyArea}}
+<a class="menu-row" href="/ui/more/locations-networks/">
+<span class="menu-copy"><span class="menu-title">地点与网络</span>
+<span class="menu-sub">登记机房、办公室和局域网</span></span>
+</a>
+<a class="menu-row" href="/ui/topology/">
+<span class="menu-copy"><span class="menu-title">网络拓扑图</span>
+<span class="menu-sub">看机器之间的连接关系</span></span>
+</a>
+{{end}}
+{{if .Caps.CanManageProjects}}
+<a class="menu-row" href="/ui/ops/access-tokens">
+<span class="menu-copy"><span class="menu-title">手动管理访问令牌</span>
+<span class="menu-sub">不用 AI 助手页面，直接管理令牌</span></span>
+</a>
+{{end}}
+{{if .Caps.CanManageSettings}}
+<a class="menu-row" href="/ui/ops/settings">
+<span class="menu-copy"><span class="menu-title">多机共用设置</span>
+<span class="menu-sub">多台电脑一起用时才需要调整</span></span>
+</a>
+{{end}}
+{{if .Caps.CanUpgradeToServer}}
+<a class="menu-row" href="/ui/ops/upgrade-server">
+<span class="menu-copy"><span class="menu-title">升级为权威端</span>
+<span class="menu-sub">把这台电脑变成多台电脑共用的中心机</span></span>
+</a>
+{{end}}
+</div>
+</details>
+{{else}}
 {{if or .Caps.ShowSoftwareInventoryArea .Caps.ShowTopologyArea}}
 <section class="menu-group" aria-labelledby="more-assets">
 <h2 id="more-assets">资产</h2>
@@ -93,6 +176,7 @@
 </form>
 </div>
 </section>
+{{end}}
 {{end}}
 </section>
 {{end}}

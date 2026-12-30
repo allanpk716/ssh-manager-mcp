@@ -1,12 +1,16 @@
 {{define "content"}}
 <section class="initialization-page">
-<h1>vault 已创建</h1>
+<h1>准备好了</h1>
 <div class="operation-result">
+<p>密码和私钥会加密保存在这台电脑上。</p>
 <p>主密钥文件位置：<code>{{.InitializationMasterKeyPath}}</code></p>
-<p><strong>请备份此文件。</strong>丢失它后将无法打开这个 vault。</p>
+<p><strong>换电脑或重装系统前要备份它。</strong>丢了就打不开已保存的服务器。</p>
 <form method="post" action="/ui/init/standalone/finish">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<button type="submit">进入单机正式页面</button>
+<div class="initialization-complete-actions">
+<button class="primary-button initialization-next-button" type="submit" name="next" value="/ui/servers/new">添加第一台服务器</button>
+<button class="initialization-secondary-next-button" type="submit" name="next" value="/ui/">先看看主页</button>
+</div>
 </form>
 </div>
 </section>

@@ -134,6 +134,12 @@ type pageData struct {
 	ClientNotice                      string
 	ClientMachineChoices              []ClientMachineChoice
 	AccessProjectFormProfileID        string
+	AssistantList                     []AssistantSummary
+	AssistantNew                      *AssistantNewView
+	AssistantServers                  *AssistantServersView
+	AssistantRotate                   *AssistantRotateView
+	AssistantRemove                   *AssistantRemoveView
+	AssistantResult                   *AssistantResultView
 	AccessDeleteRefusal               *AccessProfileInUse
 	AccessGrant                       *AccessGrantView
 	AccessGrantNotice                 string

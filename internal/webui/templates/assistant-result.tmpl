@@ -1,0 +1,117 @@
+{{define "content"}}
+<section class="assistant-result-page">
+<header class="assistant-result-header">
+<div>
+<p class="assistant-kicker">{{.AssistantResult.AssistantName}}</p>
+<h1>{{if .AssistantResult.Setup.Configured}}已连接{{else}}还差一步{{end}}</h1>
+</div>
+</header>
+
+{{if .AssistantResult.Setup.Configured}}
+<div class="assistant-success">
+<p><strong>{{.AssistantResult.ToolName}} 已接好。</strong></p>
+<p>重新打开 {{.AssistantResult.ToolName}}，然后对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p>
+<button type="button" class="copy-button" data-copy-target="assistant-success-prompt">复制这句话</button>
+<span id="assistant-success-prompt" hidden>列出我可以用的服务器</span>
+<a class="primary-button assistant-finish-button" href="/ui/">完成</a>
+</div>
+<details class="assistant-config-details">
+<summary>查看配置内容（通常用不到）</summary>
+<div class="token-block">
+<p><strong>配置令牌</strong></p>
+<code id="assistant-token-value" class="token-value">{{.AssistantResult.Token}}</code>
+<button type="button" class="copy-button" data-copy-target="assistant-token-value">复制令牌</button>
+<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>
+</div>
+{{if .AssistantResult.Manual.Command}}
+<div class="token-block">
+<p><strong>配置命令</strong></p>
+<pre id="assistant-manual-command" class="token-snippet"><code>{{.AssistantResult.Manual.Command}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-command">复制命令</button>
+</div>
+{{end}}
+<div class="token-block">
+<p><strong>MCP 配置 JSON</strong></p>
+<pre id="assistant-manual-json" class="token-snippet"><code>{{.AssistantResult.Manual.JSON}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-json">复制 JSON</button>
+</div>
+</details>
+{{else if or .AssistantResult.Setup.AlreadyExists .AssistantResult.Setup.ForeignEntry}}
+<div class="assistant-manual">
+{{if .AssistantResult.Setup.Reason}}<p>{{.AssistantResult.Setup.Reason}}</p>{{end}}
+<ol class="assistant-steps">
+{{if .AssistantResult.Setup.RemoveCommand}}
+<li>
+<p>先移除旧配置。</p>
+<pre id="assistant-remove-command" class="token-snippet"><code>{{.AssistantResult.Setup.RemoveCommand}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-remove-command">复制</button>
+</li>
+{{end}}
+{{if .AssistantResult.Setup.AddCommand}}
+<li>
+<p>再添加新配置。</p>
+<pre id="assistant-add-command" class="token-snippet"><code>{{.AssistantResult.Setup.AddCommand}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-add-command">复制</button>
+</li>
+{{end}}
+<li><p>重新打开 {{.AssistantResult.ToolName}}，对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p></li>
+</ol>
+{{if .AssistantResult.Setup.ForeignEntry}}<p>这个同名配置不是 sshmgr 的，sshmgr 没有改动它。</p>{{end}}
+</div>
+<details class="assistant-config-details">
+<summary>查看配置内容（通常用不到）</summary>
+<div class="token-block">
+<p><strong>配置令牌</strong></p>
+<code id="assistant-token-value" class="token-value">{{.AssistantResult.Token}}</code>
+<button type="button" class="copy-button" data-copy-target="assistant-token-value">复制令牌</button>
+<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>
+</div>
+</details>
+{{else}}
+<div class="assistant-manual">
+{{if .AssistantResult.Setup.Reason}}<p>{{.AssistantResult.Setup.Reason}}</p>{{end}}
+{{if eq .AssistantResult.ToolID "cursor"}}
+<ol class="assistant-steps">
+<li><p>打开（没有就新建）文件 <code class="assistant-config-path">{{.AssistantResult.Manual.ConfigPath}}</code>。</p></li>
+<li>
+<p>粘贴下面内容；如果文件里已有别的服务，只把 sshmgr 这一段加到 mcpServers 里。</p>
+<pre id="assistant-manual-json" class="token-snippet"><code>{{.AssistantResult.Manual.JSON}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-json">复制</button>
+</li>
+<li><p>重新打开 {{.AssistantResult.ToolName}}，对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p></li>
+</ol>
+{{else if or (eq .AssistantResult.ToolID "claude-code") (eq .AssistantResult.ToolID "codex")}}
+<ol class="assistant-steps">
+<li><p>打开终端。</p></li>
+<li>
+<p>粘贴并运行下面这条命令。</p>
+<pre id="assistant-manual-command" class="token-snippet"><code>{{.AssistantResult.Manual.Command}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-command">复制</button>
+</li>
+<li><p>重新打开 {{.AssistantResult.ToolName}}，对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p></li>
+</ol>
+{{else}}
+<ol class="assistant-steps">
+<li><p>打开你的 AI 工具的 MCP 配置文件。</p></li>
+<li>
+<p>粘贴下面内容。</p>
+<pre id="assistant-manual-json" class="token-snippet"><code>{{.AssistantResult.Manual.JSON}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-json">复制</button>
+</li>
+<li><p>重新打开 {{.AssistantResult.ToolName}}，对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p></li>
+</ol>
+{{end}}
+</div>
+<details class="assistant-config-details">
+<summary>查看配置内容（通常用不到）</summary>
+<div class="token-block">
+<p><strong>配置令牌</strong></p>
+<code id="assistant-token-value" class="token-value">{{.AssistantResult.Token}}</code>
+<button type="button" class="copy-button" data-copy-target="assistant-token-value">复制令牌</button>
+<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>
+</div>
+</details>
+{{end}}
+
+</section>
+{{end}}

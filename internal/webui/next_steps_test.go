@@ -5,84 +5,26 @@ import (
 	"testing"
 )
 
-func TestStandaloneHomeShowsOnlyUnfinishedNextSteps(t *testing.T) {
-	tests := []struct {
-		name       string
-		servers    []ServerRow
-		profiles   []AccessProfileSummary
-		projects   []AccessProjectSummary
-		wantLabels []string
-		wantLinks  []string
-	}{
-		{
-			name:       "三项都未完成",
-			wantLabels: []string{"录服务器", "建 Profile 并授权", "建项目并取令牌"},
-			wantLinks: []string{
-				`href="/ui/servers/import"`,
-				`href="/ui/access/profiles"`,
-				`href="/ui/access/projects"`,
-			},
-		},
-		{
-			name:       "已有服务器时只显示后两项",
-			servers:    []ServerRow{{ID: "srv-1", Name: "web"}},
-			wantLabels: []string{"建 Profile 并授权", "建项目并取令牌"},
-			wantLinks: []string{
-				`href="/ui/access/profiles"`,
-				`href="/ui/access/projects"`,
-			},
-		},
-		{
-			name:       "已有服务器与 Profile 时只显示项目",
-			servers:    []ServerRow{{ID: "srv-1", Name: "web"}},
-			profiles:   []AccessProfileSummary{{ID: "profile-1", Name: "运维"}},
-			wantLabels: []string{"建项目并取令牌"},
-			wantLinks:  []string{`href="/ui/access/projects"`},
-		},
-		{
-			name:     "三项都完成后不显示卡片",
-			servers:  []ServerRow{{ID: "srv-1", Name: "web"}},
-			profiles: []AccessProfileSummary{{ID: "profile-1", Name: "运维"}},
-			projects: []AccessProjectSummary{{ID: "project-1", Name: "agent"}},
-		},
+func TestStandaloneServerPageDoesNotShowNextSteps(t *testing.T) {
+	access := &nextStepAccessStore{
+		profiles: []AccessProfileSummary{{ID: "profile-1", Name: "运维"}},
+		projects: []AccessProjectSummary{{ID: "project-1", Name: "agent"}},
 	}
+	handler, startup, err := New(Config{
+		Role:    RoleStandalone,
+		Servers: &stubServerSource{rows: []ServerRow{{ID: "srv-1", Name: "web"}}},
+		Access:  access, Port: 18080,
+	})
+	if err != nil {
+		t.Fatalf("构造单机 Web UI 失败：%v", err)
+	}
+	session := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := session.Cookies()[0]
+	session.Body.Close()
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			access := &nextStepAccessStore{
-				profiles: test.profiles,
-				projects: test.projects,
-			}
-			handler, startup, err := New(Config{
-				Role:    RoleStandalone,
-				Servers: &stubServerSource{rows: test.servers},
-				Access:  access,
-				Port:    18080,
-			})
-			if err != nil {
-				t.Fatalf("构造单机 Web UI 失败：%v", err)
-			}
-			session := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
-			cookie := session.Cookies()[0]
-			session.Body.Close()
-
-			resp := doGetWithCookie(t, handler, cookie, "/ui/servers/")
-			defer resp.Body.Close()
-			body := readResponseBody(t, resp)
-			for _, label := range test.wantLabels {
-				if !strings.Contains(body, label) {
-					t.Fatalf("服务器页应显示下一步 %q：\n%s", label, body)
-				}
-			}
-			for _, link := range test.wantLinks {
-				if !strings.Contains(body, link) {
-					t.Fatalf("服务器页应包含下一步链接 %s：\n%s", link, body)
-				}
-			}
-			if len(test.wantLabels) == 0 && strings.Contains(body, "下一步引导") {
-				t.Fatalf("三项都完成后服务器页不应显示下一步引导卡片：\n%s", body)
-			}
-		})
+	body := readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/servers/"))
+	if strings.Contains(body, "下一步引导") || strings.Contains(body, "录服务器") || strings.Contains(body, "建 Profile") {
+		t.Fatalf("单机服务器页不应再显示旧下一步引导：\n%s", body)
 	}
 }
 

@@ -91,7 +91,7 @@ func TestAuthorityHomePageShowsOverviewAndFiveTabs(t *testing.T) {
 	}
 }
 
-func TestNavigationHidesUnavailableClientTabForStandaloneRole(t *testing.T) {
+func TestStandaloneNavigationShowsAssistantTabAndHomeSteps(t *testing.T) {
 	handler, startup, err := New(Config{
 		Role:    RoleStandalone,
 		Servers: &stubServerSource{rows: []ServerRow{{Name: "web-1"}}},
@@ -112,13 +112,102 @@ func TestNavigationHidesUnavailableClientTabForStandaloneRole(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	body := recorder.Body.String()
-	for _, want := range []string{"主页", "服务器", "授权", "更多"} {
+	for _, want := range []string{"主页", "服务器", "AI 助手", "更多"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("单机一级导航应保留 %q：\n%s", want, body)
 		}
 	}
+	for _, want := range []string{
+		"三步开始用", ">2</span>", ">3</span>", ">✓</span>", "<h3>添加服务器</h3>", "<h3>连接 AI 助手</h3>", "<h3>让 AI 试一次</h3>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("单机主页应包含新手步骤 %q：\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `href="/ui/authorization/"`) || strings.Contains(body, ">授权<") {
+		t.Fatalf("单机一级导航不应显示授权标签：\n%s", body)
+	}
 	if strings.Contains(body, `href="/ui/access/pairing"`) || strings.Contains(body, ">客户端<") {
 		t.Fatalf("单机没有客户端实例数据，应隐藏客户端标签：\n%s", body)
+	}
+	if strings.Contains(body, "一切正常，没有等待处理的事项") {
+		t.Fatalf("三步未完成时主页不应显示一切正常：\n%s", body)
+	}
+	if strings.Contains(body, "概况") || strings.Contains(body, "最近活动") {
+		t.Fatalf("三步未完成时主页不应显示概况与最近活动：\n%s", body)
+	}
+	if strings.Contains(body, "列出我可以用的服务器") || strings.Contains(body, "看看 web-1 的磁盘还剩多少") {
+		t.Fatalf("示例话只应在第三步是当前步骤时显示：\n%s", body)
+	}
+}
+
+func TestStandaloneHomeShowsOverviewAfterThreeStepsComplete(t *testing.T) {
+	access := &nextStepAccessStore{
+		profiles: []AccessProfileSummary{{
+			ID: "profile-1", Name: "AI 助手 · agent",
+			Servers: []AccessServerRef{{ID: "srv-1", Name: "web"}},
+		}},
+		projects: []AccessProjectSummary{{ID: "project-1", Name: "agent", Status: "active", ProfileID: "profile-1"}},
+	}
+	handler, startup, err := New(Config{
+		Role:    RoleStandalone,
+		Servers: &stubServerSource{rows: []ServerRow{{ID: "srv-1", Name: "web"}}},
+		Access:  access, Ops: &stubOpsStore{rows: []OpsAuditRow{
+			{ProjectID: "project-1", Action: "exec", Command: "df -h", Status: "ok"},
+		}}, Port: 18080,
+	})
+	if err != nil {
+		t.Fatalf("构造单机 Web UI 失败：%v", err)
+	}
+	session := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := session.Cookies()[0]
+	session.Body.Close()
+
+	body := readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/"))
+	for _, want := range []string{
+		"<h1>主页</h1>", "概况", "服务器", "AI 助手", "最近活动", "df -h",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("三步完成后的主页应包含 %q：\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "一切正常，没有等待处理的事项") {
+		t.Fatalf("没有待办事项时，单机主页不应显示「待你处理」整块：\n%s", body)
+	}
+	for _, hidden := range []string{"三步开始用", "owner", "profile"} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("三步完成后的单机主页不应显示 %q：\n%s", hidden, body)
+		}
+	}
+}
+
+func TestStandaloneHomeRecentChangesUseHumanSentences(t *testing.T) {
+	at := time.Date(2026, 12, 30, 17, 30, 0, 0, time.UTC)
+	rows := []OpsAuditRow{
+		{TS: at, ProjectName: "Claude Code", ServerName: "web-1", Action: "exec", Command: "df -h", Status: "ok"},
+		{TS: at, ProjectName: "Claude Code", ServerName: "web-1", Action: "exec", Command: strings.Repeat("x", 100), Status: "error"},
+		{TS: at, Command: `{"id":"srv-1","name":"web-1"}`, Action: "server.add", Status: "ok"},
+		{TS: at, ProjectName: "Claude Code", Command: `{"id":"proj-1","name":"Claude Code"}`, Action: "project.add", Status: "ok"},
+		{TS: at, Command: `{"id":"unknown"}`, Action: "future.action", Status: "ok"},
+	}
+
+	changes := standaloneHomeRecentChanges(rows)
+	want := []string{
+		"Claude Code 在 web-1 上执行：df -h",
+		"Claude Code 在 web-1 上执行：" + strings.Repeat("x", 80) + "…（失败）",
+		"添加了服务器 web-1",
+		"连接了 AI 助手 Claude Code",
+		"其他操作",
+	}
+	for index, expected := range want {
+		if changes[index].Summary != expected {
+			t.Fatalf("最近活动第 %d 行=%q，应为 %q；全部=%#v", index, changes[index].Summary, expected, changes)
+		}
+	}
+	for _, row := range changes {
+		if strings.HasPrefix(row.Summary, "{") || strings.Contains(row.Summary, `"id"`) {
+			t.Fatalf("单机最近活动不得显示原始 JSON：%#v", changes)
+		}
 	}
 }
 
@@ -191,5 +280,18 @@ func TestServerListMovesToServersPathAndOldAttentionPathRedirects(t *testing.T) 
 		oldAttention.Header.Get("Location") != "/ui/servers/?attention=1" {
 		t.Fatalf("旧服务器过滤地址应重定向到新服务器页，状态码=%d 跳转=%q",
 			oldAttention.StatusCode, oldAttention.Header.Get("Location"))
+	}
+}
+
+// 权威端没有待办时仍显示「一切正常」；只有单机才隐藏整块。
+func TestAuthorityHomeKeepsEmptyTaskSection(t *testing.T) {
+	handler, _, err := NewAuthority(Config{Role: RoleServer, Servers: &stubServerSource{}, Access: &stubAccessStore{},
+		Auth: &fakeAuthorityAuth{passwordSet: true, password: "pw-correct"}, AllowedHosts: []string{"127.0.0.1"}, Port: 7879})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "pw-correct")
+	if body := readResponseBody(t, authorityGet(t, handler, "127.0.0.1:7879", "/ui/", cookie)); !strings.Contains(body, "一切正常，没有等待处理的事项") {
+		t.Fatalf("权威端主页缺少空待办提示：\n%s", body)
 	}
 }

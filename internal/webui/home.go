@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +21,17 @@ type HomeRecentChange struct {
 	Summary  string
 }
 
+// HomeStandaloneStep 是单机主页「三步开始用」中的一步。
+type HomeStandaloneStep struct {
+	Number      string
+	Title       string
+	Description string
+	Href        string
+	Status      string
+	Example1    string
+	Example2    string
+}
+
 // homeView 是主页状态总览的展示数据。
 type homeView struct {
 	RoleLabel     string
@@ -32,6 +44,10 @@ type homeView struct {
 	ClientCount   int
 	ProfileCount  int
 	RecentChanges []HomeRecentChange
+	// StandaloneSteps 只在单机且三步未全部完成时渲染。
+	StandaloneSteps []HomeStandaloneStep
+	StandaloneDone  bool
+	AssistantCount  int
 }
 
 // handleHomePage 渲染权威端与回环模式共用的主页状态总览。
@@ -41,7 +57,11 @@ func (h *handler) handleHomePage(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusInternalServerError, "读取主页数据失败", "读取服务器、授权或审计数据失败，请稍后重试。")
 		return
 	}
-	h.renderPage(w, r, http.StatusOK, "home.tmpl", pageData{Title: "状态总览", Home: view})
+	title := "状态总览"
+	if h.cfg.Role == RoleStandalone {
+		title = "主页"
+	}
+	h.renderPage(w, r, http.StatusOK, "home.tmpl", pageData{Title: title, Home: view})
 }
 
 func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
@@ -101,12 +121,32 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 			}
 		}
 	}
+	var profiles []AccessProfileSummary
 	if h.cfg.Access != nil && h.caps.CanManageProfiles {
-		profiles, err := h.cfg.Access.ListProfiles()
+		profiles, err = h.cfg.Access.ListProfiles()
 		if err != nil {
 			return nil, err
 		}
 		view.ProfileCount = len(profiles)
+	}
+	if h.cfg.Role == RoleStandalone && h.cfg.Access != nil {
+		projects, err := h.cfg.Access.ListProjects(true)
+		if err != nil {
+			return nil, err
+		}
+		activeProjects := make([]AccessProjectSummary, 0, len(projects))
+		for _, project := range projects {
+			if project.Status == "active" {
+				activeProjects = append(activeProjects, project)
+				view.AssistantCount++
+			}
+		}
+		steps, err := h.standaloneHomeSteps(servers, profiles, activeProjects, projects)
+		if err != nil {
+			return nil, err
+		}
+		view.StandaloneSteps = steps
+		view.StandaloneDone = len(steps) == 0
 	}
 	if missingSecrets, missingShares := h.missingSecretNoteCount(), h.missingShareNoteCount(); missingSecrets > 0 || missingShares > 0 {
 		details := make([]string, 0, 2)
@@ -127,7 +167,7 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 		if err != nil {
 			return nil, err
 		}
-		view.RecentChanges = homeRecentChanges(rows)
+		view.RecentChanges = homeRecentChangesForRole(h.cfg.Role, rows)
 		return view, nil
 	}
 	if h.cfg.Ops != nil && h.caps.CanQueryClientAudit {
@@ -135,9 +175,107 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 		if err != nil {
 			return nil, err
 		}
-		view.RecentChanges = homeRecentChanges(rows)
+		view.RecentChanges = homeRecentChangesForRole(h.cfg.Role, rows)
 	}
 	return view, nil
+}
+
+// standaloneHomeSteps 计算单机三步引导。第三步不能只按来源 agent 过滤：
+// 现有 MCP 工具大多只写项目标识符、不写来源。这里按项目标识符查询，再排
+// 除 project.* 生命周期动作与命令行、Web UI 来源，剩下的就是项目令牌发起
+// 的工具操作；这不改变 MCP 侧审计行为。
+func (h *handler) standaloneHomeSteps(
+	servers []ServerListEntry, profiles []AccessProfileSummary,
+	activeProjects, allProjects []AccessProjectSummary,
+) ([]HomeStandaloneStep, error) {
+	serverDone := len(servers) > 0
+	profileByID := make(map[string]AccessProfileSummary, len(profiles))
+	for _, profile := range profiles {
+		profileByID[profile.ID] = profile
+	}
+	assistantDone := false
+	for _, project := range activeProjects {
+		if profile, ok := profileByID[project.ProfileID]; ok && len(profile.Servers) > 0 {
+			assistantDone = true
+			break
+		}
+	}
+	agentTried, err := h.projectTokenHasAuditActivity(allProjects)
+	if err != nil {
+		return nil, err
+	}
+
+	firstServerName := ""
+	if serverDone {
+		firstServerName = servers[0].Name
+	} else {
+		firstServerName = "第一台服务器"
+	}
+	steps := []HomeStandaloneStep{
+		{
+			Number: "1", Title: "添加服务器",
+			Description: "先录入一台服务器。AI 助手之后只能使用你选中的服务器。",
+			Href:        "/ui/servers/new",
+		},
+		{
+			Number: "2", Title: "连接 AI 助手",
+			Description: "选你在用的 AI 工具，以及它能用哪些服务器。",
+			Href:        "/ui/assistants/new",
+		},
+		{
+			Number: "3", Title: "让 AI 试一次",
+			Description: "让它查看一次磁盘空间，这里就会显示完成。",
+			Example1:    "列出我可以用的服务器",
+			Example2:    "看看 " + firstServerName + " 的磁盘还剩多少",
+		},
+	}
+	done := []bool{serverDone, assistantDone, agentTried}
+	currentFound := false
+	if serverDone && assistantDone && agentTried {
+		return nil, nil
+	}
+	for index, step := range steps {
+		switch {
+		case done[index]:
+			step.Status = "done"
+		case !currentFound:
+			step.Status = "current"
+			currentFound = true
+		default:
+			step.Status = "not-started"
+		}
+		steps[index] = step
+	}
+	return steps, nil
+}
+
+// projectTokenHasAuditActivity 判断是否已有项目令牌发起的工具操作。项目
+// 生命周期动作虽然带项目标识符，但来源是命令行或 Web UI；MCP 工具操作带
+// 项目标识符且来源不是这两类。
+func (h *handler) projectTokenHasAuditActivity(projects []AccessProjectSummary) (bool, error) {
+	if h.cfg.Ops == nil || !h.caps.CanQueryVaultAudit || len(projects) == 0 {
+		return false, nil
+	}
+	ids := make([]string, 0, len(projects))
+	for _, project := range projects {
+		ids = append(ids, project.ID)
+	}
+	rows, err := h.cfg.Ops.QueryAudit(OpsAuditQuery{Projects: ids, Limit: 100})
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if auditRowIsProjectTokenActivity(row) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func auditRowIsProjectTokenActivity(row OpsAuditRow) bool {
+	return row.ProjectID != "" &&
+		!strings.HasPrefix(row.Action, "project.") &&
+		row.Source != opsAuditSourceCLI && row.Source != opsAuditSourceWebUI
 }
 
 // homeRecentChanges 把审计行换算成主页时间线；优先展示写入时留下的摘要，
@@ -196,6 +334,167 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 		})
 	}
 	return changes
+}
+
+func homeRecentChangesForRole(role Role, rows []OpsAuditRow) []HomeRecentChange {
+	if role == RoleStandalone {
+		return standaloneHomeRecentChanges(rows)
+	}
+	return homeRecentChanges(rows)
+}
+
+func standaloneHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
+	changes := make([]HomeRecentChange, 0, len(rows))
+	for _, row := range rows {
+		summary := standaloneAuditSummary(row)
+		if row.Status != "" && row.Status != "ok" {
+			summary += "（失败）"
+		}
+		changes = append(changes, HomeRecentChange{
+			TimeText: row.TS.Format("2006-01-02 15:04:05"),
+			Summary:  summary,
+		})
+	}
+	return changes
+}
+
+func standaloneAuditSummary(row OpsAuditRow) string {
+	assistant := row.ProjectName
+	if assistant == "" {
+		assistant = "AI 助手"
+	}
+	server := row.ServerName
+	summaryName := auditSummaryName(row.Command)
+	switch row.Action {
+	case "server.add":
+		return objectPhrase("添加了服务器", standaloneObjectName(summaryName, server))
+	case "server.edit":
+		return objectPhrase("修改了服务器", standaloneObjectName(summaryName, server))
+	case "server.delete", "server.rm":
+		return objectPhrase("移除了服务器", standaloneObjectName(summaryName, server))
+	case "server.import":
+		return objectPhrase("导入了服务器", standaloneObjectName(summaryName, server))
+	case "server.connect-test":
+		return objectPhrase("测试了服务器", standaloneObjectName(summaryName, server)) + " 的连接"
+	case "project.add":
+		return objectPhrase("连接了 AI 助手", standaloneObjectName(summaryName, assistant))
+	case "project.rotate":
+		return objectPhrase("重新生成了 AI 助手", standaloneObjectName(summaryName, assistant)) + " 的配置"
+	case "project.disable":
+		return objectPhrase("暂停了 AI 助手", standaloneObjectName(summaryName, assistant))
+	case "project.enable":
+		return objectPhrase("恢复了 AI 助手", standaloneObjectName(summaryName, assistant))
+	case "project.revoke", "project.delete":
+		return objectPhrase("移除了 AI 助手", standaloneObjectName(summaryName, assistant))
+	case "profile.add":
+		return objectPhrase("添加了权限分组（Profile）", summaryName)
+	case "profile.grant", "profile.revoke":
+		return objectPhrase("调整了权限分组（Profile）", summaryName) + " 的可用服务器"
+	case "profile.rm":
+		return objectPhrase("删除了权限分组（Profile）", summaryName)
+	case "secret.grant", "secret.allow", "secret-allow", "secret-allow-change":
+		return objectPhrase("调整了机密项", summaryName) + " 的可用服务器"
+	case "secret-disallow":
+		return objectPhrase("取消了机密项", summaryName) + " 的部分授权"
+	case "backup.create":
+		return "创建了备份"
+	case "backup.verify":
+		return "校验了备份"
+	case "backup.config":
+		return "修改了备份设置"
+	case "update.apply":
+		return "更新了 sshmgr"
+	case "exec", "exec-context":
+		return agentActionText(assistant, server, "执行") + truncateHomeText(row.Command, 80)
+	case "exec-bg-start":
+		return agentActionText(assistant, server, "开始后台执行") + truncateHomeText(row.Command, 80)
+	case "exec-bg-end":
+		return assistant + " 的后台任务结束：" + truncateHomeText(row.Command, 80)
+	case "download":
+		return agentSourceText(assistant, server, "下载文件") + truncateHomeText(row.Command, 80)
+	case "upload":
+		return agentDestinationText(assistant, server, "上传文件") + truncateHomeText(row.Command, 80)
+	case "upload-content":
+		return agentDestinationText(assistant, server, "写入文件") + truncateHomeText(row.Command, 80)
+	case "forward":
+		return agentActionText(assistant, server, "开通端口转发") + truncateHomeText(row.Command, 80)
+	case "close-forward":
+		return assistant + " 关闭了端口转发：" + truncateHomeText(row.Command, 80)
+	case "relay-bg-start", "relay-bg-end":
+		return assistant + " 传输文件：" + truncateHomeText(row.Command, 80)
+	case "mount-share":
+		return objectPhrase(assistant+" 挂载共享存储", summaryName)
+	case "probe-connectivity":
+		return assistant + " 测试了服务器之间的连通性"
+	default:
+		return "其他操作"
+	}
+}
+
+func auditSummaryName(command string) string {
+	if !strings.HasPrefix(command, "{") {
+		return ""
+	}
+	var summary struct {
+		Name    string `json:"name"`
+		Profile string `json:"profile"`
+		Share   string `json:"share"`
+	}
+	if err := json.Unmarshal([]byte(command), &summary); err != nil {
+		return ""
+	}
+	for _, value := range []string{summary.Name, summary.Profile, summary.Share} {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func standaloneObjectName(summaryName, fallback string) string {
+	if summaryName != "" {
+		return summaryName
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return ""
+}
+
+func objectPhrase(text, name string) string {
+	if name == "" {
+		return text
+	}
+	return text + " " + name
+}
+
+func agentActionText(assistant, server, action string) string {
+	if server == "" {
+		return assistant + " " + action + "："
+	}
+	return assistant + " 在 " + server + " 上" + action + "："
+}
+
+func agentSourceText(assistant, server, action string) string {
+	if server == "" {
+		return assistant + " " + action + "："
+	}
+	return assistant + " 从 " + server + " " + action + "："
+}
+
+func agentDestinationText(assistant, server, action string) string {
+	if server == "" {
+		return assistant + " " + action + "："
+	}
+	return assistant + " 向 " + server + " " + action + "："
+}
+
+func truncateHomeText(value string, limit int) string {
+	characters := []rune(value)
+	if len(characters) <= limit {
+		return value
+	}
+	return string(characters[:limit]) + "…"
 }
 
 func homeCountText(count int, noun string) string {

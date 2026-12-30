@@ -1,0 +1,39 @@
+{{define "content"}}
+<section class="assistant-form-page">
+<header class="assistant-header">
+<div>
+<p class="assistant-kicker">重新生成配置</p>
+<h1>重新生成配置</h1>
+<p>为 <strong>{{.AssistantRotate.Assistant.Name}}</strong> 换一份新配置。</p>
+</div>
+</header>
+
+{{if .AssistantRotate.Error}}<div class="operation-refusal"><p>{{.AssistantRotate.Error}}</p></div>{{end}}
+<div class="operation-refusal"><p>提交后旧配置立即失效。正在运行的 AI 工具需要重新打开。</p></div>
+
+<form method="post" action="/ui/assistants/{{.AssistantRotate.Assistant.ID}}/rotate" class="assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<fieldset>
+<legend>写进哪个工具</legend>
+{{range .AssistantRotate.Tools}}
+<div class="assistant-tool-row">
+<label class="assistant-tool-choice" for="assistant-rotate-tool-{{.ID}}">
+<input id="assistant-rotate-tool-{{.ID}}" type="radio" name="tool" value="{{.ID}}" required{{if eq .ID $.AssistantRotate.FormToolID}} checked{{end}}>
+<span class="assistant-choice-copy">{{.Name}}{{if .Detected}}<small>已检测到</small>{{end}}</span>
+</label>
+{{if and .Detected .SupportsAutoConfigure}}
+<label class="assistant-auto-choice" data-auto-for="{{.ID}}">
+<input type="checkbox" name="auto_configure" value="1" checked>
+<span>帮我自动替换旧配置</span>
+</label>
+{{end}}
+</div>{{end}}
+</fieldset>
+<label class="assistant-confirm-choice"><input type="checkbox" name="confirm" value="1" required><span>我明白旧配置立即失效</span></label>
+<div class="form-actions">
+<button class="primary-button" type="submit">重新生成并取得配置</button>
+<a class="secondary-button" href="/ui/assistants/">取消</a>
+</div>
+</form>
+</section>
+{{end}}

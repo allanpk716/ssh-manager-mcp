@@ -853,41 +853,31 @@ func TestUICommandUninitializedRunsStandaloneWizard(t *testing.T) {
 	}
 
 	status, choice := getPage("/ui/")
-	if status != http.StatusOK || !strings.Contains(choice, "选择本机角色") {
+	if status != http.StatusOK || !strings.Contains(choice, "欢迎使用 sshmgr") {
 		t.Fatalf("向导首页状态码=%d 页面：\n%s", status, choice)
 	}
 	csrfToken := hiddenInputValueForUITest(t, choice)
 	selected := postForm("/ui/init/role", csrfToken, "standalone")
+	selectedBody, _ := io.ReadAll(selected.Body)
 	selected.Body.Close()
-	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/standalone" {
-		t.Fatalf("选单机应进入确认页，状态码=%d 跳转=%q", selected.StatusCode, selected.Header.Get("Location"))
+	if selected.StatusCode != http.StatusOK || !strings.Contains(string(selectedBody), "准备好了") {
+		t.Fatalf("选单机应直接创建并显示完成页，状态码=%d 页面：\n%s", selected.StatusCode, selectedBody)
 	}
 
 	state, err := roles.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state == nil || state.Role != roles.RoleStandalone || state.SetupComplete {
-		t.Fatalf("选单机应先写 setup_complete 为假的角色文件：%+v", state)
+	if state == nil || state.Role != roles.RoleStandalone || !state.SetupComplete {
+		t.Fatalf("选单机应直接完成初始化并写角色文件：%+v", state)
 	}
-
-	status, confirmation := getPage("/ui/init/standalone")
-	if status != http.StatusOK || !strings.Contains(confirmation, "创建 vault") {
-		t.Fatalf("单机确认页状态码=%d 页面：\n%s", status, confirmation)
-	}
-	created := postForm("/ui/init/standalone/create", hiddenInputValueForUITest(t, confirmation), "")
-	createdBody, _ := io.ReadAll(created.Body)
-	created.Body.Close()
-	if created.StatusCode != http.StatusOK {
-		t.Fatalf("创建 vault 状态码=%d 页面：\n%s", created.StatusCode, createdBody)
-	}
-	for _, want := range []string{os.Getenv("SSHMGR_FILEKEY_PATH"), "请备份此文件"} {
-		if !strings.Contains(string(createdBody), want) {
-			t.Fatalf("创建完成页应包含 %q：\n%s", want, createdBody)
+	for _, want := range []string{os.Getenv("SSHMGR_FILEKEY_PATH"), "换电脑或重装系统前要备份它", "添加第一台服务器", "先看看主页"} {
+		if !strings.Contains(string(selectedBody), want) {
+			t.Fatalf("单机完成页应包含 %q：\n%s", want, selectedBody)
 		}
 	}
 
-	finished := postForm("/ui/init/standalone/finish", hiddenInputValueForUITest(t, string(createdBody)), "")
+	finished := postForm("/ui/init/standalone/finish", hiddenInputValueForUITest(t, string(selectedBody)), "")
 	finished.Body.Close()
 	if finished.StatusCode != http.StatusSeeOther || finished.Header.Get("Location") != "/ui/" {
 		t.Fatalf("完成页应进入正式首页，状态码=%d 跳转=%q", finished.StatusCode, finished.Header.Get("Location"))
