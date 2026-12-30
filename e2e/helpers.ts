@@ -787,7 +787,7 @@ export async function openStandaloneUI(
   ui: standaloneUI,
 ): Promise<void> {
   await page.goto(ui.startupURL);
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "主页" }).waitFor();
   await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "服务器" }).click();
   await page.getByRole("heading", { name: /^服务器/ }).first().waitFor();
 }

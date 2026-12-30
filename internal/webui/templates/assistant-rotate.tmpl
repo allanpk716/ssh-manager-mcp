@@ -4,7 +4,7 @@
 <div>
 <p class="assistant-kicker">重新生成配置</p>
 <h1>重新生成配置</h1>
-<p>为 <strong>{{.AssistantRotate.Assistant.Name}}</strong> 换一张新的访问令牌。</p>
+<p>为 <strong>{{.AssistantRotate.Assistant.Name}}</strong> 换一份新配置。</p>
 </div>
 </header>
 
@@ -17,8 +17,10 @@
 <legend>写进哪个工具</legend>
 {{range .AssistantRotate.Tools}}
 <div class="assistant-tool-row">
+<label class="assistant-tool-choice" for="assistant-rotate-tool-{{.ID}}">
 <input id="assistant-rotate-tool-{{.ID}}" type="radio" name="tool" value="{{.ID}}" required{{if eq .ID $.AssistantRotate.FormToolID}} checked{{end}}>
-<label for="assistant-rotate-tool-{{.ID}}">{{.Name}}{{if .Detected}}<small>已检测到</small>{{end}}</label>
+<span class="assistant-choice-copy">{{.Name}}{{if .Detected}}<small>已检测到</small>{{end}}</span>
+</label>
 {{if and .Detected .SupportsAutoConfigure}}
 <label class="assistant-auto-choice" data-auto-for="{{.ID}}">
 <input type="checkbox" name="auto_configure" value="1" checked>

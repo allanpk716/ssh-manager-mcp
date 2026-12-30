@@ -111,18 +111,12 @@ type AssistantRemoveView struct {
 // 个响应里出现，不进入网址、会话或日志。
 type AssistantResultView struct {
 	AssistantName string
+	ToolID        string
 	ToolName      string
 	Token         string
 	Setup         AssistantSetupResult
 	Manual        AssistantManualGuide
-	OtherGuides   []AssistantOtherGuide
 	Rotated       bool
-}
-
-// AssistantOtherGuide 是折叠展示的其他工具手动配置。
-type AssistantOtherGuide struct {
-	ToolName string
-	Guide    AssistantManualGuide
 }
 
 // registerAssistantRoutes 只在单机注册「AI 助手」页面；权威端与客户端的
@@ -263,7 +257,7 @@ func (h *handler) buildAssistantNewView(errorText string) (*AssistantNewView, er
 	if err != nil {
 		return nil, err
 	}
-	projects, err := h.cfg.Access.ListProjects(false)
+	projects, err := h.cfg.Access.ListProjects(true)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +272,7 @@ func (h *handler) buildAssistantNewView(errorText string) (*AssistantNewView, er
 		})
 	}
 	view.DefaultName = uniqueAssistantName(defaultAssistantToolName(tools), projects)
-	view.FormName = view.DefaultName
+	view.FormName = ""
 	view.FormToolID = defaultAssistantToolID(tools)
 	return view, nil
 }
@@ -309,9 +303,9 @@ func (h *handler) handleAssistantCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	if name == "" {
-		name = defaultAssistantToolName(view.Tools)
+		name = tool.Name
 	}
-	existingProjects, err := h.cfg.Access.ListProjects(false)
+	existingProjects, err := h.cfg.Access.ListProjects(true)
 	if err != nil {
 		h.renderAssistantCreateStoreError(w, r)
 		return
@@ -392,13 +386,13 @@ func (h *handler) handleAssistantCreate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	autoConfigure := r.PostFormValue("auto_configure") == "1" && tool.SupportsAutoConfigure && tool.Detected
-	result, manual, otherGuides := h.assistantResultData(
+	result, manual := h.assistantResultData(
 		token, tool, autoConfigure, false,
 	)
 	h.renderAssistantResult(w, r, "assistant-result.tmpl", pageData{
 		Title: assistantResultTitle(result), AssistantResult: &AssistantResultView{
-			AssistantName: token.Name, ToolName: tool.Name, Token: token.Token,
-			Setup: result, Manual: manual, OtherGuides: otherGuides,
+			AssistantName: token.Name, ToolID: tool.ID, ToolName: tool.Name, Token: token.Token,
+			Setup: result, Manual: manual,
 		},
 	})
 }
@@ -408,13 +402,14 @@ func (h *handler) renderAssistantCreateStoreError(w http.ResponseWriter, r *http
 }
 
 // cleanupCreatedAssistant 在签发项目失败后回收半成品。访问管理模块的审计
-// 写入可能在数据库插入成功后失败，所以这里按名称查找项目，不能假设错误
-// 返回值代表项目不存在。
+// 写入可能在数据库插入成功后失败，所以这里按名称和本次新建的权限分组标
+// 识符共同确认项目，不能假设错误返回值代表项目不存在，也不能误删同名旧
+// 项目。
 func (h *handler) cleanupCreatedAssistant(projectName, profileID string, source AccessWriteSource) {
 	projects, err := h.cfg.Access.ListProjects(true)
 	if err == nil {
 		for _, project := range projects {
-			if project.Name != projectName {
+			if project.Name != projectName || project.ProfileID != profileID {
 				continue
 			}
 			h.cfg.Access.RevokeProject(project.ID, source)
@@ -567,11 +562,11 @@ func (h *handler) handleAssistantRotatePost(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	autoConfigure := r.PostFormValue("auto_configure") == "1" && tool.SupportsAutoConfigure && tool.Detected
-	result, manual, otherGuides := h.assistantResultData(token, tool, autoConfigure, true)
+	result, manual := h.assistantResultData(token, tool, autoConfigure, true)
 	h.renderAssistantResult(w, r, "assistant-result.tmpl", pageData{
 		Title: assistantResultTitle(result), AssistantResult: &AssistantResultView{
-			AssistantName: token.Name, ToolName: tool.Name, Token: token.Token,
-			Setup: result, Manual: manual, OtherGuides: otherGuides, Rotated: true,
+			AssistantName: token.Name, ToolID: tool.ID, ToolName: tool.Name, Token: token.Token,
+			Setup: result, Manual: manual, Rotated: true,
 		},
 	})
 }
@@ -786,13 +781,13 @@ func uniqueName(base string, exists func(string) bool) string {
 
 func (h *handler) assistantResultData(
 	token AccessProjectToken, tool AssistantTool, autoConfigure, replaceExisting bool,
-) (AssistantSetupResult, AssistantManualGuide, []AssistantOtherGuide) {
+) (AssistantSetupResult, AssistantManualGuide) {
 	request := AssistantSetupRequest{
 		ToolID: tool.ID, ToolName: tool.Name,
 		ExecutablePath: h.assistantExecutablePath(),
 		Token:          token.Token, ReplaceExisting: replaceExisting,
 	}
-	result := AssistantSetupResult{Reason: "未尝试自动配置。"}
+	result := AssistantSetupResult{}
 	if autoConfigure && h.cfg.AssistantSetup != nil {
 		configured, err := h.cfg.AssistantSetup.Configure(request)
 		if err != nil {
@@ -807,24 +802,7 @@ func (h *handler) assistantResultData(
 			manual = guide
 		}
 	}
-	var otherGuides []AssistantOtherGuide
-	if tool.ID != "cursor" {
-		cursorRequest := request
-		cursorRequest.ToolID = "cursor"
-		cursorRequest.ToolName = "Cursor"
-		if guide, err := h.cfg.AssistantSetup.ManualGuide(cursorRequest); err == nil && guide.JSON != "" {
-			otherGuides = append(otherGuides, AssistantOtherGuide{ToolName: "Cursor", Guide: guide})
-		}
-	}
-	if tool.ID != "other" {
-		otherRequest := request
-		otherRequest.ToolID = "other"
-		otherRequest.ToolName = "其他工具"
-		if guide, err := h.cfg.AssistantSetup.ManualGuide(otherRequest); err == nil && guide.JSON != "" {
-			otherGuides = append(otherGuides, AssistantOtherGuide{ToolName: "其他工具", Guide: guide})
-		}
-	}
-	return result, manual, otherGuides
+	return result, manual
 }
 
 func (h *handler) assistantExecutablePath() string {
@@ -838,7 +816,7 @@ func assistantResultTitle(result AssistantSetupResult) string {
 	if result.Configured {
 		return "已连接"
 	}
-	return "配置已生成"
+	return "还差一步"
 }
 
 func (h *handler) renderAssistantResult(w http.ResponseWriter, r *http.Request, page string, data pageData) {

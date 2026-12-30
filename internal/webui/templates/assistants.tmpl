@@ -4,9 +4,9 @@
 <div>
 <p class="assistant-kicker">AI 助手</p>
 <h1>AI 助手</h1>
-<p>每个 AI 助手有一张访问令牌和一组可用服务器。它看不到你的密码和私钥。</p>
+<p>连接你的 AI 工具后，它只能使用你选的服务器，并且看不到密码和私钥。</p>
 </div>
-<a class="primary-action" href="/ui/assistants/new">＋ 连接 AI 助手</a>
+<a class="primary-action" href="/ui/assistants/new">＋ 连接</a>
 </header>
 
 {{if .AssistantList}}
@@ -15,21 +15,23 @@
 <article class="assistant-card">
 <div class="assistant-card-copy">
 <h2>{{.Name}}</h2>
-<dl>
+<dl class="assistant-card-meta">
 <div><dt>可用服务器</dt><dd>{{.ServerNamesText}}</dd></div>
 <div><dt>状态</dt><dd>{{.StatusText}}</dd></div>
 {{if .LastUsedText}}<div><dt>最近使用</dt><dd>{{.LastUsedText}}</dd></div>{{end}}
 </dl>
 </div>
 <div class="assistant-actions">
-<a class="secondary-button" href="/ui/assistants/{{.ID}}/servers">更换可用服务器</a>
-<a class="secondary-button" href="/ui/assistants/{{.ID}}/rotate">重新生成配置</a>
+<a class="primary-button" href="/ui/assistants/{{.ID}}/servers">更换可用服务器</a>
+<div class="assistant-secondary-actions">
+<a class="assistant-small-action" href="/ui/assistants/{{.ID}}/rotate">重新生成配置</a>
 {{if eq .Status "active"}}
-<form method="post" action="/ui/assistants/{{.ID}}/disable"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><button class="secondary-button" type="submit">暂停</button></form>
+<form method="post" action="/ui/assistants/{{.ID}}/disable"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><button class="assistant-small-action" type="submit">暂停</button></form>
 {{else if eq .Status "disabled"}}
-<form method="post" action="/ui/assistants/{{.ID}}/enable"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><button class="secondary-button" type="submit">恢复</button></form>
+<form method="post" action="/ui/assistants/{{.ID}}/enable"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><button class="assistant-small-action" type="submit">恢复</button></form>
 {{end}}
-<a class="danger-button" href="/ui/assistants/{{.ID}}/remove">移除</a>
+<a class="assistant-danger-link" href="/ui/assistants/{{.ID}}/remove">移除</a>
+</div>
 </div>
 </article>{{end}}
 </div>
@@ -37,7 +39,7 @@
 <div class="assistant-empty">
 <h2>还没有 AI 助手</h2>
 <p>连接你的 AI 工具后，它就能按你选的范围使用服务器。</p>
-<a class="primary-button" href="/ui/assistants/new">连接第一个 AI 助手</a>
+<a class="primary-button" href="/ui/assistants/new">连接</a>
 </div>
 {{end}}
 </section>

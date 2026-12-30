@@ -378,6 +378,9 @@ type capabilities struct {
 	// CanUpgradeToServer 只对提供了初始化模块的单机开放，控制升级为权威
 	// 端的入口与路由。
 	CanUpgradeToServer bool
+	// HidePrimaryNavigation 只在初始化向导未完成时使用；此时正式页面还没
+	// 有数据，一级导航只会带人去不可用的地址。
+	HidePrimaryNavigation bool
 }
 
 // ShowClientsTab、ClientsTabPath 等方法把一级导航的可见性与目标地址固定

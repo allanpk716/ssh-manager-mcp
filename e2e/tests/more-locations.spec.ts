@@ -41,10 +41,10 @@ test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点"
   try {
     await mkdir(screenshotDirectory, { recursive: true });
     await page.goto(ui.startupURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页" }).waitFor();
     await openMoreMenu(page);
-    await expect(page.getByRole("heading", { name: "资产" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "运维" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "常用" })).toBeVisible();
+    await expect(page.getByText("高级功能")).toBeVisible();
     await page.screenshot({ path: `${screenshotDirectory}/more-menu.png`, fullPage: true });
 
     await page.getByRole("link", { name: "地点与网络" }).click();
@@ -112,7 +112,7 @@ test("网络表单说明网段用途并在非法输入后保留字段", async ({
   const ui = await startStandaloneUIWithTopology();
   try {
     await page.goto(ui.startupURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页" }).waitFor();
     await openMoreMenu(page);
     await page.getByRole("link", { name: "地点与网络" }).click();
     await page.getByRole("heading", { name: "地点与网络" }).waitFor();

@@ -267,7 +267,9 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 		return nil, Startup{}, err
 	}
 	wizard := wizardHandler.(*handler)
-	wizard.caps = capabilities{RoleLabel: "初始化向导"}
+	wizard.caps = capabilities{
+		RoleLabel: "初始化向导", HidePrimaryNavigation: true,
+	}
 	destination.wizard = wizard
 	destination.formal = formalHandler.(*handler)
 	destination.initializer = initializer

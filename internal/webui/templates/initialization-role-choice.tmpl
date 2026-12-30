@@ -1,5 +1,5 @@
 {{define "content"}}
-<section class="initialization-page">
+<section class="initialization-page initialization-role-choice">
 <h1>欢迎使用 sshmgr</h1>
 <p class="initialization-intro">让 AI 助手帮你操作服务器，而它看不到你的密码和私钥。</p>
 {{if .InitializationError}}<div class="operation-refusal"><p>{{.InitializationError.Lead}}{{if .InitializationError.Command}} <code>{{.InitializationError.Command}}</code>{{end}}{{.InitializationError.Tail}}</p></div>{{end}}
@@ -7,10 +7,12 @@
 <form method="post" action="/ui/init/role">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="role" value="standalone">
+<div class="initialization-choice-heading">
 <h2>只在这台电脑上用</h2>
-<p class="assistant-choice-badge">推荐</p>
+<span class="assistant-choice-badge">推荐</span>
+</div>
 <p>密码和私钥保存在这台电脑上，AI 助手按你选的范围使用服务器。</p>
-<button class="initialization-start-button" type="submit">开始使用</button>
+<button class="primary-button initialization-start-button" type="submit">开始使用</button>
 </form>
 <details class="initialization-advanced-roles">
 <summary>多台电脑共用一套服务器（高级）</summary>

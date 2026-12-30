@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"ssh-manager-mcp/internal/webui"
 )
@@ -82,10 +85,8 @@ func (s Store) Configure(request webui.AssistantSetupRequest) (webui.AssistantSe
 			Reason: "这个工具需要手动配置。",
 		}, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
-	defer cancel()
 
-	output, err := s.execute(ctx, command, inspectArguments(), nil)
+	output, err := s.execute(command, inspectArguments(), nil)
 	if err == nil {
 		if !entryPointsToSSHMGR(output, request.ExecutablePath) {
 			return webui.AssistantSetupResult{
@@ -103,15 +104,15 @@ func (s Store) Configure(request webui.AssistantSetupRequest) (webui.AssistantSe
 				AddCommand:    s.displayAddCommand(request),
 			}, nil
 		}
-		if _, err := s.execute(ctx, command, removeArguments(request.ToolID), nil); err != nil {
-			return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "移除旧配置", err)}, nil
+		if removeOutput, removeErr := s.execute(command, removeArguments(request.ToolID), nil); removeErr != nil {
+			return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "移除旧配置", removeOutput, request.Token, removeErr)}, nil
 		}
 	} else if !isEntryMissing(err) {
-		return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "读取现有配置", err)}, nil
+		return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "读取现有配置", output, request.Token, err)}, nil
 	}
 
-	if _, err := s.execute(ctx, command, addArguments(request.ToolID, request.ExecutablePath, request.Token), environmentArguments(request.Token)); err != nil {
-		return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "添加配置", err)}, nil
+	if addOutput, addErr := s.execute(command, addArguments(request.ToolID, request.ExecutablePath, request.Token), environmentArguments(request.Token)); addErr != nil {
+		return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "添加配置", addOutput, request.Token, addErr)}, nil
 	}
 	return webui.AssistantSetupResult{Configured: true}, nil
 }
@@ -132,6 +133,7 @@ func (s Store) ManualGuide(request webui.AssistantSetupRequest) (webui.Assistant
 		guide.Command = ""
 		guide.CommandName = ""
 		guide.CommandNote = ""
+		guide.ConfigPath = cursorConfigurationPath()
 		guide.JSONNote = "把下面内容合并到 ~/.cursor/mcp.json 的同一层。"
 	case "other":
 		guide.Command = ""
@@ -186,7 +188,9 @@ func environmentArguments(token string) []string {
 	return values
 }
 
-func (s Store) execute(ctx context.Context, command string, arguments, environment []string) (string, error) {
+func (s Store) execute(command string, arguments, environment []string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
 	run := s.runCommand
 	if run == nil {
 		run = runProcess
@@ -223,11 +227,90 @@ func isEntryMissing(err error) bool {
 	return err != nil && !errors.Is(err, context.DeadlineExceeded)
 }
 
-func commandFailureText(toolName, action string, err error) string {
+func commandFailureText(toolName, action, output, token string, err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Sprintf("%s %s超时（20 秒）。", toolName, action)
+		return fmt.Sprintf("%s %s超时（20 秒）。%s", toolName, action, outputDetail(output, token))
 	}
-	return fmt.Sprintf("%s %s失败。", toolName, action)
+	return fmt.Sprintf("%s %s失败。%s", toolName, action, outputDetail(output, token))
+}
+
+func outputDetail(output, token string) string {
+	detail := firstMeaningfulOutputLine(output, token)
+	if detail == "" {
+		return ""
+	}
+	return "工具输出：" + detail + "。"
+}
+
+func firstMeaningfulOutputLine(output, token string) string {
+	if token != "" {
+		output = strings.ReplaceAll(output, token, "[已隐藏]")
+	}
+	output = stripANSIControl(output)
+	for _, line := range strings.FieldsFunc(output, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			return truncateRunes(line, 200)
+		}
+	}
+	return ""
+}
+
+func stripANSIControl(value string) string {
+	var out []rune
+	for index := 0; index < len(value); {
+		if value[index] == 0x1b {
+			index = skipANSISequence(value, index)
+			continue
+		}
+		character, size := utf8.DecodeRuneInString(value[index:])
+		if character != '\n' && character != '\r' && unicode.IsControl(character) {
+			index += size
+			continue
+		}
+		out = append(out, character)
+		index += size
+	}
+	return string(out)
+}
+
+func skipANSISequence(value string, index int) int {
+	index++
+	if index >= len(value) {
+		return index
+	}
+	switch value[index] {
+	case '[':
+		index++
+		for index < len(value) && !isANSIFinalByte(value[index]) {
+			index++
+		}
+		if index < len(value) {
+			index++
+		}
+	case ']':
+		for index < len(value) && value[index] != 0x07 && value[index] != 0x1b {
+			index++
+		}
+		if index < len(value) && value[index] == 0x07 {
+			index++
+		}
+	default:
+		index++
+	}
+	return index
+}
+
+func isANSIFinalByte(value byte) bool {
+	return value >= 0x40 && value <= 0x7e
+}
+
+func truncateRunes(value string, limit int) string {
+	characters := []rune(value)
+	if len(characters) <= limit {
+		return value
+	}
+	return string(characters[:limit])
 }
 
 func (s Store) displayAddCommand(request webui.AssistantSetupRequest) string {
@@ -239,10 +322,20 @@ func (s Store) displayAddCommand(request webui.AssistantSetupRequest) string {
 }
 
 func (s Store) displayCommand(command string, arguments []string) string {
+	return displayCommandForOS(runtime.GOOS, command, arguments)
+}
+
+// displayCommandForOS 按目标操作系统生成给 owner 复制的命令。测试可以直
+// 接传入 Windows，不依赖运行测试的机器。
+func displayCommandForOS(operatingSystem, command string, arguments []string) string {
 	values := append([]string{command}, arguments...)
-	switch runtime.GOOS {
+	switch operatingSystem {
 	case "windows":
-		return strings.Join(quoteWindowsArguments(values), " ")
+		quoted, ok := quoteWindowsArguments(values)
+		if !ok {
+			return ""
+		}
+		return strings.Join(quoted, " ")
 	default:
 		return strings.Join(quotePOSIXArguments(values), " ")
 	}
@@ -251,17 +344,56 @@ func (s Store) displayCommand(command string, arguments []string) string {
 func quotePOSIXArguments(values []string) []string {
 	out := make([]string, 0, len(values))
 	for _, value := range values {
+		if isPlainShellArgument(value) {
+			out = append(out, value)
+			continue
+		}
 		out = append(out, "'"+strings.ReplaceAll(value, "'", `'\''`)+"'")
 	}
 	return out
 }
 
-func quoteWindowsArguments(values []string) []string {
+// quoteWindowsArguments 返回可直接粘贴到 PowerShell 的参数。值里出现双
+// 引号时放弃整条命令，页面只保留 JSON 配置，避免生成错误转义。
+func quoteWindowsArguments(values []string) ([]string, bool) {
 	out := make([]string, 0, len(values))
 	for _, value := range values {
-		out = append(out, `"`+strings.ReplaceAll(value, `"`, `\"`)+`"`)
+		if strings.Contains(value, `"`) {
+			return nil, false
+		}
+		if value == "--" || !isPlainShellArgument(value) {
+			out = append(out, `"`+value+`"`)
+			continue
+		}
+		out = append(out, value)
 	}
-	return out
+	return out, true
+}
+
+func isPlainShellArgument(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, character := range value {
+		switch {
+		case character >= 'a' && character <= 'z',
+			character >= 'A' && character <= 'Z',
+			character >= '0' && character <= '9',
+			character == '_', character == '.', character == '/',
+			character == ':', character == '=', character == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func cursorConfigurationPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".cursor", "mcp.json")
 }
 
 func mcpJSON(executablePath, token string) string {

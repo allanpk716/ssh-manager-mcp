@@ -310,6 +310,52 @@ func TestAssistantCreateUsesProfileProjectAndOneTimeResult(t *testing.T) {
 	}
 }
 
+func TestAssistantNewFormLeavesNameEmptyAndUsesPlaceholder(t *testing.T) {
+	store := &assistantAccessStore{stubAccessStore: &stubAccessStore{}}
+	handler, cookie := newAssistantHandler(t, store, &stubAssistantSetup{}, nil)
+
+	response := doGetWithCookie(t, handler, cookie, "/ui/assistants/new")
+	body := readResponseBody(t, response)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("新建 AI 助手状态码=%d 页面：\n%s", response.StatusCode, body)
+	}
+	if !strings.Contains(body, `name="name" value=""`) {
+		t.Fatalf("名称输入框应默认留空：\n%s", body)
+	}
+	if !strings.Contains(body, `placeholder="不填就用工具名"`) {
+		t.Fatalf("名称输入框应有默认说明：\n%s", body)
+	}
+}
+
+func TestAssistantCreateUsesSelectedToolNameAndSuffixesRevokedProject(t *testing.T) {
+	store := &assistantAccessStore{stubAccessStore: &stubAccessStore{}}
+	store.profiles = []AccessProfileSummary{{ID: "old-profile", Name: "旧配置"}}
+	store.projects = []AccessProjectSummary{{
+		ID: "old-project", Name: "Codex", Status: "revoked", ProfileID: "old-profile",
+	}}
+	setup := &stubAssistantSetup{
+		tools: []AssistantTool{{ID: "codex", Name: "Codex", Detected: true, SupportsAutoConfigure: true}},
+	}
+	handler, cookie := newAssistantHandler(t, store, setup, nil)
+
+	response := postStandaloneForm(t, handler, cookie, "/ui/assistants/new", url.Values{
+		"tool": {"codex"}, "server": {"srv-1"},
+	})
+	body := readResponseBody(t, response)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("创建 AI 助手状态码=%d 页面：\n%s", response.StatusCode, body)
+	}
+	if len(store.addProjectNames) != 1 || store.addProjectNames[0] != "Codex 2" {
+		t.Fatalf("应按所选工具名避开已吊销的同名项目，实际 %#v", store.addProjectNames)
+	}
+	if len(store.addProfileNames) != 1 || store.addProfileNames[0] != "AI 助手 · Codex 2" {
+		t.Fatalf("应创建带序号的专用权限分组，实际 %#v", store.addProfileNames)
+	}
+	if len(store.projects) != 2 || store.projects[0].ID != "old-project" || store.projects[1].Name != "Codex 2" {
+		t.Fatalf("原有已吊销项目应保留，实际 %#v", store.projects)
+	}
+}
+
 func TestAssistantCreateFailureCleansHalfFinishedData(t *testing.T) {
 	store := &assistantAccessStore{
 		stubAccessStore:       &stubAccessStore{},
@@ -333,6 +379,35 @@ func TestAssistantCreateFailureCleansHalfFinishedData(t *testing.T) {
 	}
 	if len(store.projects) != 0 || len(store.profiles) != 0 {
 		t.Fatalf("失败后不应留下半成品：projects=%#v profiles=%#v", store.projects, store.profiles)
+	}
+}
+
+func TestAssistantCreateFailureDoesNotDeleteExistingProjectWithSameName(t *testing.T) {
+	store := &assistantAccessStore{
+		stubAccessStore: &stubAccessStore{},
+		addProjectErr:   fmt.Errorf("name already exists"),
+	}
+	store.profiles = []AccessProfileSummary{{ID: "old-profile", Name: "旧配置"}}
+	store.projects = []AccessProjectSummary{{
+		ID: "old-project", Name: "失败助手", Status: "revoked", ProfileID: "old-profile",
+	}}
+	handler, cookie := newAssistantHandler(t, store, &stubAssistantSetup{}, nil)
+
+	response := postStandaloneForm(t, handler, cookie, "/ui/assistants/new", url.Values{
+		"tool": {"claude-code"}, "server": {"srv-1"}, "name": {"失败助手"},
+	})
+	body := readResponseBody(t, response)
+	if response.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("创建失败应返回 500，状态码=%d 页面：\n%s", response.StatusCode, body)
+	}
+	if len(store.revokedProjectIDs) != 0 || len(store.deletedProjectIDs) != 0 {
+		t.Fatalf("失败回收不得碰原有同名项目，吊销=%#v 删除=%#v", store.revokedProjectIDs, store.deletedProjectIDs)
+	}
+	if len(store.projects) != 1 || store.projects[0].ID != "old-project" {
+		t.Fatalf("原有项目应保留：%#v", store.projects)
+	}
+	if len(store.profiles) != 1 || store.profiles[0].ID != "old-profile" {
+		t.Fatalf("原有权限分组应保留，本次新建的应删除：%#v", store.profiles)
 	}
 }
 

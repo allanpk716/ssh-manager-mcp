@@ -5,12 +5,33 @@
   color: var(--color-muted);
 }
 
+.initialization-role-choice .initialization-choices {
+  grid-template-columns: 1fr;
+}
+
+.initialization-choice-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.initialization-choice-heading h2 {
+  margin: 0;
+}
+
 .initialization-advanced-roles {
   margin: 0;
   border: 1px solid var(--color-panel-border);
   border-radius: 12px;
   background: var(--color-panel);
   box-shadow: var(--shadow-card);
+}
+
+.initialization-role-choice .initialization-advanced-roles {
+  border-style: dashed;
+  background: transparent;
+  box-shadow: none;
 }
 
 .initialization-advanced-roles summary {
@@ -49,6 +70,13 @@
   min-height: 44px;
 }
 
+.initialization-complete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: var(--space-medium);
+}
+
 .standalone-steps {
   display: grid;
   gap: 12px;
@@ -68,7 +96,7 @@
 }
 
 .standalone-step.done {
-  opacity: 0.78;
+  opacity: 1;
 }
 
 .standalone-step-heading {
@@ -93,6 +121,11 @@
 .standalone-step.current .standalone-step-number {
   color: #ffffff;
   background: var(--color-accent);
+}
+
+.standalone-step.done .standalone-step-number {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
 }
 
 .standalone-step-heading h3,
@@ -193,20 +226,29 @@
 }
 
 .assistant-card dl > div {
-  display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 8px;
-  padding: 3px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
 }
 
 .assistant-card dt {
   color: var(--color-muted);
+  white-space: nowrap;
 }
 
 .assistant-card dd {
   min-width: 0;
   margin: 0;
+  white-space: nowrap;
   overflow-wrap: anywhere;
+}
+
+.assistant-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
 }
 
 .assistant-actions {
@@ -214,6 +256,42 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 12px;
+}
+
+.assistant-secondary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.assistant-small-action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 10px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.assistant-small-action:hover {
+  border-color: var(--color-accent);
+}
+
+.assistant-danger-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 4px;
+  color: #b42318;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .assistant-actions form {
@@ -268,6 +346,8 @@
 .assistant-success {
   border-color: #bfdbfe;
   background: var(--color-accent-soft);
+  display: grid;
+  gap: 8px;
 }
 
 .assistant-prompt {
@@ -302,10 +382,9 @@
 
 .assistant-tool-row {
   display: grid;
-  gap: 4px;
+  gap: 8px;
 }
 
-.assistant-tool-row > label,
 .assistant-server-choice,
 .assistant-auto-choice,
 .assistant-confirm-choice,
@@ -320,13 +399,38 @@
   background: var(--color-background);
 }
 
-.assistant-tool-row small {
-  margin-left: 6px;
+.assistant-tool-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-background);
+}
+
+.assistant-choice-copy {
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.assistant-choice-copy small {
   color: var(--color-accent);
+}
+
+.assistant-tool-choice:has(input:checked),
+.assistant-server-choice:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
 }
 
 .assistant-auto-choice {
   display: none;
+  margin-left: 26px;
 }
 
 .assistant-tool-row:has(input[value="claude-code"]:checked) .assistant-auto-choice[data-auto-for="claude-code"],
@@ -345,14 +449,32 @@
   cursor: pointer;
 }
 
-.assistant-other-tools {
+.assistant-steps {
+  margin: 12px 0 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 12px;
+}
+
+.assistant-steps p {
+  margin: 0;
+}
+
+.assistant-steps pre {
+  margin-top: 8px;
+}
+
+.assistant-steps .copy-button {
+  margin-top: 8px;
+}
+
+.assistant-config-details {
   border: 1px solid var(--color-panel-border);
   border-radius: 12px;
   background: var(--color-panel);
-  box-shadow: var(--shadow-card);
 }
 
-.assistant-other-tools summary {
+.assistant-config-details summary {
   min-height: 48px;
   padding: var(--space-small) var(--space-medium);
   color: var(--color-muted);
@@ -360,12 +482,48 @@
   cursor: pointer;
 }
 
-.assistant-other-tools[open] summary {
+.assistant-config-details[open] summary {
   border-bottom: 1px solid var(--color-panel-border);
 }
 
-.assistant-other-tools .token-block {
-  margin: var(--space-medium);
+.assistant-config-details .token-block {
+  margin: 0;
+  padding: var(--space-medium);
+  border: 0;
+  border-top: 1px solid var(--color-panel-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.assistant-config-details .token-block:first-of-type {
+  border-top: 0;
+}
+
+.assistant-config-details > :last-child,
+.assistant-more-options > :last-child,
+.more-advanced-details > :last-child {
+  margin-bottom: 0;
+}
+
+.assistant-config-path {
+  overflow-wrap: anywhere;
+}
+
+.assistant-finish-button {
+  margin-top: 12px;
+}
+
+.assistant-success .primary-button {
+  justify-self: start;
+}
+
+.home-greeting.standalone-home-greeting {
+  background: transparent;
+}
+
+.home-greeting.standalone-home-greeting .primary-action {
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .more-advanced-details {
@@ -405,7 +563,7 @@
 
   .assistant-actions a,
   .assistant-actions button {
-    width: 100%;
+    width: auto;
   }
 
   .assistant-form .form-actions,
@@ -431,17 +589,13 @@
     gap: var(--space-medium);
   }
 
-  .assistant-card dl {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 20px;
-  }
-
-  .assistant-card dl > div {
-    grid-template-columns: 88px minmax(0, 1fr);
-  }
-
   .assistant-form {
     max-width: 720px;
   }
+}
+
+/* app.css 给初始化页的全部按钮设了空心样式；主按钮在这里恢复实心。 */
+.initialization-page button.primary-button {
+  background: var(--color-accent);
+  color: #fff;
 }

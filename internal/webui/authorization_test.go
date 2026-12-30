@@ -561,9 +561,9 @@ func TestHomeShowsMissingNoteTask(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("主页状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
-	for _, want := range []string{"1 个资源缺备注", "1 个机密项缺备注", `href="/ui/authorization/"`} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("主页应显示缺备注待办 %q：\n%s", want, body)
+	for _, hidden := range []string{"1 个资源缺备注", "1 个机密项缺备注", `href="/ui/authorization/"`} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("单机三步未完成时，主页应隐藏待办 %q：\n%s", hidden, body)
 		}
 	}
 }

@@ -169,6 +169,9 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	if strings.Contains(choice, "正式服务器") {
 		t.Fatalf("向导模式不应显示正式页面服务器数据：\n%s", choice)
 	}
+	if strings.Contains(choice, `aria-label="一级导航"`) {
+		t.Fatalf("初始化向导未完成时不应显示一级导航：\n%s", choice)
+	}
 
 	selected := wizardPost(t, handler, cookie, "/ui/init/role", hiddenInputValue(t, choice, "csrf_token"), url.Values{"role": {"standalone"}})
 	selectedBody, _ := io.ReadAll(selected.Body)
@@ -189,6 +192,9 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	}
 	if initializer.initializedRole != InitializationRoleStandalone {
 		t.Fatalf("应初始化为单机，实际 %q", initializer.initializedRole)
+	}
+	if strings.Contains(string(selectedBody), `aria-label="一级导航"`) {
+		t.Fatalf("初始化完成页仍处于向导阶段，不应显示一级导航：\n%s", selectedBody)
 	}
 
 	finished := wizardPost(t, handler, cookie, "/ui/init/standalone/finish", hiddenInputValue(t, string(selectedBody), "csrf_token"), url.Values{"next": {"/ui/servers/new"}})

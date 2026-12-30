@@ -4,7 +4,7 @@
 <div>
 <p class="assistant-kicker">新建</p>
 <h1>连接 AI 助手</h1>
-<p>选择工具和服务器。sshmgr 会生成一张只给这个助手用的访问令牌。</p>
+<p>选好 AI 工具和服务器，sshmgr 会帮你接好。AI 能操作服务器，但看不到密码和私钥。</p>
 </div>
 </header>
 
@@ -24,8 +24,10 @@
 <legend>使用哪个 AI 工具</legend>
 {{range .AssistantNew.Tools}}
 <div class="assistant-tool-row">
+<label class="assistant-tool-choice" for="assistant-tool-{{.ID}}">
 <input id="assistant-tool-{{.ID}}" type="radio" name="tool" value="{{.ID}}" required{{if eq .ID $.AssistantNew.FormToolID}} checked{{end}}>
-<label for="assistant-tool-{{.ID}}">{{.Name}}{{if .Detected}}<small>已检测到</small>{{end}}</label>
+<span class="assistant-choice-copy">{{.Name}}{{if .Detected}}<small>已检测到</small>{{end}}</span>
+</label>
 {{if and .Detected .SupportsAutoConfigure}}
 <label class="assistant-auto-choice" data-auto-for="{{.ID}}">
 <input type="checkbox" name="auto_configure" value="1" checked>
@@ -48,11 +50,11 @@
 <details class="assistant-more-options">
 <summary>更多选项</summary>
 <label for="assistant-name">名称</label>
-<input id="assistant-name" name="name" value="{{.AssistantNew.FormName}}" required>
+<input id="assistant-name" name="name" value="{{.AssistantNew.FormName}}" placeholder="不填就用工具名">
 </details>
 
 <div class="form-actions">
-<button class="primary-button" type="submit">创建并取得配置</button>
+<button class="primary-button" type="submit">连接</button>
 </div>
 </form>
 {{end}}

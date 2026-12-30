@@ -39,6 +39,7 @@ type AssistantManualGuide struct {
 	Command     string
 	CommandName string
 	CommandNote string
+	ConfigPath  string
 	JSON        string
 	JSONNote    string
 }
