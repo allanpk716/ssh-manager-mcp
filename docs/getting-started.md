@@ -71,10 +71,10 @@ sshmgr init --role standalone
 | 平台 | store.db / master.key.plain / cache-dek.key / serve.log |
 |---|---|
 | Windows | `C:\ProgramData\ssh-manager\` |
-| Linux | `/var/lib/ssh-manager/` |
-| macOS | `/var/lib/ssh-manager/` |
+| Linux | `/var/lib/ssh-manager/`；普通用户单机使用时为 `~/.config/ssh-manager/vault/` |
+| macOS | `/var/lib/ssh-manager/`；普通用户单机使用时为 `~/Library/Application Support/ssh-manager/vault/` |
 
-> **首次创建路径需要权限**：Windows 上首次跑 `unlock` / `serve install` 需 admin（建 `C:\ProgramData\ssh-manager\` + 设 ACL）；Linux/macOS 上需 root 或 `serve install` 时建目录 + chown 给 service 账户。非特权进程建不了 `/var/lib/` 下的目录——程序会报错提示先 `serve install`。
+> **单机初始化不需要管理员权限**。Windows 普通用户可以直接创建 `C:\ProgramData\ssh-manager\`。Linux 与 macOS 上，系统目录已存在或当前用户能创建时用系统目录，否则自动用上表的用户目录；`sshmgr doctor` 的 `vault-dir` 一行显示实际位置。多机的权威端必须用系统目录，需要管理员权限安装（见 [ADR 0022](./adr/0022-standalone-ui-one-concept-ai-assistant.md)）。
 
 > **威胁模型（L1+，必读）**：master.key 是**裸明文**——admin/root 可读、离线拷盘可得。仅适用于"单用户、机器可信"。完整前提 / 残留风险 R1-R3 / 升级路径 U1-U3 见 [threat-model.md](./threat-model.md)。**不要把 `SSHMGR_MASTERKEY_HEX` 环境变量用于生产 boot 自起**（明文会落进 service 配置）。
 
@@ -389,7 +389,8 @@ sshmgr serve uninstall     # 停 service + 注销（不删 vault 数据）
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| `vault locked: run sshmgr unlock` | 没跑过 `unlock`（`master.key.plain` 还没生成）；或非特权进程建不了固定路径目录（Windows 需 admin / Unix 需 root 先 `serve install` 建目录）。 |
+| `本机还没有初始化 sshmgr` | 运行 `sshmgr ui`（浏览器向导）或 `sshmgr init --role standalone`。 |
+| `vault locked: run sshmgr unlock` | 数据库在，但主密钥文件 `master.key.plain` 找不到或读不了。先跑 `sshmgr doctor` 看实际目录与文件状态；从备份恢复主密钥文件，或换回有权限的用户。 |
 | `harden ACL on master key ...: needs admin`（Windows） | 首次写 `master.key.plain` 时设 ACL 失败——用 admin 跑 `unlock` 或 `serve install`（ACL 是 L1+ 唯一保护层，必须能设）。 |
 | `master key not found: run 'sshmgr unlock' in an interactive session first`（`serve install`） | 还没 `unlock` 就装 service。先 admin 跑 `unlock` 生成 master.key，再 `serve install`。 |
 | agent 报 `server is not in your profile` | 你让它操作的 server 不在它 project 绑定的 profile 里。用 `sshmgr projects show <name>` 核对。 |

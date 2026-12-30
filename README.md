@@ -6,6 +6,14 @@ Credentials live only in an encrypted vault. The agent's tools go through a brok
 
 Single Go binary. Cross-platform (Windows / Linux / macOS). No daemon — the broker runs in-process inside the MCP server the agent spawns.
 
+### 快速开始（单机，约 5 分钟）
+
+1. 从 [发布页](https://github.com/allanpk716/ssh-manager-mcp/releases) 下载并解压。Windows 双击 `sshmgr.exe`；macOS / Linux 运行 `./sshmgr ui`（不需要管理员权限）。
+2. 在打开的浏览器页面里添加服务器，测试连接。
+3. 点「连接 AI 助手」，选择 Claude Code、Codex 或 Cursor，然后重新打开它，说「列出我可以用的服务器」。
+
+完整步骤见 [单机快速上手](docs/quickstart-single-machine.md)。其他功能都是可选的。
+
 ---
 
 ## Documentation (中文使用文档)
