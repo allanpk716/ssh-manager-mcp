@@ -53,10 +53,12 @@ jobs:
             echo "gofmt needed on:"; echo "$out"; exit 1
           fi
 
+      # Windows 上 internal/cli 与 internal/mcpserver 平时就要 8 到 9 分钟，
+      # 机器稍慢就会撞上 Go 默认的单包 10 分钟上限，所以放宽到 20 分钟。
       - name: Test
-        run: go test ./... -count=1
+        run: go test ./... -count=1 -timeout 20m
 
       # 这一步在 Linux 与 Windows 两个系统上都运行。除 clientops 的配对
       # 会话并发面外,也覆盖 MCP 服务端与热换手链路的进程、协程和管道并发。
       - name: Test (race, clientops and MCP server)
-        run: go test -race ./internal/clientops/ ./internal/mcpserver/... -count=1
+        run: go test -race ./internal/clientops/ ./internal/mcpserver/... -count=1 -timeout 20m
