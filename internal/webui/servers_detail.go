@@ -193,6 +193,9 @@ type serverDetailPageView struct {
 	Standalone bool
 	// AssistantRows 是「谁能用」的 AI 助手开关行，一个权限分组一行。
 	AssistantRows []serverDetailAssistantRow
+	// HasAssistants 表示至少有一个 AI 助手能用这台服务器；为假时页面
+	// 只引导连接第一个 AI 助手，不显示授权表单。
+	HasAssistants bool
 }
 
 // serverDetailAssistantRow 是详情页「谁能用」的一行：权限分组加上绑定
@@ -428,11 +431,13 @@ func (h *handler) serverDetailPageWith(
 	view := &serverDetailPageView{
 		EditDrawer: drawer, Edit: edit, AccountDrafts: accountDrafts,
 	}
+	var topologyData *TopologyData
 	if h.cfg.Topology != nil {
 		data, err := h.cfg.Topology.Topology(h.requestClientInstance(r), TopologyProbeOriginSelf)
 		if err != nil {
 			return nil, err
 		}
+		topologyData = data
 		view.Topology = h.serverDetailTopologyView(detail, data, r)
 		view.PreferredNetworkAddress = view.Topology.PreferredNetworkAddress
 		if drawer == serverDetailEditLocation && view.Topology.CanWrite && view.Topology.HasDevice {
@@ -458,6 +463,9 @@ func (h *handler) serverDetailPageWith(
 		assistantNames := make(map[string][]string, len(rows))
 		for _, row := range rows {
 			assistantNames[row.ProfileID] = row.AssistantNames
+			if row.HasAssistants() {
+				view.HasAssistants = true
+			}
 		}
 		for _, choice := range detail.ProfileChoices {
 			view.AssistantRows = append(view.AssistantRows, serverDetailAssistantRow{
@@ -468,6 +476,9 @@ func (h *handler) serverDetailPageWith(
 				Checked: choice.Checked,
 			})
 		}
+	}
+	if h.standaloneUsesPlainConnectionSummary(r, topologyData) && detail.ConnectionTest != nil {
+		detail.ConnectionTest.PlainSuccessSummary = true
 	}
 	return view, nil
 }
@@ -977,6 +988,7 @@ func (h *handler) renderConnectionTestFragment(
 	h.renderPage(w, r, http.StatusOK, "server-connection-test-result.tmpl", pageData{
 		ServerConnectionTest:             view,
 		ServerConnectionTestUpdateHeader: updateHeader && persistedResult,
+		ServerConnectionTestHeaderShort:  h.cfg.Role == RoleStandalone,
 	})
 }
 

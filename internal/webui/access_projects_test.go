@@ -400,7 +400,7 @@ func TestProjectRoutesFollowRole(t *testing.T) {
 
 func TestProjectNavigationFollowsRoleCapabilities(t *testing.T) {
 	standalonePage := loginAndGetList(t, RoleStandalone, []ServerRow{{Name: "web-1"}}, "")
-	if !strings.Contains(standalonePage, `href="/ui/access/profiles"`) || !strings.Contains(standalonePage, ">授权<") {
+	if !strings.Contains(standalonePage, `href="/ui/authorization/"`) || !strings.Contains(standalonePage, ">授权<") {
 		t.Fatalf("单机一级导航应显示授权标签：\n%s", standalonePage)
 	}
 	clientPage := loginAndGetList(t, RoleClient, []ServerRow{{Name: "web-1"}}, "")

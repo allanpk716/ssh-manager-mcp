@@ -49,10 +49,10 @@ type ServerCard struct {
 	ClientCount             int
 	// AssistantCount 是单机里能使用这台服务器的 AI 助手数量：各授权权
 	// 限分组（Profile）上未吊销项目令牌的数量之和。
-	AssistantCount  int
-	SecretCount             int
-	SharedStoreCount        int
-	SearchText              string
+	AssistantCount   int
+	SecretCount      int
+	SharedStoreCount int
+	SearchText       string
 	// Standalone 表示这张卡片按单机口径渲染：AI 助手行、隐藏零值计数
 	// 与口语化的注意原因。
 	Standalone bool
@@ -818,6 +818,14 @@ func (h *handler) serverListViews(
 			filter.HasTopology = topologyHasFilterOptions(topology)
 		}
 	}
+	plainSuccessSummary := h.standaloneUsesPlainConnectionSummary(r, topology)
+	if plainSuccessSummary {
+		for index := range rows {
+			if rows[index].ConnectionTest != nil {
+				rows[index].ConnectionTest.PlainSuccessSummary = true
+			}
+		}
+	}
 	if !filter.HasTopology {
 		filter.Site, filter.Network = "", ""
 	}
@@ -1103,6 +1111,24 @@ func (h *handler) serverPreferredNetworkAddress(r *http.Request, detail *ServerD
 		return preferredNetworkAddress(data.Devices[index].Candidates)
 	}
 	return ""
+}
+
+// standaloneUsesPlainConnectionSummary 判断单机成功连接说明是否需要省略
+// 地址与网络：只有完全没有登记网络时才使用这个短说明。
+func (h *handler) standaloneUsesPlainConnectionSummary(r *http.Request, topology *TopologyData) bool {
+	if h.cfg.Role != RoleStandalone {
+		return false
+	}
+	if topology == nil {
+		if h.cfg.Topology == nil {
+			return true
+		}
+		var err error
+		if topology, err = h.cfg.Topology.Topology(h.requestClientInstance(r), TopologyProbeOriginSelf); err != nil {
+			return false
+		}
+	}
+	return len(topology.Networks) == 0
 }
 
 // preferredNetworkAddress 把拓扑数据里的设备连接候选转成共享函数的

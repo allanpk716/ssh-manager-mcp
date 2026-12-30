@@ -232,7 +232,7 @@ func TestServerDetailOverwritesAndClearsHostKeyAnchor(t *testing.T) {
 }
 
 // TestServerDetailShowsOwnHostKeyAnchor 校验详情页主机密钥锚信息区：显示本
-// 条目自己的指纹、来源、学到锚的地址与锚定时间；同设备兄弟条目不合并；尚
+// 条目自己的指纹、来源、学到指纹的地址与记录时间；同设备兄弟条目不合并；尚
 // 未锚定的条目明确说明。
 func TestServerDetailShowsOwnHostKeyAnchor(t *testing.T) {
 	st, rootID, workerID, bareID := newHostKeyVault(t)
@@ -249,7 +249,7 @@ func TestServerDetailShowsOwnHostKeyAnchor(t *testing.T) {
 	rootPage := hostKeyPage(t, handler, cookie, "/ui/servers/"+rootID)
 	for _, want := range []string{
 		"主机密钥指纹", rootAnchor.fingerprint, "主机密钥算法", rootAnchor.key.Type(),
-		"首次信任", "学到锚的地址", "192.0.2.10:22", "锚定时间",
+		"首次信任", "学到指纹的地址", "192.0.2.10:22", "记录时间",
 	} {
 		if !strings.Contains(rootPage, want) {
 			t.Fatalf("root 条目详情页主机密钥锚信息缺少 %q：\n%s", want, rootPage)
@@ -262,7 +262,7 @@ func TestServerDetailShowsOwnHostKeyAnchor(t *testing.T) {
 	workerPage := hostKeyPage(t, handler, cookie, "/ui/servers/"+workerID)
 	for _, want := range []string{workerAnchor.fingerprint, "192.0.2.11:2200"} {
 		if !strings.Contains(workerPage, want) {
-			t.Fatalf("worker 条目详情页应显示自己的锚与学到锚的地址 %q：\n%s", want, workerPage)
+			t.Fatalf("worker 条目详情页应显示自己的指纹与学到指纹的地址 %q：\n%s", want, workerPage)
 		}
 	}
 	if strings.Contains(workerPage, rootAnchor.fingerprint) {

@@ -34,7 +34,16 @@
 <button type="submit" name="add_address" value="1" class="secondary-button address-add">再添加一个地址</button>
 {{else}}
 <div class="wizard-connection-grid">
+{{if .ServerWizard.EditAddressReadOnly}}
+<div class="form-field wizard-readonly-address">
+<label id="wizard-address-label">地址</label>
+<p class="wizard-current-address">{{index .ServerWizard.Form.AddressValues 0}}</p>
+<a class="secondary-button" href="/ui/servers/{{.ServerWizard.EditServerID}}?edit=address">到详情页修改地址</a>
+<input type="hidden" name="address" value="{{index .ServerWizard.Form.AddressValues 0}}">
+</div>
+{{else}}
 <div class="form-field"><label for="wizard-address">地址</label><input id="wizard-address" name="address" value="{{index .ServerWizard.Form.AddressValues 0}}" autocomplete="off" placeholder="IP 或域名，例如 203.0.113.10" required data-address-input></div>
+{{end}}
 <div class="form-field"><label for="wizard-port">端口</label><input id="wizard-port" name="port" value="{{if .ServerWizard.Form.Port}}{{.ServerWizard.Form.Port}}{{else}}22{{end}}" inputmode="numeric" required></div>
 </div>
 <input type="hidden" name="address_network" value="other">
@@ -92,10 +101,10 @@
 <option value="cmd"{{if eq .ServerWizard.Form.Shell "cmd"}} selected{{end}}>Windows 命令提示符</option>
 </select>
 <p class="form-help">不确定就选自动识别，连接成功后 sshmgr 会自己判断。</p></div>
-</details>
 <div class="form-field"><label for="wizard-name">名称（可不填）</label><input id="wizard-name" name="name" value="{{.ServerWizard.Form.Name}}">
 {{if not .ServerWizard.EditServerID}}<p class="form-help">留空时用地址当名称；重名会自动加序号。</p>{{end}}</div>
-<footer class="wizard-actions"><a class="button-link" href="{{if .ServerWizard.TestPath}}{{.ServerWizard.TestPath}}{{else}}/ui/servers/{{end}}">取消</a><button type="submit" class="primary-button">{{if .ServerWizard.EditServerID}}保存修改并再测一次{{else}}保存并测试连接{{end}}</button></footer>
+</details>
+<footer class="wizard-actions"><button type="submit" class="primary-button">{{if .ServerWizard.EditServerID}}保存修改并再测一次{{else}}保存并测试连接{{end}}</button><a class="secondary-button" href="{{if .ServerWizard.TestPath}}{{.ServerWizard.TestPath}}{{else}}/ui/servers/{{end}}">取消</a></footer>
 </form>
 </section>
 {{else}}

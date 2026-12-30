@@ -8,7 +8,7 @@ import (
 )
 
 // serverAssistantRow 是单机界面里一行「谁能用」数据：一个权限分组
-//（Profile）加上绑定它的 AI 助手名字。单机里 AI 助手就是一个未吊销的
+// （Profile）加上绑定它的 AI 助手名字。单机里 AI 助手就是一个未吊销的
 // 项目令牌；这里只用现有 AccessStore 方法计算，不新增接口方法。
 type serverAssistantRow struct {
 	ProfileID      string

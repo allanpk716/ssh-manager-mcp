@@ -472,6 +472,9 @@ func TestServerDetailEditsProfileAuthorization(t *testing.T) {
 	if err := st.GrantServers(profileIDs["team-a"], []string{server}); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := st.AddProject("写作助手", profileIDs["team-a"]); err != nil {
+		t.Fatal(err)
+	}
 	handler, cookie := newAuthorizationTestHandler(t, st)
 	csrf := authorizationCSRF(t, handler, cookie)
 

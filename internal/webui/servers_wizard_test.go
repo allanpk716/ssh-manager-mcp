@@ -407,6 +407,9 @@ func TestServerWizardFailedTestReturnsToSavedEntryEditor(t *testing.T) {
 			t.Fatalf("失败页缺少 %q：%s", want, page)
 		}
 	}
+	if !strings.Contains(page, `<details class="tech-details">`) {
+		t.Fatalf("失败页技术细节应默认折叠：\n%s", page)
+	}
 }
 
 func TestServerAddResultReportsStorageReadFailure(t *testing.T) {

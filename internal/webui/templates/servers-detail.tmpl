@@ -1,15 +1,15 @@
 {{define "serverDetailConnectionAdvancedRows"}}
 <dl class="info-list">
 <div class="info-row"><dt>标签</dt><dd>{{if .ServerDetail.Tags}}{{joinTags .ServerDetail.Tags}}{{else}}-{{end}}</dd></div>
-<div class="info-row"><dt>主机可见性</dt><dd>{{if .ServerDetail.ExposeHost}}向 agent 展示主机地址{{else}}对 agent 隐藏主机地址{{end}}</dd></div>
+<div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}主机地址{{else}}主机可见性{{end}}</dt><dd>{{if .ServerDetailPage.Standalone}}{{if .ServerDetail.ExposeHost}}告诉 AI 助手真实地址{{else}}不告诉 AI 助手真实地址{{end}}{{else}}{{if .ServerDetail.ExposeHost}}向 agent 展示主机地址{{else}}对 agent 隐藏主机地址{{end}}{{end}}</dd></div>
 {{if .ServerDetail.ShowHostKeyAnchor}}
 {{if not .Caps.CanWrite}}<p class="readonly-notice">仅显示本地快照中的主机密钥锚，修改请到权威端。</p>{{end}}
 <div class="info-row"><dt>主机密钥指纹</dt><dd class="mono">{{if .ServerDetail.HostKeyAnchor}}{{.ServerDetail.HostKeyAnchor.Fingerprint}}{{else}}尚未锚定。首次信任或锚定转发会记录这台服务器条目的主机密钥。{{end}}</dd></div>
 {{if .ServerDetail.HostKeyAnchor}}
 <div class="info-row"><dt>主机密钥算法</dt><dd>{{.ServerDetail.HostKeyAnchor.KeyAlgorithm}}</dd></div>
-<div class="info-row"><dt>锚来源</dt><dd>{{.ServerDetail.HostKeyAnchor.SourceLabel}}{{if .ServerDetail.HostKeyAnchor.HandshakeAddr}} · 学到锚的地址 {{.ServerDetail.HostKeyAnchor.HandshakeAddr}}{{end}}</dd></div>
+<div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}指纹来源{{else}}锚来源{{end}}</dt><dd>{{.ServerDetail.HostKeyAnchor.SourceLabel}}{{if .ServerDetail.HostKeyAnchor.HandshakeAddr}} · {{if .ServerDetailPage.Standalone}}学到指纹的地址{{else}}学到锚的地址{{end}} {{.ServerDetail.HostKeyAnchor.HandshakeAddr}}{{end}}</dd></div>
 <div class="info-row"><dt>转发设备</dt><dd>{{or .ServerDetail.HostKeyAnchor.Device "-"}}</dd></div>
-<div class="info-row"><dt>锚定时间</dt><dd>{{formatTime .ServerDetail.HostKeyAnchor.PinnedAt}}</dd></div>
+<div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}记录时间{{else}}锚定时间{{end}}</dt><dd>{{formatTime .ServerDetail.HostKeyAnchor.PinnedAt}}</dd></div>
 {{end}}
 {{end}}
 </dl>
@@ -115,7 +115,7 @@
 <div class="card-heading"><h2>同一台机器上的其他账号</h2>{{with .ServerDetailPage.Topology}}{{if .CanWrite}}<a class="small-button" href="/ui/servers/{{$.ServerDetail.ID}}?edit=accounts" data-detail-edit-button="accounts">编辑</a>{{end}}{{end}}</div>
 <p class="card-help">这些服务器条目与当前条目在同一台机器上，共用上方地点与地址；登录信息各自独立。</p>
 <div class="row-list">
-{{with .ServerDetailPage.Topology}}{{range .SiblingAccounts}}<div class="client-row account-row"><span class="row-icon">机</span><span class="row-copy"><a class="row-name" href="/ui/servers/{{.ID}}">{{.Name}}</a><span class="row-subtitle">{{.User}}</span>{{if .Note}}<span class="row-note">{{.Note}}</span>{{end}}{{if and $.Caps.CanWrite .ConnectionTest}}<span class="row-state{{if .ConnectionTest.Succeeded}} is-succeeded{{else}} is-failed{{end}}">上次测试：{{formatTime .ConnectionTest.CompletedAt}} {{.ConnectionTest.ShortStatusText}}</span>{{end}}</span></div>{{end}}{{end}}
+{{with .ServerDetailPage.Topology}}{{range .SiblingAccounts}}<div class="client-row account-row"><span class="row-icon">机</span><span class="row-copy"><a class="row-name" href="/ui/servers/{{.ID}}">{{.Name}}</a><span class="row-subtitle">{{.User}}</span>{{if .Note}}<span class="row-note">{{.Note}}</span>{{end}}{{if and $.Caps.CanWrite .ConnectionTest}}<span class="row-state{{if .ConnectionTest.Succeeded}} is-succeeded{{else}} is-failed{{end}}">上次测试：{{if $.ServerDetailPage.Standalone}}{{formatConnectionTestCardTime .ConnectionTest.CompletedAt}}{{else}}{{formatTime .ConnectionTest.CompletedAt}} {{.ConnectionTest.ShortStatusText}}{{end}}</span>{{end}}</span></div>{{end}}{{end}}
 </div>
 {{if not .ServerDetailPage.Topology}}<p class="empty-inline">当前角色没有网络拓扑数据，无法显示其他账号。</p>{{else if not .ServerDetailPage.Topology.SiblingAccounts}}<p class="empty-inline">暂无其他账号。</p>{{end}}
 </article>
@@ -125,6 +125,10 @@
 {{define "serverDetailProfileAuthorizationCard"}}
 <article class="shared-card">
 <div class="card-heading"><h2>{{if .ServerDetailPage.Standalone}}谁能用{{else}}授权{{end}}</h2></div>
+{{if and .ServerDetailPage.Standalone (not .ServerDetailPage.HasAssistants)}}
+<p class="empty-inline">还没有 AI 助手能用这台服务器。</p>
+<div class="inline-form"><a class="primary-button" href="/ui/assistants/new">连接 AI 助手</a></div>
+{{else}}
 <form method="post" action="/ui/servers/profile-authorization/preview" class="server-profile-authorization" data-auto-submit>
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="server_id" value="{{.ServerDetail.ID}}">
@@ -151,8 +155,9 @@
 </div>
 {{else}}<p class="empty-inline">暂无可选 profile。</p>{{end}}
 {{end}}
-<div class="form-actions"><button type="submit">{{if .ServerDetailPage.Standalone}}预览 AI 助手权限变更{{else}}预览 Profile 授权变更{{end}}</button></div>
+<div class="form-actions"><button type="submit">{{if .ServerDetailPage.Standalone}}下一步：核对改动{{else}}预览 Profile 授权变更{{end}}</button></div>
 </form>
+{{end}}
 </article>
 {{end}}
 
@@ -269,7 +274,7 @@
 <h1>{{.ServerDetail.Name}}</h1>
 <p class="detail-subtitle mono">{{if .ServerDetail.Host}}{{.ServerDetail.User}}@{{.ServerDetail.Host}}:{{.ServerDetail.Port}}{{else if .ServerDetailPage.PreferredNetworkAddress}}{{.ServerDetail.User}}@{{.ServerDetailPage.PreferredNetworkAddress}}:{{.ServerDetail.Port}}{{else}}{{.ServerDetail.User}} · 端口 {{.ServerDetail.Port}}{{end}}</p>
 {{if .Caps.CanWrite}}<div id="server-last-test" class="server-last-test{{if .ServerDetail.ConnectionTest}}{{if .ServerDetail.ConnectionTest.Succeeded}} is-succeeded{{else}} is-failed{{end}}{{end}}">
-<span class="status-dot" aria-hidden="true"></span>{{if .ServerDetail.ConnectionTest}}上次测试：{{formatTime .ServerDetail.ConnectionTest.CompletedAt}} {{.ServerDetail.ConnectionTest.ShortStatusText}}{{else}}从未测试{{end}}
+<span class="status-dot" aria-hidden="true"></span>{{if .ServerDetail.ConnectionTest}}上次测试：{{if .ServerDetailPage.Standalone}}{{formatConnectionTestCardTime .ServerDetail.ConnectionTest.CompletedAt}}{{else}}{{formatTime .ServerDetail.ConnectionTest.CompletedAt}} {{.ServerDetail.ConnectionTest.ShortStatusText}}{{end}}{{else}}从未测试{{end}}
 </div>{{end}}
 </div>
 {{if .ServerDetailNotice}}<div class="notice notice-{{or .ServerDetailNoticeKind "error"}}"><p>{{.ServerDetailNotice}}</p></div>{{end}}

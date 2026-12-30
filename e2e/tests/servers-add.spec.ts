@@ -112,7 +112,10 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     // 零服务器空状态：一句说明加两个入口，不显示「没有符合条件的服务器」。
     await expect(page.getByText("还没有服务器。添加一台，AI 助手就能用它执行命令。")).toBeVisible();
     await expect(page.locator(".server-empty-state").getByRole("link", { name: "添加服务器" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "从 SSH 配置导入" })).toBeVisible();
+    await expect(page.locator(".server-empty-state").getByRole("link", { name: "从 SSH 配置导入" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "添加服务器" })).toHaveCount(1);
+    await expect(page.getByRole("link", { name: "从 SSH 配置导入" })).toHaveCount(1);
+    await expect(page.getByText("下一步引导")).toHaveCount(0);
     await expect(page.getByText("没有符合条件的服务器")).toHaveCount(0);
     await assertLayoutFitsViewport(page);
     await page.screenshot({ path: `${screenshotDir}/servers-${viewName}-list-empty.png`, fullPage: true });
@@ -120,6 +123,7 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     await page.locator(".server-empty-state").getByRole("link", { name: "添加服务器" }).click();
     await expect(page.getByRole("heading", { name: "添加服务器" })).toBeVisible();
     await expect(page.getByText("已有 ~/.ssh/config？一次导入多台")).toBeVisible();
+    await expect(page.locator(".more-options #wizard-name")).toBeHidden();
 
     // 「以后再填」时密码框必须真正隐藏：auth-fields 的 display 不能覆盖
     // hidden 属性。
@@ -128,6 +132,11 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     await expect(page.locator("#wizard-password")).toBeHidden();
     await page.getByRole("radio", { name: "私钥文件" }).check();
     await expect(page.locator("#wizard-password")).toBeHidden();
+    await expect(page.locator("fieldset", { has: page.getByText("登录方式") }).locator("legend")).toHaveCSS(
+      "margin-bottom",
+      "10px",
+    );
+    await expect(page.locator(".auth-segments")).toHaveCSS("margin-bottom", "10px");
 
     const [, realPort] = realKeyServer.address.split(":");
     await page.getByLabel("地址", { exact: true }).fill("127.0.0.1");
@@ -135,6 +144,15 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     await page.getByLabel("用户名", { exact: true }).fill("deploy");
     await page.getByRole("radio", { name: "私钥文件" }).check();
     await page.getByLabel("选择私钥文件").setInputFiles(wrongKeyServer.privateKeyPath);
+    const actions = page.locator(".wizard-actions");
+    await expect(actions.locator("> .primary-button")).toHaveText(/保存并测试连接/);
+    await expect(actions.locator("> .secondary-button")).toHaveText("取消");
+    await expect(actions.locator("> .primary-button")).toBeVisible();
+    const primaryBox = await actions.locator("> .primary-button").boundingBox();
+    const secondaryBox = await actions.locator("> .secondary-button").boundingBox();
+    expect(primaryBox?.height).toBeGreaterThan(43);
+    expect(Math.abs((primaryBox?.height ?? 0) - (secondaryBox?.height ?? 0))).toBeLessThanOrEqual(1);
+    expect(primaryBox?.x ?? 0).toBeLessThan(secondaryBox?.x ?? 0);
     await assertLayoutFitsViewport(page);
     await page.screenshot({ path: `${screenshotDir}/servers-${viewName}-add.png`, fullPage: true });
 
@@ -143,6 +161,9 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     await expect(page.getByRole("heading", { name: "用户名或登录方式不对" })).toBeVisible();
     await expect(page.getByText("这台服务器已保存，改好后再测一次即可。")).toBeVisible();
     await expect(page.getByRole("link", { name: "返回修改" })).toBeVisible();
+    await expect(page.locator(".tech-details")).not.toHaveAttribute("open", "");
+    await expect(page.locator(".wizard-failure-headline")).toHaveCSS("color", "rgb(180, 35, 24)");
+    await expect(page.locator(".wizard-saved-note")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await page.locator(".tech-details > summary").click();
     await expect(page.locator(".connection-test-result.is-failed")).toContainText("认证失败");
     await assertLayoutFitsViewport(page);
@@ -159,11 +180,15 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     // 没有任何 AI 助手：直接到完成页，主按钮引导连接第一个 AI 助手。
     await expect(page.getByRole("heading", { name: "127.0.0.1 已添加" })).toBeVisible({ timeout: 20_000 });
     await expect(page.locator(".connection-test-result.is-succeeded")).toContainText(
-      `已连上 · 用的地址 127.0.0.1`,
+      "已连上 · 耗时",
+    );
+    await expect(page.locator(".connection-test-result.is-succeeded")).not.toContainText(
+      "其他（公网或未登记网络）",
     );
     await expect(
       page.getByRole("link", { name: "下一步：连接 AI 助手" }),
     ).toHaveAttribute("href", "/ui/assistants/new");
+    await expect(page.locator(".tech-details")).not.toHaveAttribute("open", "");
     await page.locator(".tech-details > summary").click();
     await expect(page.getByText(/主机密钥指纹/)).toBeVisible();
     await assertLayoutFitsViewport(page);
@@ -175,8 +200,16 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     await expect(page.getByText("还没有 AI 助手能用它")).toBeVisible();
     await expect(page.getByRole("link", { name: "去连接" })).toHaveAttribute("href", "/ui/assistants/");
     await expect(page.getByText("地点未登记")).toHaveCount(0);
+    await expect(page.getByLabel("只看需要注意")).toHaveCount(0);
+    await expect(page.getByText("需要注意的排在最前")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "多选" })).toHaveCount(0);
     await expect(page.getByText("个机密项")).toHaveCount(0);
     await expect(page.getByText("个共享存储")).toHaveCount(0);
+    const rowActions = page.locator(".server-row-actions");
+    await expect(rowActions).toHaveCSS("align-items", "center");
+    await expect(rowActions.getByRole("link", { name: "详情" })).toHaveCSS("min-height", "44px");
+    await expect(rowActions.getByRole("button", { name: "测试连接" })).toHaveCSS("min-height", "44px");
+    await expect(rowActions.getByRole("link", { name: "删除" })).toHaveCSS("font-size", "14px");
     await assertLayoutFitsViewport(page);
     await page.screenshot({ path: `${screenshotDir}/servers-${viewName}-list-one.png`, fullPage: true });
 
@@ -184,10 +217,23 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     await page.getByRole("link", { name: "详情" }).click();
     await expect(page.getByRole("heading", { name: "127.0.0.1", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "连接" })).toContainText("登录方式");
-    await expect(page.getByRole("region", { name: "谁能用" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "谁能用" })).toContainText(
+      "还没有 AI 助手能用这台服务器。",
+    );
+    await expect(page.getByRole("region", { name: "谁能用" }).getByRole("link", { name: "连接 AI 助手" })).toHaveAttribute(
+      "href",
+      "/ui/assistants/new",
+    );
+    await expect(page.getByRole("region", { name: "谁能用" })).not.toContainText("核对改动");
+    await expect(page.locator("#server-last-test")).toContainText(/上次测试：今天 \d{2}:\d{2}/);
+    await expect(page.locator("#server-last-test")).not.toContainText(/:\d{2}:\d{2}/);
+    await expect(page.getByText("已连上")).toHaveCount(1);
     await expect(page.locator("[data-server-advanced-info]")).not.toHaveAttribute("open", "");
     await page.locator("[data-server-advanced-info] > summary").click();
     await expect(page.getByRole("region", { name: "高级操作" })).toBeVisible();
+    await expect(page.getByText("指纹来源")).toBeVisible();
+    await expect(page.getByText("记录时间")).toBeVisible();
+    await expect(page.getByText("不告诉 AI 助手真实地址")).toBeVisible();
     await assertLayoutFitsViewport(page);
     await page.screenshot({ path: `${screenshotDir}/servers-${viewName}-detail.png`, fullPage: true });
   } finally {
@@ -229,7 +275,7 @@ test("手机新增服务器并上传私钥后直接完成", async ({ page, isMob
     // 完成后详情页直接读出最近一次持久化结果。
     await gotoUIPath(page, `/ui/servers/${host}?tab=connection`);
     await page.getByRole("heading", { name: host, exact: true }).waitFor();
-    await expect(page.locator("#server-last-test")).toContainText(/上次测试：.+ 已连上/);
+    await expect(page.locator("#server-last-test")).toContainText(/上次测试：今天 \d{2}:\d{2}/);
     await expect(page.locator(".connection-test-result.is-succeeded")).toContainText(
       `已连上 · 用的地址 ${host}`,
     );

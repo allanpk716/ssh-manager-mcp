@@ -72,7 +72,7 @@ test("服务器详情一列卡片并回归旧分段地址", async ({ page }) => 
     const accounts = page.locator("#server-card-accounts");
     await expect(accounts.getByRole("link", { name: "db-1" })).toBeVisible();
     await expect(accounts).toContainText("每晚备份任务使用");
-    await expect(accounts).toContainText(/上次测试：.+ 已连上/);
+    await expect(accounts).toContainText(/上次测试：(今天|昨天) \d{2}:\d{2}/);
 
     // 软件清单卡片沿用设备软件清单页的摘要，并进入设备详情。
     const software = page.locator("#server-card-software");
@@ -459,7 +459,7 @@ test("服务器详情连接测试成功后原位显示并跨重启保存", async
       timeout: 15_000,
     });
     await expect(success).toContainText(/耗时 \d+ 毫秒/);
-    await expect(page.locator("#server-last-test")).toContainText(/上次测试：.+ 已连上/);
+    await expect(page.locator("#server-last-test")).toContainText(/上次测试：(今天|昨天) \d{2}:\d{2}/);
     await expect(page.getByText("服务器列表卡片上的显示")).toHaveCount(0);
 
     const retestButton = page.getByRole("button", { name: "测试连接", exact: true });
@@ -474,7 +474,7 @@ test("服务器详情连接测试成功后原位显示并跨重启保存", async
     await page.goto(restartedURL);
     await page.getByRole("heading", { name: "状态总览" }).waitFor();
     await gotoUIPath(page, connectionTargetPath);
-    await expect(page.locator("#server-last-test")).toContainText(/上次测试：.+ 已连上/);
+    await expect(page.locator("#server-last-test")).toContainText(/上次测试：(今天|昨天) \d{2}:\d{2}/);
     await expect(page.locator(".connection-test-result.is-succeeded")).toContainText(
       "已连上 · 用的地址 127.0.0.1（连接测试局域网）",
     );

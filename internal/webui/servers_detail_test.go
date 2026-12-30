@@ -282,7 +282,7 @@ func TestServerDetailAccountsCardAndNoteEditor(t *testing.T) {
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		"同一台机器上的其他账号", `href="/ui/servers/srv-other"`, "other-account", "backup",
-		"每晚备份任务使用", "上次测试：", "已连上", `href="/ui/servers/srv-fine?edit=accounts"`,
+		"每晚备份任务使用", "上次测试：", "row-state is-succeeded", `href="/ui/servers/srv-fine?edit=accounts"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("同机账号卡片缺少 %q：\n%s", want, body)
@@ -1083,7 +1083,7 @@ func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		`id="server-card-authorization"`,
-		"预览 AI 助手权限变更", "机密项", "共享存储",
+		"下一步：核对改动", "机密项", "共享存储",
 		`class="resource-name"`, `API_TOKEN`, `class="resource-note"`, "接口令牌第一行",
 		"环境变量 $API_TOKEN", "最近写入 /srv/app/.env",
 		`name="cell__secret-1__srv-fine"`,
@@ -1380,7 +1380,7 @@ func TestServerDetailShowsPersistedConnectionTestResult(t *testing.T) {
 	})
 	page := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
-		`id="server-last-test"`, "上次测试：", "已连上", "已连上 · 用的地址 192.0.2.10（办公网）· 耗时 42 毫秒",
+		`id="server-last-test"`, "上次测试：", "已连上 · 耗时 42 毫秒",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("持久连接测试结果回显缺少 %q：\n%s", want, page)

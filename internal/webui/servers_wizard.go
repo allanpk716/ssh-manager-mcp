@@ -68,6 +68,9 @@ type serverWizardView struct {
 	EditServerID      string
 	EditRevision      int64
 	EditHasCredential bool
+	// EditAddressReadOnly 为真表示当前地址登记在网络成员上，不在新增表
+	// 单里修改；页面显示实际地址并链接到详情页的地址编辑入口。
+	EditAddressReadOnly bool
 	// FixPath 是失败页「返回修改」按钮的地址；TestPath 是编辑模式取消
 	// 链接回到测试页的地址。
 	FixPath  string
@@ -112,7 +115,13 @@ func (h *handler) handleServerWizardStartGet(w http.ResponseWriter, r *http.Requ
 				return
 			}
 		}
-		h.renderServerWizardStartForEdit(w, r, standaloneFixForm(detail), detail, "", http.StatusOK, topology)
+		currentAddress := detail.Host
+		if currentAddress == "" {
+			currentAddress = h.serverPreferredNetworkAddress(r, detail)
+		}
+		h.renderServerWizardStartForEdit(
+			w, r, standaloneFixForm(detail, currentAddress), detail, "", http.StatusOK, topology,
+		)
 		return
 	}
 	form := defaultServerAddForm()
@@ -198,6 +207,7 @@ func (h *handler) renderServerWizardStartForEdit(
 		view.EditServerID = fixDetail.ID
 		view.EditRevision = fixDetail.Revision
 		view.EditHasCredential = fixDetail.CredentialType != ""
+		view.EditAddressReadOnly = fixDetail.Host == "" && len(form.AddressValues) > 0 && form.AddressValues[0] != ""
 		view.TaskID = firstNonEmpty(r.URL.Query().Get("task"), r.PostFormValue("task_id"))
 		view.TestPath = serverWizardTestPath + "?" + serverWizardStateQuery(fixDetail.ID, view.TaskID, false, form.ReturnTo).Encode()
 	}
@@ -361,13 +371,10 @@ func registeredWizardAddresses(form ServerAddForm) ([]string, []string) {
 
 func serverWizardStartErrorsForRole(form ServerAddForm, nameRequired bool) []string {
 	var errors []string
-	if (nameRequired && form.Name == "") || form.User == "" {
-		if nameRequired && form.Name == "" {
-			errors = append(errors, "名称不能为空。")
-		}
-		if form.User == "" {
-			errors = append(errors, "用户不能为空。")
-		}
+	if nameRequired && (form.Name == "" || form.User == "") {
+		errors = append(errors, "名称与用户不能为空。")
+	} else if form.User == "" {
+		errors = append(errors, "用户名不能为空。")
 	}
 	if form.Port < 1 || form.Port > 65535 {
 		errors = append(errors, "端口必须在 1 到 65535 之间。")
@@ -447,11 +454,11 @@ func (h *handler) uniqueServerName(r *http.Request, base string) string {
 
 // standaloneFixForm 把已保存条目的连接信息回填成单机「返回修改」表单；
 // 凭据值绝不回填，只回填类型供页面选择默认登录方式。
-func standaloneFixForm(detail *ServerDetailView) *ServerAddForm {
+func standaloneFixForm(detail *ServerDetailView, currentAddress string) *ServerAddForm {
 	form := defaultServerAddForm()
 	form.Name = detail.Name
 	form.User = detail.User
-	form.Host = detail.Host
+	form.Host = currentAddress
 	form.Port = detail.Port
 	form.Shell = detail.Shell
 	if form.Shell == "" {
@@ -466,14 +473,16 @@ func standaloneFixForm(detail *ServerDetailView) *ServerAddForm {
 		form.CredentialAction = "password"
 	}
 	form.AddressNetworks = []string{ServerAddressNetworkOther}
-	form.AddressValues = []string{detail.Host}
+	form.AddressValues = []string{currentAddress}
 	return form
 }
 
 // standaloneEditForm 把单机「返回修改」提交换算成连接编辑提交；没有变化
 // 的字段保持 nil，避免误清空。「auto」系统类型不能入库，等价于不改系统
 // 类型并重新探测。
-func standaloneEditForm(detail *ServerDetailView, form ServerAddForm, revision int64) ServerEditForm {
+func standaloneEditForm(
+	detail *ServerDetailView, form ServerAddForm, revision int64, addressEditable bool,
+) ServerEditForm {
 	edit := ServerEditForm{CredentialAction: "keep", ExpectedRevision: revision}
 	if form.Name != "" && form.Name != detail.Name {
 		edit.Name = &form.Name
@@ -481,7 +490,7 @@ func standaloneEditForm(detail *ServerDetailView, form ServerAddForm, revision i
 	if form.User != "" && form.User != detail.User {
 		edit.User = &form.User
 	}
-	if form.Host != "" && form.Host != detail.Host {
+	if addressEditable && form.Host != "" && form.Host != detail.Host {
 		edit.Host = &form.Host
 	}
 	if form.Port >= 1 && form.Port <= 65535 && form.Port != detail.Port {
@@ -525,19 +534,31 @@ func (h *handler) handleServerWizardFixPost(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	revision, _ := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("revision")), 10, 64)
-	edit := standaloneEditForm(detail, form, revision)
+	if fieldErrors := serverWizardStartErrorsForRole(form, false); len(fieldErrors) > 0 {
+		h.renderServerWizardStartForEdit(
+			w, r, &form, detail, strings.Join(fieldErrors, " "), http.StatusBadRequest, topology,
+		)
+		return
+	}
+	edit := standaloneEditForm(detail, form, revision, detail.Host != "")
 	result, conflict, err := h.cfg.ServerWriter.EditServer(detail.ID, edit, ServerWriteSource{RemoteAddress: remoteIP(r)})
 	if err != nil {
 		if isServerFormError(err) {
-			h.renderServerWizardStart(w, r, &form, err.Error(), http.StatusBadRequest, topology)
+			h.renderServerWizardStartForEdit(w, r, &form, detail, err.Error(), http.StatusBadRequest, topology)
 			return
 		}
 		h.renderError(w, r, http.StatusInternalServerError, "保存修改失败", "保存连接信息失败，请稍后重试。")
 		return
 	}
 	if conflict != nil {
-		h.renderServerWizardStartForEdit(w, r, standaloneFixForm(conflict.Current), conflict.Current,
-			"服务器条目已被其他入口修改，以下为最新值；请核对后重新提交。", http.StatusConflict, topology)
+		currentAddress := conflict.Current.Host
+		if currentAddress == "" {
+			currentAddress = h.serverPreferredNetworkAddress(r, conflict.Current)
+		}
+		h.renderServerWizardStartForEdit(
+			w, r, standaloneFixForm(conflict.Current, currentAddress), conflict.Current,
+			"服务器条目已被其他入口修改，以下为最新值；请核对后重新提交。", http.StatusConflict, topology,
+		)
 		return
 	}
 	updated := result.Detail
@@ -605,6 +626,10 @@ func (h *handler) handleServerWizardTest(w http.ResponseWriter, r *http.Request)
 		if status, ok := h.cfg.ServerConnectionTester.ServerTestStatus(taskID); ok && status != nil && status.ServerID == serverID {
 			view.ConnectionTest = status
 		}
+	}
+	if h.standaloneUsesPlainConnectionSummary(r, nil) &&
+		view.ConnectionTest != nil && view.ConnectionTest.Result != nil {
+		view.ConnectionTest.Result.PlainSuccessSummary = true
 	}
 	if view.ConnectionTest == nil {
 		view.TestNotice = "连接测试结果已失效。"

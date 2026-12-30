@@ -15,6 +15,18 @@
   gap: 12px;
 }
 
+.server-wizard-simple fieldset {
+  margin: 0 0 14px;
+}
+
+.server-wizard-simple legend {
+  margin-bottom: 10px;
+}
+
+.server-wizard-simple .auth-segments {
+  margin-bottom: 10px;
+}
+
 @media (max-width: 480px) {
   .wizard-connection-grid {
     grid-template-columns: 1fr;
@@ -33,6 +45,24 @@
   margin-bottom: 12px;
 }
 
+.wizard-readonly-address {
+  display: grid;
+  gap: 6px;
+}
+
+.wizard-current-address {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.wizard-readonly-address .secondary-button {
+  justify-self: start;
+}
+
 .auth-segment.auth-segment-muted {
   color: var(--color-muted);
   font-weight: 500;
@@ -48,6 +78,7 @@
 /* 单机连接测试失败页：先说结论，技术细节折叠。 */
 .wizard-failure-headline {
   margin: 0;
+  color: #b42318;
   font-size: 22px;
   line-height: 30px;
 }
@@ -58,15 +89,10 @@
 }
 
 .wizard-saved-note {
-  display: inline-flex;
-  min-height: 25px;
-  align-items: center;
   margin: 6px 0 0;
-  padding: 3px 9px;
-  border-radius: 6px;
-  background: #f3f4f6;
-  color: #4b5563;
-  font-size: 12px;
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 24px;
 }
 
 .tech-details {
@@ -79,6 +105,7 @@
 .tech-details > summary {
   min-height: 44px;
   padding: 0 12px;
+  line-height: 44px;
   cursor: pointer;
   color: var(--color-muted);
   font-weight: 650;
@@ -90,6 +117,12 @@
   font-size: 13px;
   line-height: 21px;
   overflow-wrap: anywhere;
+}
+
+/* 用行高垂直居中；改成弹性布局会丢掉折叠箭头。 */
+.server-wizard-simple .more-options > summary,
+.server-advanced-info > summary {
+  line-height: 44px;
 }
 
 /* 完成页。 */
@@ -149,6 +182,28 @@
 
 .card-test-form .text-button {
   min-height: 44px;
+}
+
+/* 单机列表卡片底部操作统一字号、基线与触控高度。 */
+.server-list-page.standalone .server-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.server-list-page.standalone .server-row-actions a,
+.server-list-page.standalone .server-row-actions .text-button {
+  color: var(--color-accent);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 20px;
+}
+
+.server-list-page.standalone .server-row-actions a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
 }
 
 /* 单机详情：顶部四块 + 高级信息折叠。 */
@@ -225,4 +280,10 @@
   color: #dc2626;
   font-weight: 650;
   text-decoration: none;
+}
+
+/* 通用表单按钮样式优先级更高，单机新增页的主按钮在这里恢复实心。 */
+.server-wizard-simple .wizard-actions button.primary-button {
+  background: var(--color-accent);
+  color: #fff;
 }

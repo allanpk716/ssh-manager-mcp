@@ -61,6 +61,9 @@ type ServerConnectionTestResultView struct {
 	// Persisted 表示结果已经写入加密库；为假时页面不得把它当成「上次测
 	// 试」事实带外更新页头。
 	Persisted bool
+	// PlainSuccessSummary 为真时成功说明只写状态与耗时；单机没有登记
+	// 过网络时用这个形态，不显示「其他（公网或未登记网络）」。
+	PlainSuccessSummary bool
 }
 
 // ServerConnectionTestAttemptView 是一个候选地址在页面上的结构化结果。
@@ -125,6 +128,9 @@ func (v *ServerConnectionTestResultView) SuccessNetworkLabel() string {
 // SuccessSummaryText 返回成功结果的短说明；网络名或地址为空时省略该段和
 // 它的分隔点，避免出现连续分隔点。
 func (v *ServerConnectionTestResultView) SuccessSummaryText() string {
+	if v.PlainSuccessSummary {
+		return fmt.Sprintf("已连上 · 耗时 %d 毫秒", v.Duration.Milliseconds())
+	}
 	parts := make([]string, 0, 3)
 	if v.SuccessAddress != "" {
 		parts = append(parts, v.SuccessAddress)

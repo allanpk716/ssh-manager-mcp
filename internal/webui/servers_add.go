@@ -528,6 +528,10 @@ func (h *handler) handleServerAddResult(w http.ResponseWriter, r *http.Request) 
 			State: ServerConnectionTestFailed, ServerID: identifier,
 		}
 	}
+	if h.standaloneUsesPlainConnectionSummary(r, nil) &&
+		view.ConnectionTest != nil && view.ConnectionTest.Result != nil {
+		view.ConnectionTest.Result.PlainSuccessSummary = true
+	}
 	view.ConnectionNetwork, view.ConnectionAddress = h.serverConnectionRoute(r, detail, view.ConnectionTest)
 	if h.cfg.Role == RoleStandalone && view.ReturnTo == "" {
 		view.Standalone = true
