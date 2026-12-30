@@ -12,7 +12,15 @@ Single Go binary. Cross-platform (Windows / Linux / macOS). No daemon — the br
 2. 在打开的浏览器页面里添加服务器，测试连接。
 3. 点「连接 AI 助手」，选择 Claude Code、Codex 或 Cursor，然后重新打开它，说「列出我可以用的服务器」。
 
-完整步骤见 [单机快速上手](docs/quickstart-single-machine.md)。其他功能都是可选的。
+**第一次用？看 [单机版新手教程](docs/quickstart-single-machine.md)**：带图，一步一步来，包括 Windows 和苹果电脑提示「拦截」时怎么放行。其他功能都是可选的。
+
+### 视频教程
+
+6 分 24 秒，从下载、启动到让 AI 真正查一次服务器：
+
+https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
+
+看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.26.0/sshmgr-tutorial.mp4)（19 MB）。
 
 ---
 
