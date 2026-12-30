@@ -86,7 +86,7 @@ test("列表卡片显示最近一次连接测试结果并跨重启保留", async
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(ui.startupURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
     await gotoUIPath(page, "/ui/servers/");
 
     const card = connectionTargetCard(page);
@@ -117,7 +117,7 @@ test("列表卡片显示最近一次连接测试结果并跨重启保留", async
 
     const restartedURL = await ui.restart();
     await page.goto(restartedURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
     await gotoUIPath(page, "/ui/servers/");
     await expect(connectionTargetCard(page).locator(".server-test-line.is-succeeded")).toContainText(
       "已连上",
@@ -137,7 +137,7 @@ test("服务器筛选选完立即生效并可用胶囊清除", async ({ page }) 
   });
   try {
     await page.goto(ui.startupURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
     await gotoUIPath(page, "/ui/servers/");
     await expect(page.getByRole("button", { name: "应用筛选" })).toBeHidden();
 

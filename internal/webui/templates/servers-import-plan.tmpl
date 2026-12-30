@@ -7,7 +7,7 @@
 <form method="post" action="/ui/servers/import/run" class="server-form">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="path" value="{{.ServerImportPlan.Path}}">
-<div class="form-field"><label for="plan-profile">{{if eq .Caps.RoleLabel "单机"}}加入权限分组（Profile）（可选）{{else}}授权 profile（可选）{{end}}</label>
+<div class="form-field"><label for="plan-profile">{{if .Caps.IsStandalone}}加入权限分组（Profile）（可选）{{else}}授权 profile（可选）{{end}}</label>
 <select id="plan-profile" name="profile">
 <option value="">不授权</option>
 {{range .ServerImportPlan.Profiles}}<option value="{{.ID}}" {{if eq $.ServerImportPlan.ProfileID .ID}}selected{{end}}>{{.Name}}</option>{{end}}

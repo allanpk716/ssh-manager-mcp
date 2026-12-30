@@ -86,13 +86,11 @@ async function initializeStandaloneMachine(page: import("@playwright/test").Page
   startupURL: string;
 }) {
   await page.goto(ui.startupURL);
-  await page.getByRole("heading", { name: "选择本机角色" }).waitFor();
-  await page.getByRole("button", { name: "选择单机" }).click();
-  await page.getByRole("heading", { name: "初始化单机" }).waitFor();
-  await page.getByRole("button", { name: "创建 vault" }).click();
-  await page.getByRole("heading", { name: "vault 已创建" }).waitFor();
-  await page.getByRole("button", { name: "进入单机正式页面" }).click();
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "欢迎使用 sshmgr" }).waitFor();
+  await page.getByRole("button", { name: "开始使用" }).click();
+  await page.getByRole("heading", { name: "准备好了" }).waitFor();
+  await page.getByRole("button", { name: "先看看主页" }).click();
+  await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
 }
 
 test("单机从空列表新增：密钥填错返回修改后成功", async ({ page, isMobile }) => {

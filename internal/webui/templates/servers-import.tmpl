@@ -1,6 +1,6 @@
 {{define "content"}}
 <section class="server-import">
-{{if eq .Caps.RoleLabel "单机"}}
+{{if .Caps.IsStandalone}}
 <h1>从 SSH 配置导入</h1>
 <p class="wizard-intro">从你电脑上已有的 SSH 配置一次加入多台服务器。</p>
 {{else}}

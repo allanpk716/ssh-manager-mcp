@@ -1,5 +1,4 @@
 {{define "serverDetailConnectionAdvancedRows"}}
-<dl class="info-list">
 <div class="info-row"><dt>标签</dt><dd>{{if .ServerDetail.Tags}}{{joinTags .ServerDetail.Tags}}{{else}}-{{end}}</dd></div>
 <div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}主机地址{{else}}主机可见性{{end}}</dt><dd>{{if .ServerDetailPage.Standalone}}{{if .ServerDetail.ExposeHost}}告诉 AI 助手真实地址{{else}}不告诉 AI 助手真实地址{{end}}{{else}}{{if .ServerDetail.ExposeHost}}向 agent 展示主机地址{{else}}对 agent 隐藏主机地址{{end}}{{end}}</dd></div>
 {{if .ServerDetail.ShowHostKeyAnchor}}
@@ -12,7 +11,6 @@
 <div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}记录时间{{else}}锚定时间{{end}}</dt><dd>{{formatTime .ServerDetail.HostKeyAnchor.PinnedAt}}</dd></div>
 {{end}}
 {{end}}
-</dl>
 {{end}}
 
 {{define "serverDetailHostKeyActions"}}
@@ -336,7 +334,9 @@
 <section aria-label="连接的高级信息" id="server-card-connection-advanced">
 <article class="shared-card">
 <div class="card-heading"><h2>连接的高级信息</h2></div>
+<dl class="info-list">
 {{template "serverDetailConnectionAdvancedRows" .}}
+</dl>
 {{template "serverDetailHostKeyActions" .}}
 </article>
 </section>

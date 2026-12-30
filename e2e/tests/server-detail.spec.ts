@@ -17,7 +17,7 @@ async function openDetail(
   serverID = "web-1",
 ): Promise<void> {
   await page.goto(ui.startupURL);
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
   await gotoUIPath(page, `/ui/servers/${serverID}`);
   await page.getByRole("heading", { name: serverID, exact: true }).waitFor();
 }
@@ -399,7 +399,7 @@ async function openConnectionTarget(
   ui: { startupURL: string },
 ): Promise<void> {
   await page.goto(ui.startupURL);
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
   await gotoUIPath(page, connectionTargetPath);
   await page.getByRole("heading", { name: "connection-target", exact: true }).waitFor();
 }
@@ -472,7 +472,7 @@ test("服务器详情连接测试成功后原位显示并跨重启保存", async
 
     const restartedURL = await ui.restart();
     await page.goto(restartedURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页", exact: true }).waitFor();
     await gotoUIPath(page, connectionTargetPath);
     await expect(page.locator("#server-last-test")).toContainText(/上次测试：(今天|昨天) \d{2}:\d{2}/);
     await expect(page.locator(".connection-test-result.is-succeeded")).toContainText(

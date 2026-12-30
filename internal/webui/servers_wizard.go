@@ -127,9 +127,6 @@ func (h *handler) handleServerWizardStartGet(w http.ResponseWriter, r *http.Requ
 	form := defaultServerAddForm()
 	form.AddressNetworks = []string{"other"}
 	form.AddressValues = []string{""}
-	if h.cfg.Role == RoleStandalone {
-		form.CredentialAction = "password"
-	}
 	var topology *TopologyData
 	if h.cfg.Topology != nil {
 		var err error
@@ -141,6 +138,9 @@ func (h *handler) handleServerWizardStartGet(w http.ResponseWriter, r *http.Requ
 	if title, message := applyServerWizardContext(form, r.URL.Query(), topology); title != "" {
 		h.renderError(w, r, http.StatusNotFound, title, message)
 		return
+	}
+	if h.cfg.Role == RoleStandalone && form.ReturnTo == "" {
+		form.CredentialAction = "password"
 	}
 	h.renderServerWizardStart(w, r, form, "", http.StatusOK, topology)
 }
@@ -211,7 +211,7 @@ func (h *handler) renderServerWizardStartForEdit(
 		view.TaskID = firstNonEmpty(r.URL.Query().Get("task"), r.PostFormValue("task_id"))
 		view.TestPath = serverWizardTestPath + "?" + serverWizardStateQuery(fixDetail.ID, view.TaskID, false, form.ReturnTo).Encode()
 	}
-	if h.cfg.Role == RoleStandalone {
+	if h.cfg.Role == RoleStandalone && form.ReturnTo == "" {
 		view.Standalone = true
 		view.HasNetworks = len(view.Networks) > 0
 	}
