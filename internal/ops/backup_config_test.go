@@ -56,8 +56,8 @@ func TestManagerSetupBackupConfigCreatesPrivateFilesAndAudit(t *testing.T) {
 }
 
 func TestManagerSetupBackupConfigRejectsUnwritableDirectory(t *testing.T) {
-	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
-		t.Skip("root 用户不受目录写权限位限制")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("Windows 和 root 用户不受目录写权限位限制")
 	}
 	m, _, root := newBackupTestManager(t)
 	backupDir := filepath.Join(root, "backups")

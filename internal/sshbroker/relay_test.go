@@ -499,7 +499,9 @@ func TestRelayAvailableNormalAndAncestorWalk(t *testing.T) {
 	if lo > hi {
 		lo, hi = hi, lo
 	}
-	if avail2 < lo || avail2 > hi {
+	// 同一块盘上的其他程序可能在三次读数之间先写后删，留 64 MiB 余量。
+	const slack = 64 << 20
+	if avail2 < lo-slack || avail2 > hi+slack {
 		t.Fatalf("walk-up avail=%d outside the ancestor window [%d,%d] (same filesystem expected)", avail2, lo, hi)
 	}
 }

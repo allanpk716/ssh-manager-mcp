@@ -121,7 +121,7 @@ func TestOpsBackupFirstTimePasswordMismatchStaysOnPage(t *testing.T) {
 func TestOpsBackupDefaultDirFollowsRole(t *testing.T) {
 	server := &handler{cfg: Config{Role: RoleServer}}
 	status := OpsBackupStatus{ConfigPath: "/var/lib/ssh-manager/backup.json"}
-	if got := server.opsBackupDefaultDir(status); got != "/var/lib/ssh-manager-backup" {
+	if got := server.opsBackupDefaultDir(status); got != filepath.FromSlash("/var/lib/ssh-manager-backup") {
 		t.Fatalf("中心机默认备份文件夹不符：%q", got)
 	}
 

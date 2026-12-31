@@ -260,7 +260,7 @@ func TestOpsAuditSimplifiedFiltersStillCompose(t *testing.T) {
 	ops := &stubOpsStore{rows: testOpsRows(1)}
 	handler, startup, err := New(Config{
 		Role: RoleStandalone, Servers: &stubServerSource{}, Access: &stubAccessStore{},
-		Ops: ops, Now: func() time.Time { return time.Unix(1800000120, 0) }, Port: 18080,
+		Ops: ops, Now: func() time.Time { return time.Unix(1800000120, 0).In(time.FixedZone("UTC+8", 8*3600)) }, Port: 18080,
 	})
 	if err != nil {
 		t.Fatal(err)
