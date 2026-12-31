@@ -781,7 +781,7 @@ func TestAuthorityServerProfileEditRequiresRecentPasswordVerification(t *testing
 		"profile": {profileID},
 	}, session)
 	confirmedBody = authorizationBody(t, confirmed)
-	if confirmed.StatusCode != http.StatusOK || !strings.Contains(confirmedBody, "已保存 profile 授权") {
+	if confirmed.StatusCode != http.StatusOK || !strings.Contains(confirmedBody, "已保存权限分组授权") {
 		t.Fatalf("重新验证后确认 profile 授权失败，状态码=%d：\n%s", confirmed.StatusCode, confirmedBody)
 	}
 	ids, err = st.ServersForProfile(profileID)
@@ -1024,7 +1024,7 @@ func TestClientServerDetailHasNoReverseAuthorizationWriteEntrance(t *testing.T) 
 	client := authorizationRequest(handler, cookies[0], http.MethodGet, "/ui/servers/srv-web", nil)
 	page := authorizationBody(t, client)
 	if client.StatusCode != http.StatusOK ||
-		!strings.Contains(page, "仅显示本客户端可用的部分，修改请到权威端。") ||
+		!strings.Contains(page, "仅显示本电脑可用的部分，修改请到中心机。") ||
 		!strings.Contains(page, "接口令牌") ||
 		strings.Contains(page, "authorization/preview") ||
 		strings.Contains(page, "预览机密项授权变更") ||

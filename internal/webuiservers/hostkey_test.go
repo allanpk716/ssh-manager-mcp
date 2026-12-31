@@ -462,7 +462,7 @@ func TestClientServerDetailShowsReadOnlyHostKeyAnchorArea(t *testing.T) {
 		"主机密钥指纹", "SHA256:" + strings.Repeat("a", 43), "主机密钥算法",
 		store.PinUndeterminedKeyAlgorithm, "首次信任",
 		"office-laptop", "192.0.2.10:22", "锚定时间",
-		"仅显示本地快照中的主机密钥锚，修改请到权威端。",
+		"仅显示本地资料中的主机密钥锚，修改请到中心机。",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("客户端详情页缺少只读主机密钥锚信息 %q：\n%s", want, page)

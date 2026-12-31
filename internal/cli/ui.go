@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -423,13 +422,17 @@ func uiExecutableCommand(arguments ...string) (string, error) {
 	if executablePath == "" {
 		return "", errors.New("读取 sshmgr 可执行文件绝对路径失败：路径为空")
 	}
-	if absolute, absErr := filepath.Abs(executablePath); absErr == nil {
-		executablePath = absolute
+	return executableCommandForOS(runtime.GOOS, executablePath, arguments...), nil
+}
+
+// executableCommandForOS 只按传入的操作系统拼出命令。调用方已经给出绝对
+// 路径，这里不改写路径，避免宿主系统改变结果。
+func executableCommandForOS(operatingSystem, executablePath string, arguments ...string) string {
+	joinedArguments := strings.Join(arguments, " ")
+	if operatingSystem == "windows" {
+		return fmt.Sprintf("& %s %s", quoteUIExecutablePath(executablePath), joinedArguments)
 	}
-	if runtime.GOOS == "windows" {
-		return fmt.Sprintf("& %s %s", quoteUIExecutablePath(executablePath), strings.Join(arguments, " ")), nil
-	}
-	return fmt.Sprintf("sudo %s %s", strconv.Quote(executablePath), strings.Join(arguments, " ")), nil
+	return fmt.Sprintf("sudo %s %s", strconv.Quote(executablePath), joinedArguments)
 }
 
 func quoteUIExecutablePath(path string) string {

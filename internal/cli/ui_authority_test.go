@@ -87,6 +87,26 @@ func TestUICommandAuthorityRunningForOrdinaryUserOpensManagementPage(t *testing.
 	}
 }
 
+func TestUIExecutableCommandFollowsOperatingSystem(t *testing.T) {
+	tests := []struct {
+		operatingSystem string
+		executablePath  string
+		arguments       []string
+		want            string
+	}{
+		{"linux", "/usr/local/bin/sshmgr", []string{"serve", "status"}, `sudo "/usr/local/bin/sshmgr" serve status`},
+		{"darwin", "/usr/local/bin/sshmgr", []string{"serve", "setup"}, `sudo "/usr/local/bin/sshmgr" serve setup`},
+		{"windows", `C:\Program Files\sshmgr\sshmgr.exe`, []string{"serve", "status"}, `& "C:\Program Files\sshmgr\sshmgr.exe" serve status`},
+		{"windows", `C:\sshmgr\sshmgr.exe`, []string{"serve", "admin", "set"}, `& "C:\sshmgr\sshmgr.exe" serve admin set`},
+	}
+	for _, test := range tests {
+		if got := executableCommandForOS(test.operatingSystem, test.executablePath, test.arguments...); got != test.want {
+			t.Fatalf("executableCommandForOS(%q, %q, %v) = %q，应为 %q",
+				test.operatingSystem, test.executablePath, test.arguments, got, test.want)
+		}
+	}
+}
+
 func TestUICommandUnreadableRoleFileProbesRunningAuthority(t *testing.T) {
 	prepareUIUnreadableRoleFile(t)
 	if _, err := machineinit.ReadSnapshot(); !roles.IsRoleFilePermissionError(err) {

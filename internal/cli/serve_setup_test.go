@@ -301,7 +301,7 @@ func TestServeSetupSudoMigratesUserVault(t *testing.T) {
 	if err := os.Remove(dbPath); err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Remove(filepath.Dir(dbPath) + "/master.key.plain")
+	_ = os.Remove(filepath.Join(filepath.Dir(dbPath), "master.key.plain"))
 	userVault := filepath.Join(t.TempDir(), "vault")
 	if err := os.MkdirAll(userVault, 0o700); err != nil {
 		t.Fatal(err)
@@ -686,5 +686,52 @@ func TestServeSetupHelpUsesChinese(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("帮助应包含 %q：\n%s", want, got)
 		}
+	}
+}
+
+func TestServeSetupCommandFollowsOperatingSystem(t *testing.T) {
+	tests := []struct {
+		name            string
+		operatingSystem string
+		executablePath  string
+		arguments       []string
+		want            string
+	}{
+		{
+			name:            "Linux 安装命令",
+			operatingSystem: "linux",
+			executablePath:  "/usr/local/bin/sshmgr",
+			arguments:       []string{"serve", "setup"},
+			want:            `sudo "/usr/local/bin/sshmgr" serve setup`,
+		},
+		{
+			name:            "Linux 状态命令",
+			operatingSystem: "linux",
+			executablePath:  "/usr/local/bin/sshmgr",
+			arguments:       []string{"serve", "status"},
+			want:            `sudo "/usr/local/bin/sshmgr" serve status`,
+		},
+		{
+			name:            "Windows 安装命令保留单反斜杠",
+			operatingSystem: "windows",
+			executablePath:  `C:\Program Files\sshmgr\sshmgr.exe`,
+			arguments:       []string{"serve", "setup"},
+			want:            `& "C:\Program Files\sshmgr\sshmgr.exe" serve setup`,
+		},
+		{
+			name:            "Windows 状态命令保留单反斜杠",
+			operatingSystem: "windows",
+			executablePath:  `C:\sshmgr\sshmgr.exe`,
+			arguments:       []string{"serve", "status"},
+			want:            `& "C:\sshmgr\sshmgr.exe" serve status`,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := serveSetupCommandForOS(test.operatingSystem, test.executablePath, test.arguments...); got != test.want {
+				t.Fatalf("serveSetupCommandForOS(%q, %q, %v) = %q，应为 %q",
+					test.operatingSystem, test.executablePath, test.arguments, got, test.want)
+			}
+		})
 	}
 }

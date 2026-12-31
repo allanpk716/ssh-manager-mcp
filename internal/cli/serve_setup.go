@@ -232,17 +232,14 @@ func writeServeSetupPermissionHelp(output io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
 	}
-	if absolute, absErr := filepath.Abs(executablePath); absErr == nil {
-		executablePath = absolute
-	}
 	operatingSystem := serveSetupDependencies.OperatingSystem()
 	if operatingSystem == "windows" {
 		fmt.Fprintln(output, "需要管理员权限。请右键开始菜单，选择「终端（管理员）」，然后运行：")
-		fmt.Fprintf(output, "& %s serve setup\n", quoteCommandExecutablePath(executablePath, operatingSystem))
+		fmt.Fprintf(output, "%s\n", serveSetupCommandForOS(operatingSystem, executablePath, "serve", "setup"))
 		return nil
 	}
 	fmt.Fprintln(output, "需要管理员权限。请复制下面这条命令，重新运行：")
-	fmt.Fprintf(output, "sudo %s serve setup\n", quoteCommandExecutablePath(executablePath, operatingSystem))
+	fmt.Fprintf(output, "%s\n", serveSetupCommandForOS(operatingSystem, executablePath, "serve", "setup"))
 	return nil
 }
 
@@ -251,14 +248,18 @@ func serveSetupExecutableCommand(arguments ...string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
 	}
-	if absolute, absErr := filepath.Abs(executablePath); absErr == nil {
-		executablePath = absolute
-	}
-	operatingSystem := serveSetupDependencies.OperatingSystem()
+	return serveSetupCommandForOS(serveSetupDependencies.OperatingSystem(), executablePath, arguments...), nil
+}
+
+// serveSetupCommandForOS 只按传入的操作系统拼出可直接复制的命令。调用方
+// 已经给出绝对路径，这里不改写路径，避免宿主系统改变结果。
+func serveSetupCommandForOS(operatingSystem, executablePath string, arguments ...string) string {
+	quotedPath := quoteCommandExecutablePath(executablePath, operatingSystem)
+	joinedArguments := strings.Join(arguments, " ")
 	if operatingSystem == "windows" {
-		return fmt.Sprintf("& %s %s", quoteCommandExecutablePath(executablePath, operatingSystem), strings.Join(arguments, " ")), nil
+		return "& " + quotedPath + " " + joinedArguments
 	}
-	return fmt.Sprintf("sudo %s %s", quoteCommandExecutablePath(executablePath, operatingSystem), strings.Join(arguments, " ")), nil
+	return "sudo " + quotedPath + " " + joinedArguments
 }
 
 func quoteCommandExecutablePath(path, operatingSystem string) string {

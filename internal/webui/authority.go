@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -146,11 +145,6 @@ func loginAdminSetCommand(operatingSystem, executablePath string) string {
 	executablePath = strings.TrimSpace(executablePath)
 	if executablePath == "" {
 		return "sshmgr serve admin set"
-	}
-	if operatingSystem != "windows" && !filepath.IsAbs(executablePath) {
-		if absolute, err := filepath.Abs(executablePath); err == nil {
-			executablePath = absolute
-		}
 	}
 	if operatingSystem == "windows" {
 		return `& "` + strings.ReplaceAll(executablePath, `"`, `\"`) + `" serve admin set`
