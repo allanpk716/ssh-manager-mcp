@@ -64,12 +64,13 @@ func platformVaultDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// root 先返回：系统服务没有 HOME，不能要求它算得出用户级目录。
+	if vaultUserIsRootFn() {
+		return systemDir, nil
+	}
 	userDir, err := userLevelVaultDir()
 	if err != nil {
 		return "", err
-	}
-	if vaultUserIsRootFn() {
-		return systemDir, nil
 	}
 	if userLevelVaultDataPresent(userDir) {
 		return userDir, nil
