@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, openAuthorityUI, startAuthorityUI, test } from "../helpers";
 
 const screenshotDirectory =
-  "/Users/allan716/.cache/implement-spec-split/runs/ssh-manager-mcp-294-20261119-0809/impl-300/screenshots";
+  "test-results/screenshots";
 
 async function prepareMobileDarkPage(page: import("@playwright/test").Page): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });

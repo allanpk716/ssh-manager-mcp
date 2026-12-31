@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { expect, gotoUIPath, openAuthorityUI, startAuthorityUI, test } from "../helpers";
 
 const screenshotDirectory =
-  "/Users/allan716/.cache/implement-spec-split/runs/ssh-manager-mcp-294-20261119-0809/impl-300/screenshots";
+  "test-results/screenshots";
 
 async function prepareMobilePage(page: Page): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });

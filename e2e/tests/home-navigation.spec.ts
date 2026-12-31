@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, openAuthorityUI, startAuthorityUI, test } from "../helpers";
 
 const screenshotDirectory =
-  "/Users/allan716/.cache/implement-spec-split/runs/ssh-manager-mcp-294-20261119-0809/impl-297/screenshots";
+  "test-results/screenshots";
 
 test("中心机主页展示四项导航并可在主页与服务器页之间切换", async ({ page }, testInfo) => {
   const ui = await startAuthorityUI("browser-test-password");
