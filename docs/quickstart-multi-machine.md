@@ -170,7 +170,7 @@ cd C:\Tools\sshmgr           # 换成你放程序的文件夹
 
 > 看看 web-1 的磁盘还剩多少
 
-![AI 查到了服务器和磁盘空间](images/tutorial-server/09-chat.png)
+![AI 查到了磁盘空间](images/tutorial-server/09-chat.png)
 
 能回答就成功了。这个管理页面可以关掉，AI 照样能用。
 
