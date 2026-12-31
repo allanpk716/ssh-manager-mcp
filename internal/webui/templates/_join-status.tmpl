@@ -48,7 +48,7 @@
 <div><dt>中心机地址</dt><dd>{{.JoinStatus.CenterAddress}}</dd></div>
 </dl>
 <p class="join-instruction">请到中心机的管理页面打开「电脑」，核对这三项，然后点批准。</p>
-<p class="join-countdown-note">不是你在管理中心机？把这三项告诉管理员，请他批准。</p>
+<p class="join-countdown-note">不是你在管理中心机？把这三项告诉管理员，请对方批准。</p>
 <p class="join-countdown">{{.JoinStatus.RemainingText}}</p>
 <form method="post" action="/ui/join/cancel" class="join-actions">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">

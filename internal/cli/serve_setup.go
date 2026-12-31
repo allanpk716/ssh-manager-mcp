@@ -237,11 +237,11 @@ func writeServeSetupPermissionHelp(output io.Writer) error {
 	}
 	operatingSystem := serveSetupDependencies.OperatingSystem()
 	if operatingSystem == "windows" {
-		fmt.Fprintln(output, "请右键开始菜单，选择「终端（管理员）」，然后运行：")
+		fmt.Fprintln(output, "需要管理员权限。请右键开始菜单，选择「终端（管理员）」，然后运行：")
 		fmt.Fprintf(output, "& %s serve setup\n", quoteCommandExecutablePath(executablePath, operatingSystem))
 		return nil
 	}
-	fmt.Fprintln(output, "请复制下面这条命令，重新运行：")
+	fmt.Fprintln(output, "需要管理员权限。请复制下面这条命令，重新运行：")
 	fmt.Fprintf(output, "sudo %s serve setup\n", quoteCommandExecutablePath(executablePath, operatingSystem))
 	return nil
 }
@@ -568,15 +568,13 @@ func runServeSetupService(output io.Writer, questions *serveSetupQuestions, opts
 		writeServeSetupStep(output, 6, "已注册系统服务，并已启动。")
 	}
 
-	fingerprint, err := serveSetupDependencies.CertificateFingerprint()
-	if err != nil {
-		return NewExitCodeError(1, fmt.Errorf("读取证书公钥指纹失败：%w", err))
-	}
 	lanAddress := firstNonLoopbackAddress(listen.Addresses)
 	now := serveSetupDependencies.Now
 	started := now()
 	for {
-		if serveSetupDependencies.ProbeWebUI("127.0.0.1", listen.Port, fingerprint) &&
+		// 证书由刚启动的服务自己生成，头几百毫秒可能还读不到，继续等。
+		fingerprint, certErr := serveSetupDependencies.CertificateFingerprint()
+		if certErr == nil && serveSetupDependencies.ProbeWebUI("127.0.0.1", listen.Port, fingerprint) &&
 			(!listen.Open || lanAddress == "" || serveSetupDependencies.ProbeWebUI(lanAddress, listen.Port, fingerprint)) {
 			return nil
 		}
