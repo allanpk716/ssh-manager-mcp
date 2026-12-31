@@ -39,7 +39,7 @@ test("机密项可搜索筛选批量调整服务器并经确认页保存", async
 
   await expect(page.getByRole("heading", { name: "机密项授权预览" })).toBeVisible();
   await expect(page.getByText("新增 2 个授权，移除 0 个授权。")).toBeVisible();
-  const impact = page.getByRole("region", { name: "实际能拿到它的客户端如何变化" });
+  const impact = page.getByRole("region", { name: "实际能拿到它的电脑如何变化" });
   await expect(impact.getByRole("link", { name: "laptop-client" })).toBeVisible();
   await expect(impact.getByText(/提交后经 (web-1、old-1|old-1、web-1)/)).toBeVisible();
   await mkdir(screenshotDirectory, { recursive: true });
@@ -65,14 +65,14 @@ test("新建机密项备注为空时不能提交", async ({ page, standaloneUI }
   await expect(create).toBeEnabled();
 });
 
-test("共享存储详情显示实际能拿到它的客户端与途径", async ({ page, sharesStandaloneUI }) => {
+test("共享存储详情显示实际能拿到它的电脑与途径", async ({ page, sharesStandaloneUI }) => {
   await openStandaloneUI(page, sharesStandaloneUI);
   await prepareMobilePage(page);
 
   await gotoUIPath(page, "/ui/authorization/shares");
   await page.getByRole("link", { name: "datasets" }).click();
   await expect(page.getByRole("heading", { name: "datasets" })).toBeVisible();
-  const clients = page.getByRole("region", { name: "实际能拿到它的客户端" });
+  const clients = page.getByRole("region", { name: "实际能拿到它的电脑" });
   await expect(clients.getByRole("link", { name: "laptop-client" })).toBeVisible();
   await expect(clients.getByText("经 web-1")).toBeVisible();
   await mkdir(screenshotDirectory, { recursive: true });

@@ -321,15 +321,15 @@ test("客户端服务器详情只读并提示到权威端修改", async ({ page 
   const ui = await startClientUIWithTopology();
   try {
     await page.goto(ui.startupURL);
-    await page.getByRole("heading", { name: "状态总览" }).waitFor();
+    await page.getByRole("heading", { name: "主页" }).waitFor();
     await gotoUIPath(page, "/ui/servers/client-server");
     await page.getByRole("heading", { name: "客户端服务器", exact: true }).waitFor();
     await expect(page.locator("[data-detail-edit-button]")).toHaveCount(0);
     await expect(page.locator("#server-card-connection")).toContainText(
-      "仅显示本地快照，修改请到权威端。",
+      "仅显示本地资料，修改请到中心机。",
     );
     await expect(page.locator("#server-card-authorization")).toContainText(
-      "仅显示本客户端可用的部分，修改请到权威端。",
+      "仅显示本电脑可用的部分，修改请到中心机。",
     );
     await expect(page.locator("#server-card-software")).toBeVisible();
   } finally {

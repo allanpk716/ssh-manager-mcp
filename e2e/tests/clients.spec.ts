@@ -31,16 +31,16 @@ test("390 视口完成更换 profile、选择机器与状态展示", async ({ pa
   await prepareMobilePage(page);
   try {
     await openAuthorityUI(page, ui, ui.password);
-    await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "客户端" }).click();
+    await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "电脑" }).click();
     await expect(page).toHaveURL(/\/ui\/clients\/$/);
-    await expect(page.getByRole("heading", { name: "客户端" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "电脑" })).toBeVisible();
     const clientCard = page.locator(".client-card", { hasText: "laptop-client" });
-    await expect(clientCard.getByText("运维 · 2 台服务器")).toBeVisible();
-    await expect(clientCard.getByText("机器未关联")).toBeVisible();
-    await expect(clientCard.getByText("手动签发")).toBeVisible();
+    await expect(clientCard.getByText("能用 2 台服务器")).toBeVisible();
     await clientCard.click();
 
-    await page.getByRole("link", { name: "更换" }).click();
+    await page.getByRole("heading", { name: "laptop-client" }).waitFor();
+    await page.locator(".client-more-info > summary").click();
+    await page.getByRole("link", { name: "更换权限分组" }).click();
     await page.getByRole("link", { name: /数据库 · 1 台服务器/ }).click();
     await expect(page.getByText("运维 → 数据库")).toBeVisible();
     await expect(page.getByText("将新增可见：1 台 · db-1")).toBeVisible();
@@ -50,9 +50,11 @@ test("390 视口完成更换 profile、选择机器与状态展示", async ({ pa
     await mkdir(screenshotDirectory, { recursive: true });
     await page.screenshot({ path: path.join(screenshotDirectory, "client-profile-preview-390x844.png"), fullPage: true });
     await submitAfterReverify(page, "确认更换", ui.password);
-    await expect(page.getByText("数据库 · 它能看到 1 台服务器")).toBeVisible();
-    await expect(page.locator(".client-server-row", { hasText: "db-1" })).toBeVisible();
-
+    await page.locator(".client-more-info > summary").click();
+    await expect(page.getByText("数据库 · 它现在能用 1 台服务器")).toBeVisible();
+    await expect(
+      page.locator(".client-server-fieldset").getByRole("checkbox", { name: "db-1" }),
+    ).toBeChecked();
     await page.getByRole("link", { name: "选择机器" }).click();
     await expect(page.getByRole("heading", { name: "选择机器" })).toBeVisible();
     await page.getByRole("radio", { name: /工作站/ }).check();
@@ -61,22 +63,22 @@ test("390 视口完成更换 profile、选择机器与状态展示", async ({ pa
     await submitAfterReverify(page, "确认选择", ui.password, async () => {
       await page.getByRole("radio", { name: /工作站/ }).check();
     });
-    await expect(page.getByText("机器 工作站")).toBeVisible();
-    await expect(page.getByText(/最近采集 .* · 5 个软件/)).toBeVisible();
+    await page.locator(".client-more-info > summary").click();
+    await expect(page.locator(".client-machine-card").getByText("工作站")).toBeVisible();
   } finally {
     await ui.close();
   }
 });
 
-test("390 视口确认移除客户端", async ({ page }) => {
+test("390 视口确认移除电脑", async ({ page }) => {
   const ui = await startAuthorityUI("browser-test-password", "", true);
   await prepareMobilePage(page);
   try {
     await openAuthorityUI(page, ui, ui.password);
-    await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "客户端" }).click();
+    await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "电脑" }).click();
     await page.locator(".client-card", { hasText: "laptop-client" }).click();
-    await page.getByRole("link", { name: "移除客户端" }).click();
-    await expect(page.getByRole("heading", { name: "移除客户端 laptop-client" })).toBeVisible();
+    await page.getByRole("link", { name: "移除这台电脑" }).click();
+    await expect(page.getByRole("heading", { name: "移除电脑 laptop-client" })).toBeVisible();
     await page.getByRole("checkbox", { name: "我知道它将不能再用" }).check();
     await mkdir(screenshotDirectory, { recursive: true });
     await page.screenshot({ path: path.join(screenshotDirectory, "client-remove-390x844.png"), fullPage: true });
@@ -100,7 +102,7 @@ test("高级页面使用新名称并保留旧入口重定向", async ({ page }) 
     await expect(page.getByRole("heading", { name: "MCP 访问令牌" })).toBeVisible();
     await gotoUIPath(page, "/ui/access/device-codes");
     await expect(page).toHaveURL(/\/ui\/ops\/clients\/new$/);
-    await expect(page.getByRole("heading", { name: "手动添加客户端" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "手动添加电脑" })).toBeVisible();
   } finally {
     await ui.close();
   }
