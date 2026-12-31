@@ -86,6 +86,10 @@ func probeServeWebUI(st *store.Store) (ServeWebUIState, error) {
 		Addresses:         plan.Addresses,
 		NeedsManualListen: plan.NeedsManualListen,
 	}
-	state.Running = loopbackHTTPSResponds(port)
+	running, fingerprint := loopbackHTTPSIdentity(port)
+	state.Running = running
+	if state.Running {
+		state.Addresses = confirmedServeWebUIAddresses(port, fingerprint)
+	}
 	return state, nil
 }

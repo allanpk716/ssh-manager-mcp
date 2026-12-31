@@ -71,7 +71,8 @@ func TestStandaloneOpsUpgradeServerShowsCommandAndWaitsForCompletion(t *testing.
 		t.Fatalf("完成页状态码 = %d，应为 200：\n%s", finish.StatusCode, finishBody)
 	}
 	for _, want := range []string{
-		"已经可以多台电脑共用", `href="https://192.0.2.10:7879/ui/"`, "打开管理页面", "你的连接不是私密连接",
+		"已经可以多台电脑共用", `href="https://192.0.2.10:7879/ui/"`, "打开管理页面",
+		"第一次打开时，浏览器会提示「连接不是私密连接」。这是正常的：中心机用的是自己生成的证书。点「高级」，再点「继续前往」。",
 	} {
 		if !strings.Contains(finishBody, want) {
 			t.Fatalf("完成页应包含 %q：\n%s", want, finishBody)

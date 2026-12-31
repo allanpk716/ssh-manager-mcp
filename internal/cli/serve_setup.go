@@ -34,6 +34,7 @@ type serveSetupOptions struct {
 	UIAddress       string
 	Addr            string
 	MigrateFromUser string
+	AllowFirewall   string
 }
 
 // serveSetupServiceState 是系统服务的只读状态。
@@ -56,8 +57,10 @@ type serveSetupDeps struct {
 	InstallService           func(addr string) error
 	ConfigureWindowsFirewall func(servePort, webUIPort int) (string, error)
 	LinuxFirewallAdvice      func(servePort, webUIPort int) ([]string, error)
+	ServiceLogLines          func() ([]string, error)
 	CertificateFingerprint   func() (string, error)
 	ProbeWebUI               func(address string, port int, fingerprint string) bool
+	Now                      func() time.Time
 	Sleep                    func(time.Duration)
 	ReadPassword             func(output io.Writer, prompt string) ([]byte, error)
 	InputIsTerminal          func(input io.Reader) bool
@@ -81,8 +84,10 @@ func defaultServeSetupDependencies() serveSetupDeps {
 		InstallService:           func(addr string) error { return installServeService(addr, "", "", io.Discard) },
 		ConfigureWindowsFirewall: defaultServeSetupConfigureWindowsFirewall,
 		LinuxFirewallAdvice:      defaultServeSetupLinuxFirewallAdvice,
+		ServiceLogLines:          defaultServeSetupServiceLogLines,
 		CertificateFingerprint:   defaultServeSetupCertificateFingerprint,
 		ProbeWebUI:               defaultServeSetupProbeWebUI,
+		Now:                      time.Now,
 		Sleep:                    time.Sleep,
 		ReadPassword:             serveSetupReadPassword,
 		InputIsTerminal:          readerIsTerminal,
@@ -97,6 +102,7 @@ func newServeSetupCmd() *cobra.Command {
 		uiAddress       string
 		addr            string
 		migrateFromUser string
+		allowFirewall   string
 	)
 	c := &cobra.Command{
 		Use:   "setup",
@@ -113,12 +119,13 @@ func newServeSetupCmd() *cobra.Command {
   --password-stdin         从标准输入读一行管理密码
   --ui-address <IP|local>  local 表示只允许这台电脑打开管理页面
   --migrate-from-user yes|no  是否搬入原用户的单机数据
+  --allow-firewall yes|no     是否让 Windows 放行中心机端口
   --addr                   系统服务监听地址，默认 0.0.0.0:7878`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runServeSetup(cmd.OutOrStdout(), cmd.InOrStdin(), serveSetupOptions{
 				Yes: yes, PasswordStdin: passwordStdin, UIAddress: uiAddress,
-				Addr: addr, MigrateFromUser: migrateFromUser,
+				Addr: addr, MigrateFromUser: migrateFromUser, AllowFirewall: allowFirewall,
 			})
 		},
 	}
@@ -127,6 +134,7 @@ func newServeSetupCmd() *cobra.Command {
 	c.Flags().StringVar(&uiAddress, "ui-address", "", "管理页面使用的本机 IP，或 local 表示只允许本机")
 	c.Flags().StringVar(&addr, "addr", "0.0.0.0:7878", "系统服务监听地址")
 	c.Flags().StringVar(&migrateFromUser, "migrate-from-user", "", "是否搬入原用户的单机数据：yes 或 no")
+	c.Flags().StringVar(&allowFirewall, "allow-firewall", "", "是否让 Windows 放行中心机端口：yes 或 no")
 	return c
 }
 
@@ -144,7 +152,11 @@ func runServeSetup(output io.Writer, input io.Reader, opts serveSetupOptions) er
 	if err != nil || servePort <= 0 || servePort > 65535 {
 		return NewExitCodeError(1, fmt.Errorf("--addr 的端口必须是 1 到 65535，当前是 %q", portText))
 	}
+	serveHost, _, _ := net.SplitHostPort(opts.Addr)
 	if err := validateServeSetupFlagAnswer(opts.MigrateFromUser, "--migrate-from-user"); err != nil {
+		return err
+	}
+	if err := validateServeSetupFlagAnswer(opts.AllowFirewall, "--allow-firewall"); err != nil {
 		return err
 	}
 	if opts.UIAddress != "" && opts.UIAddress != "local" {
@@ -158,8 +170,10 @@ func runServeSetup(output io.Writer, input io.Reader, opts serveSetupOptions) er
 	if allowed, err := serveSetupDependencies.AdminAllowed(); err != nil {
 		return NewExitCodeError(1, fmt.Errorf("检查管理员权限失败：%w", err))
 	} else if !allowed {
-		writeServeSetupPermissionHelp(output)
-		return nil
+		if err := writeServeSetupPermissionHelp(output); err != nil {
+			return NewExitCodeError(1, err)
+		}
+		return NewExitCodeError(1, errors.New("安装没有继续。"))
 	}
 	writeServeSetupStep(output, 1, "已确认管理员权限。")
 
@@ -194,7 +208,7 @@ func runServeSetup(output io.Writer, input io.Reader, opts serveSetupOptions) er
 		return err
 	}
 
-	if err := runServeSetupService(output, questions, opts, listen, servePort); err != nil {
+	if err := runServeSetupService(output, questions, opts, listen, servePort, serveHost); err != nil {
 		return err
 	}
 	return writeServeSetupSuccess(output, listen, result.MasterKeyPath)
@@ -213,22 +227,55 @@ func writeServeSetupStep(output io.Writer, step int, message string) {
 	fmt.Fprintf(output, "%d/%d %s\n", step, serveSetupStepCount, message)
 }
 
-func writeServeSetupPermissionHelp(output io.Writer) {
+func writeServeSetupPermissionHelp(output io.Writer) error {
 	executablePath, err := serveSetupDependencies.ExecutablePath()
-	if err != nil || executablePath == "" {
-		executablePath = "sshmgr"
+	if err != nil {
+		return fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
 	}
 	if absolute, absErr := filepath.Abs(executablePath); absErr == nil {
 		executablePath = absolute
 	}
-	writeServeSetupStep(output, 1, "需要管理员权限。")
-	if runtime.GOOS == "windows" {
+	operatingSystem := serveSetupDependencies.OperatingSystem()
+	if operatingSystem == "windows" {
 		fmt.Fprintln(output, "请右键开始菜单，选择「终端（管理员）」，然后运行：")
-		fmt.Fprintf(output, "& %q serve setup\n", executablePath)
-		return
+		fmt.Fprintf(output, "& %s serve setup\n", quoteCommandExecutablePath(executablePath, operatingSystem))
+		return nil
 	}
 	fmt.Fprintln(output, "请复制下面这条命令，重新运行：")
-	fmt.Fprintf(output, "sudo %q serve setup\n", executablePath)
+	fmt.Fprintf(output, "sudo %s serve setup\n", quoteCommandExecutablePath(executablePath, operatingSystem))
+	return nil
+}
+
+func serveSetupExecutableCommand(arguments ...string) (string, error) {
+	executablePath, err := serveSetupDependencies.ExecutablePath()
+	if err != nil {
+		return "", fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
+	}
+	if absolute, absErr := filepath.Abs(executablePath); absErr == nil {
+		executablePath = absolute
+	}
+	operatingSystem := serveSetupDependencies.OperatingSystem()
+	if operatingSystem == "windows" {
+		return fmt.Sprintf("& %s %s", quoteCommandExecutablePath(executablePath, operatingSystem), strings.Join(arguments, " ")), nil
+	}
+	return fmt.Sprintf("sudo %s %s", quoteCommandExecutablePath(executablePath, operatingSystem), strings.Join(arguments, " ")), nil
+}
+
+func quoteCommandExecutablePath(path, operatingSystem string) string {
+	if operatingSystem == "windows" {
+		return `"` + strings.ReplaceAll(path, `"`, `\"`) + `"`
+	}
+	return strconv.Quote(path)
+}
+
+func serveSetupAddressIsLoopback(host string) bool {
+	if strings.EqualFold(strings.TrimSpace(host), "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback()
+	}
+	return false
 }
 
 // runServeSetupMigration 处理 Unix 上 sudo 带来的目录变化：root 使用系统
@@ -501,7 +548,10 @@ func chooseServeSetupAddress(output io.Writer, questions *serveSetupQuestions, c
 	}
 }
 
-func runServeSetupService(output io.Writer, questions *serveSetupQuestions, opts serveSetupOptions, listen serveSetupListen, servePort int) error {
+func runServeSetupService(output io.Writer, questions *serveSetupQuestions, opts serveSetupOptions, listen serveSetupListen, servePort int, serveHost string) error {
+	if err := configureServeSetupFirewall(output, questions, opts, listen, servePort, serveHost); err != nil {
+		return err
+	}
 	state, err := serveSetupDependencies.ServiceStatus()
 	if err != nil {
 		return NewExitCodeError(1, fmt.Errorf("读取系统服务状态失败：%w", err))
@@ -518,16 +568,63 @@ func runServeSetupService(output io.Writer, questions *serveSetupQuestions, opts
 		writeServeSetupStep(output, 6, "已注册系统服务，并已启动。")
 	}
 
-	allowRemote, remoteErr := serveSetupRemoteAllowed(listen, opts, questions)
-	if remoteErr != nil {
-		return NewExitCodeError(1, remoteErr)
+	fingerprint, err := serveSetupDependencies.CertificateFingerprint()
+	if err != nil {
+		return NewExitCodeError(1, fmt.Errorf("读取证书公钥指纹失败：%w", err))
+	}
+	lanAddress := firstNonLoopbackAddress(listen.Addresses)
+	now := serveSetupDependencies.Now
+	started := now()
+	for {
+		if serveSetupDependencies.ProbeWebUI("127.0.0.1", listen.Port, fingerprint) &&
+			(!listen.Open || lanAddress == "" || serveSetupDependencies.ProbeWebUI(lanAddress, listen.Port, fingerprint)) {
+			return nil
+		}
+		if now().Sub(started) >= 30*time.Second {
+			break
+		}
+		serveSetupDependencies.Sleep(500 * time.Millisecond)
+	}
+	fmt.Fprintln(output, "30 秒内没有确认管理页面可以打开。")
+	fmt.Fprintln(output, "请运行下面这条命令查看系统服务状态：")
+	statusCommand, commandErr := serveSetupExecutableCommand("serve", "status")
+	if commandErr != nil {
+		return NewExitCodeError(1, commandErr)
+	}
+	fmt.Fprintf(output, "  %s\n", statusCommand)
+	if lines, logErr := serveSetupDependencies.ServiceLogLines(); logErr != nil {
+		fmt.Fprintf(output, "读取系统服务日志失败：%v\n", logErr)
+	} else if len(lines) > 0 {
+		fmt.Fprintln(output, "系统服务日志最后 5 行：")
+		for _, line := range lines {
+			fmt.Fprintf(output, "  %s\n", line)
+		}
+	}
+	return NewExitCodeError(1, errors.New("管理页面没有在 30 秒内变得可访问"))
+}
+
+func configureServeSetupFirewall(output io.Writer, questions *serveSetupQuestions, opts serveSetupOptions, listen serveSetupListen, servePort int, serveHost string) error {
+	firewallServePort := 0
+	if !serveSetupAddressIsLoopback(serveHost) {
+		firewallServePort = servePort
+	}
+	firewallWebUIPort := 0
+	if listen.Open {
+		firewallWebUIPort = listen.Port
+	}
+	if firewallServePort == 0 && firewallWebUIPort == 0 {
+		return nil
 	}
 	switch serveSetupDependencies.OperatingSystem() {
 	case "windows":
-		if !allowRemote {
-			break
+		allow, err := serveSetupWindowsFirewallAllowed(questions, opts, firewallServePort, firewallWebUIPort)
+		if err != nil {
+			return NewExitCodeError(1, err)
 		}
-		warning, firewallErr := serveSetupDependencies.ConfigureWindowsFirewall(servePort, listen.Port)
+		if !allow {
+			return nil
+		}
+		warning, firewallErr := serveSetupDependencies.ConfigureWindowsFirewall(firewallServePort, firewallWebUIPort)
 		if firewallErr != nil {
 			return NewExitCodeError(1, fmt.Errorf("设置 Windows 防火墙失败：%w", firewallErr))
 		}
@@ -535,10 +632,7 @@ func runServeSetupService(output io.Writer, questions *serveSetupQuestions, opts
 			fmt.Fprintln(output, warning)
 		}
 	case "linux":
-		if !allowRemote {
-			break
-		}
-		lines, adviceErr := serveSetupDependencies.LinuxFirewallAdvice(servePort, listen.Port)
+		lines, adviceErr := serveSetupDependencies.LinuxFirewallAdvice(firewallServePort, firewallWebUIPort)
 		if adviceErr != nil {
 			return NewExitCodeError(1, fmt.Errorf("检查 Linux 防火墙失败：%w", adviceErr))
 		}
@@ -549,46 +643,33 @@ func runServeSetupService(output io.Writer, questions *serveSetupQuestions, opts
 			}
 		}
 	}
-
-	fingerprint, err := serveSetupDependencies.CertificateFingerprint()
-	if err != nil {
-		return NewExitCodeError(1, fmt.Errorf("读取证书公钥指纹失败：%w", err))
-	}
-	lanAddress := firstNonLoopbackAddress(listen.Addresses)
-	started := time.Now()
-	for {
-		if serveSetupDependencies.ProbeWebUI("127.0.0.1", listen.Port, fingerprint) &&
-			(!allowRemote || lanAddress == "" || serveSetupDependencies.ProbeWebUI(lanAddress, listen.Port, fingerprint)) {
-			return nil
-		}
-		if time.Since(started) >= 30*time.Second {
-			break
-		}
-		serveSetupDependencies.Sleep(500 * time.Millisecond)
-	}
-	fmt.Fprintln(output, "30 秒内没有确认管理页面可以打开。")
-	fmt.Fprintln(output, "请运行下面这条命令查看系统服务状态：")
-	fmt.Fprintln(output, "  sshmgr serve status")
-	return NewExitCodeError(1, errors.New("管理页面没有在 30 秒内变得可访问"))
+	return nil
 }
 
-func serveSetupRemoteAllowed(listen serveSetupListen, opts serveSetupOptions, questions *serveSetupQuestions) (bool, error) {
-	if opts.UIAddress != "" {
-		return opts.UIAddress != "local", nil
+func serveSetupWindowsFirewallAllowed(questions *serveSetupQuestions, opts serveSetupOptions, servePort, webUIPort int) (bool, error) {
+	switch opts.AllowFirewall {
+	case "yes":
+		return true, nil
+	case "no":
+		return false, nil
 	}
 	if opts.Yes {
 		return true, nil
 	}
-	if listen.Open {
-		if questions.terminal {
-			return questions.askYesNo(
-				"允许其他电脑连接这台中心机？需要在 Windows 防火墙放行 TCP 7878、UDP 7878 和管理页面端口 [Y/n]",
-				"--yes 或 --ui-address <IP|local>",
-			)
-		}
-		return true, nil
+	portText := ""
+	if servePort > 0 {
+		portText = fmt.Sprintf("TCP %d、UDP %d", servePort, servePort)
 	}
-	return false, nil
+	if webUIPort > 0 {
+		if portText != "" {
+			portText += " 和"
+		}
+		portText += fmt.Sprintf("管理页面端口 %d", webUIPort)
+	}
+	return questions.askYesNo(
+		fmt.Sprintf("允许 Windows 防火墙放行 %s 吗？[Y/n]", portText),
+		"--allow-firewall yes|no 或 --yes",
+	)
 }
 
 func writeServeSetupSuccess(output io.Writer, listen serveSetupListen, masterKeyPath string) error {
@@ -601,17 +682,22 @@ func writeServeSetupSuccess(output io.Writer, listen serveSetupListen, masterKey
 		address = "127.0.0.1"
 	}
 	url := "https://" + net.JoinHostPort(address, strconv.Itoa(listen.Port)) + "/ui/"
+	fmt.Fprintln(output)
 	fmt.Fprintln(output, "中心机已经装好，开机会自动启动。")
+	fmt.Fprintln(output)
 	fmt.Fprintf(output, "管理页面：  %s\n", url)
 	if net.ParseIP(address).IsLoopback() {
 		fmt.Fprintln(output, "            目前只允许这台电脑打开管理页面。")
 	} else {
 		fmt.Fprintln(output, "            在同一网络的任何一台电脑或手机的浏览器里打开。")
 	}
-	fmt.Fprintln(output, "第一次打开时，浏览器会提示「连接不是私密连接」。这是正常的：这台中心机用的是自己生成的证书。")
-	fmt.Fprintln(output, "点「高级」→「继续前往」即可。想核对的话，证书公钥指纹是：")
+	fmt.Fprintln(output)
+	fmt.Fprintln(output, "第一次打开时，浏览器会提示「连接不是私密连接」。这是正常的：中心机用的是自己生成的证书。点「高级」，再点「继续前往」。")
+	fmt.Fprintln(output, "想核对的话，证书公钥指纹是：")
 	fmt.Fprintf(output, "  %s\n", fingerprint)
+	fmt.Fprintln(output)
 	fmt.Fprintln(output, "接下来：用刚才设的管理密码登录，照着主页的两步做。")
+	fmt.Fprintln(output)
 	fmt.Fprintf(output, "请备份主密钥文件：%s\n", masterKeyPath)
 	fmt.Fprintln(output, "丢了它，保存的服务器信息就打不开了。")
 	return nil

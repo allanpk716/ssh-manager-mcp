@@ -5,7 +5,7 @@
 <p>中心机已经可以使用了。</p>
 {{if .InitializationServeAddresses}}
 <a class="primary-action" href="{{(index .InitializationServeAddresses 0).URL}}">打开管理页面</a>
-<p>第一次打开时，浏览器可能提示「你的连接不是私密连接」。点「高级」，再点「继续前往」。</p>
+<p>第一次打开时，浏览器会提示「连接不是私密连接」。这是正常的：中心机用的是自己生成的证书。点「高级」，再点「继续前往」。</p>
 {{if (index .InitializationServeAddresses 0).LocalOnly}}<p>这个地址只允许这台电脑打开。想让其他电脑也打开时，请在中心机上重新运行安装命令，并在提问时选择允许。</p>{{end}}
 {{end}}
 {{if .InitializationNeedsManualListen}}<p>没有找到可以给其他电脑访问的地址。现在只能在这台电脑上打开管理页面。</p>{{end}}

@@ -27,6 +27,7 @@ type stubInitializer struct {
 	passwordSource  InitializationWriteSource
 	serveRunning    bool
 	serveAddresses  []string
+	addressesKnown  bool
 	servePort       int
 	needsManual     bool
 }
@@ -75,8 +76,8 @@ func (s *stubInitializer) SetAdminPassword(password, confirmation []byte, source
 
 func (s *stubInitializer) ProbeServeWebUI() (ServeWebUIProbe, error) {
 	return ServeWebUIProbe{
-		Running:   s.serveRunning,
-		Addresses: s.serveAddresses, Port: s.servePort, NeedsManualListen: s.needsManual,
+		Running: s.serveRunning, Addresses: s.serveAddresses, AddressesKnown: s.addressesKnown,
+		Port: s.servePort, NeedsManualListen: s.needsManual,
 	}, nil
 }
 
@@ -554,7 +555,8 @@ func TestInitializationWizardPollsServeAndCompletesWithOrderedAddresses(t *testi
 
 	finishPage := wizardPage(t, handler, cookie, "/ui/init/server/finish")
 	for _, want := range []string{
-		"中心机安装完成", `href="https://192.0.2.10:7879/ui/"`, "打开管理页面", "你的连接不是私密连接",
+		"中心机安装完成", `href="https://192.0.2.10:7879/ui/"`, "打开管理页面",
+		"第一次打开时，浏览器会提示「连接不是私密连接」。这是正常的：中心机用的是自己生成的证书。点「高级」，再点「继续前往」。",
 	} {
 		if !strings.Contains(finishPage, want) {
 			t.Fatalf("完成页应包含 %q：\n%s", want, finishPage)
@@ -579,6 +581,22 @@ func TestInitializationWizardPollsServeAndCompletesWithOrderedAddresses(t *testi
 	case <-shutdown:
 	case <-time.After(2 * time.Second):
 		t.Fatal("完成页写完后应触发优雅退出")
+	}
+}
+
+func TestInitializationWizardFinishDoesNotClaimLocalOnlyForProbedAddresses(t *testing.T) {
+	handler, startup := newInitializationWizardForTest(t, &stubInitializer{
+		serveRunning:   true,
+		serveAddresses: []string{"127.0.0.1"},
+		servePort:      7879,
+	})
+	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := start.Cookies()[0]
+	start.Body.Close()
+
+	finishPage := wizardPage(t, handler, cookie, "/ui/init/server/finish")
+	if strings.Contains(finishPage, "这个地址只允许这台电脑打开") {
+		t.Fatalf("地址来自探测而不是已读取的监听设置时，不应断言只允许本机打开：\n%s", finishPage)
 	}
 }
 

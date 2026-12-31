@@ -153,6 +153,16 @@ func readRoleFile(p string) (*State, error) {
 	return &s, nil
 }
 
+// IsRoleFilePermissionError 判断错误是否来自读取 role.json 时权限不足。它让
+// ui 命令给出下一步，同时不改变其他读取 role.json 的命令的行为。
+func IsRoleFilePermissionError(err error) bool {
+	var pathError *fs.PathError
+	if !errors.As(err, &pathError) {
+		return false
+	}
+	return errors.Is(pathError.Err, fs.ErrPermission) && filepath.Base(pathError.Path) == "role.json"
+}
+
 // Save atomically writes role.json for s.Role (unique temp + rename, 0600,
 // ACL-hardened on Windows). Both JSON fields are always written.
 func Save(s State) error {

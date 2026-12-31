@@ -75,7 +75,7 @@ func injectServeSetupDependencies(t *testing.T, change func(*serveSetupDeps)) {
 func TestServeSetupFullInstall(t *testing.T) {
 	dbPath, masterKey := prepareServeSetupEnv(t)
 	installed := ""
-	firewallChecked := false
+	firewallServePort, firewallWebUIPort := 0, 0
 	probedAddresses := make([]string, 0, 2)
 	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
 		deps.ServiceStatus = func() (serveSetupServiceState, error) {
@@ -86,7 +86,7 @@ func TestServeSetupFullInstall(t *testing.T) {
 			return nil
 		}
 		deps.LinuxFirewallAdvice = func(servePort, webUIPort int) ([]string, error) {
-			firewallChecked = true
+			firewallServePort, firewallWebUIPort = servePort, webUIPort
 			return []string{"sudo ufw allow 7878/tcp"}, nil
 		}
 		deps.ProbeWebUI = func(address string, port int, fingerprint string) bool {
@@ -116,11 +116,15 @@ func TestServeSetupFullInstall(t *testing.T) {
 	if installed != "0.0.0.0:7878" {
 		t.Fatalf("应按参数安装服务，实际 %q", installed)
 	}
-	if !firewallChecked {
-		t.Fatal("Linux 上开放局域网时应检查防火墙")
+	if firewallServePort != 7878 || firewallWebUIPort != 7879 {
+		t.Fatalf("Linux 应放行中心机与开放的管理页面端口，实际中心机=%d 管理页面=%d", firewallServePort, firewallWebUIPort)
 	}
 	if len(probedAddresses) != 2 || probedAddresses[0] != "127.0.0.1" || probedAddresses[1] != "192.0.2.10" {
 		t.Fatalf("应探测本机与局域网地址，实际 %v", probedAddresses)
+	}
+	if !strings.Contains(got, "开机会自动启动。\n\n管理页面") ||
+		!strings.Contains(got, "两步做。\n\n请备份主密钥文件") {
+		t.Fatalf("结束总结的各段之间应空一行：\n%s", got)
 	}
 
 	state, err := roles.Load()
@@ -178,6 +182,7 @@ func TestServeSetupRepeatedRunSkipsCompletedSteps(t *testing.T) {
 			installed = true
 			return nil
 		}
+		deps.LinuxFirewallAdvice = func(int, int) ([]string, error) { return nil, nil }
 	})
 
 	output := &bytes.Buffer{}
@@ -231,7 +236,7 @@ func TestServeSetupPasswordMismatchRetriesThreeTimes(t *testing.T) {
 	}
 }
 
-func TestServeSetupWithoutAdminPermissionOnlyPrintsCommand(t *testing.T) {
+func TestServeSetupWithoutAdminPermissionFailsAndPrintsCommandOnce(t *testing.T) {
 	prepareServeSetupEnv(t)
 	initializeCalled := false
 	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
@@ -243,14 +248,26 @@ func TestServeSetupWithoutAdminPermissionOnlyPrintsCommand(t *testing.T) {
 		}
 	})
 
+	root := NewRootCmd()
 	output := &bytes.Buffer{}
-	err := runServeSetup(output, strings.NewReader(""), serveSetupOptions{Yes: true, Addr: "0.0.0.0:7878"})
-	if err != nil {
-		t.Fatalf("无权限时应只打印命令并成功退出：%v\n输出：\n%s", err, output)
+	errorOutput := &bytes.Buffer{}
+	root.SetOut(output)
+	root.SetErr(errorOutput)
+	root.SetIn(strings.NewReader(""))
+	root.SetArgs([]string{"serve", "setup", "--yes", "--addr", "0.0.0.0:7878"})
+	err := root.Execute()
+	if ExitCodeFor(err) != 1 {
+		t.Fatalf("无权限时退出码应为 1，实际 %d（错误：%v）", ExitCodeFor(err), err)
 	}
 	got := output.String()
 	if !strings.Contains(got, "sudo \"/usr/local/bin/sshmgr\" serve setup") {
 		t.Fatalf("应打印完整的 sudo 命令：%s", got)
+	}
+	if strings.Count(got+errorOutput.String(), "sudo \"/usr/local/bin/sshmgr\" serve setup") != 1 {
+		t.Fatalf("无权限提示命令只应打印一遍，输出：\n%s\n错误输出：\n%s", got, errorOutput)
+	}
+	if strings.Count(errorOutput.String(), "安装没有继续") != 1 {
+		t.Fatalf("错误信息只应打印一遍，错误输出：\n%s", errorOutput)
 	}
 	if initializeCalled {
 		t.Fatal("无权限时不应做任何写入")
@@ -296,6 +313,7 @@ func TestServeSetupSudoMigratesUserVault(t *testing.T) {
 		deps.ServiceStatus = func() (serveSetupServiceState, error) {
 			return serveSetupServiceState{Installed: true, Running: true}, nil
 		}
+		deps.LinuxFirewallAdvice = func(int, int) ([]string, error) { return nil, nil }
 	})
 
 	output := &bytes.Buffer{}
@@ -385,7 +403,7 @@ func TestServeSetupNonTerminalMissingAnswersNamesRequiredFlags(t *testing.T) {
 
 func TestServeSetupLocalOnly(t *testing.T) {
 	dbPath, masterKey := prepareServeSetupEnv(t)
-	firewallCalled := false
+	firewallServePort, firewallWebUIPort := -1, -1
 	probedAddresses := make([]string, 0, 1)
 	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
 		deps.ServiceStatus = func() (serveSetupServiceState, error) {
@@ -395,9 +413,9 @@ func TestServeSetupLocalOnly(t *testing.T) {
 			probedAddresses = append(probedAddresses, address)
 			return true
 		}
-		deps.LinuxFirewallAdvice = func(int, int) ([]string, error) {
-			firewallCalled = true
-			return nil, nil
+		deps.LinuxFirewallAdvice = func(servePort, webUIPort int) ([]string, error) {
+			firewallServePort, firewallWebUIPort = servePort, webUIPort
+			return []string{"sudo ufw allow 7878/tcp", "sudo ufw allow 7878/udp"}, nil
 		}
 	})
 
@@ -412,8 +430,8 @@ func TestServeSetupLocalOnly(t *testing.T) {
 	if !strings.Contains(got, "目前只允许这台电脑打开管理页面") {
 		t.Fatalf("只开放本机时应明确说明范围：%s", got)
 	}
-	if firewallCalled {
-		t.Fatal("只开放本机时不应检查防火墙放行")
+	if firewallServePort != 7878 || firewallWebUIPort != 0 {
+		t.Fatalf("管理页面只开放本机时仍应放行中心机 TCP/UDP，且不放行管理页面端口，实际中心机=%d 管理页面=%d", firewallServePort, firewallWebUIPort)
 	}
 	if len(probedAddresses) != 1 || probedAddresses[0] != "127.0.0.1" {
 		t.Fatalf("只应探测本机地址，实际 %v", probedAddresses)
@@ -432,6 +450,229 @@ func TestServeSetupLocalOnly(t *testing.T) {
 	}
 }
 
+func TestServeSetupLoopbackAddrSkipsFirewall(t *testing.T) {
+	prepareServeSetupEnv(t)
+	firewallCalled := false
+	installed := ""
+	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
+		deps.LinuxFirewallAdvice = func(int, int) ([]string, error) {
+			firewallCalled = true
+			return nil, nil
+		}
+		deps.InstallService = func(addr string) error {
+			installed = addr
+			return nil
+		}
+	})
+
+	output := &bytes.Buffer{}
+	err := runServeSetup(output, strings.NewReader("admin-password\n"), serveSetupOptions{
+		PasswordStdin: true, UIAddress: "local", Addr: "127.0.0.1:7878",
+	})
+	if err != nil {
+		t.Fatalf("回环监听应成功：%v\n输出：\n%s", err, output)
+	}
+	if firewallCalled {
+		t.Fatal("系统服务和管理页面都只监听回环地址时，不应处理防火墙")
+	}
+	if installed != "127.0.0.1:7878" {
+		t.Fatalf("应按参数安装服务，实际 %q", installed)
+	}
+}
+
+func TestServeSetupMacOSDoesNotAskAboutFirewall(t *testing.T) {
+	prepareServeSetupEnv(t)
+	linuxFirewallCalled := false
+	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
+		deps.OperatingSystem = func() string { return "darwin" }
+		deps.InputIsTerminal = func(io.Reader) bool { return true }
+		deps.LinuxFirewallAdvice = func(int, int) ([]string, error) {
+			linuxFirewallCalled = true
+			return nil, nil
+		}
+	})
+
+	output := &bytes.Buffer{}
+	err := runServeSetup(output, strings.NewReader("admin-password\n"), serveSetupOptions{
+		PasswordStdin: true, UIAddress: "local", Addr: "0.0.0.0:7878",
+	})
+	if err != nil {
+		t.Fatalf("macOS 不应因防火墙提问中断：%v\n输出：\n%s", err, output)
+	}
+	if linuxFirewallCalled || strings.Contains(output.String(), "Windows 防火墙") {
+		t.Fatalf("macOS 不应提问或检查防火墙，输出：\n%s", output)
+	}
+}
+
+func TestServeSetupWindowsFirewallPromptUsesActualPortsAndRunsBeforeInstall(t *testing.T) {
+	dbPath, masterKey := prepareServeSetupEnv(t)
+	st, err := store.Open(dbPath, masterKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSetting("serve.ui_port", "9799"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	sequence := make([]string, 0, 2)
+	firewallServePort, firewallWebUIPort := 0, 0
+	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
+		deps.OperatingSystem = func() string { return "windows" }
+		deps.InputIsTerminal = func(io.Reader) bool { return true }
+		deps.ExecutablePath = func() (string, error) { return `C:\Program Files\sshmgr.exe`, nil }
+		deps.ConfigureWindowsFirewall = func(servePort, webUIPort int) (string, error) {
+			sequence = append(sequence, "firewall")
+			firewallServePort, firewallWebUIPort = servePort, webUIPort
+			return "", nil
+		}
+		deps.InstallService = func(string) error {
+			sequence = append(sequence, "install")
+			return nil
+		}
+	})
+
+	output := &bytes.Buffer{}
+	err = runServeSetup(output, strings.NewReader("admin-password\ny\n"), serveSetupOptions{
+		PasswordStdin: true, MigrateFromUser: "no", UIAddress: "192.0.2.10", Addr: "0.0.0.0:9788",
+	})
+	if err != nil {
+		t.Fatalf("Windows 终端安装应成功：%v\n输出：\n%s", err, output)
+	}
+	got := output.String()
+	wantPrompt := "允许 Windows 防火墙放行 TCP 9788、UDP 9788 和管理页面端口 9799 吗？"
+	if !strings.Contains(got, wantPrompt) {
+		t.Fatalf("Windows 防火墙提问应使用实际端口，想包含 %q：\n%s", wantPrompt, got)
+	}
+	if promptIndex, stepIndex := strings.Index(got, wantPrompt), strings.Index(got, "6/6"); promptIndex < 0 || stepIndex < 0 || promptIndex > stepIndex {
+		t.Fatalf("防火墙提问应在第 6 步完成行之前，提问位置=%d 步骤位置=%d\n%s", promptIndex, stepIndex, got)
+	}
+	if len(sequence) != 2 || sequence[0] != "firewall" || sequence[1] != "install" {
+		t.Fatalf("应先设置防火墙再安装服务，实际 %v", sequence)
+	}
+	if firewallServePort != 9788 || firewallWebUIPort != 9799 {
+		t.Fatalf("Windows 应放行中心机与管理页面端口，实际中心机=%d 管理页面=%d", firewallServePort, firewallWebUIPort)
+	}
+}
+
+func TestServeSetupWindowsYesDefaultsToAllowFirewall(t *testing.T) {
+	prepareServeSetupEnv(t)
+	firewallCalled := false
+	installed := false
+	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
+		deps.OperatingSystem = func() string { return "windows" }
+		deps.ConfigureWindowsFirewall = func(int, int) (string, error) {
+			firewallCalled = true
+			return "", nil
+		}
+		deps.InstallService = func(string) error {
+			installed = true
+			return nil
+		}
+	})
+
+	output := &bytes.Buffer{}
+	err := runServeSetup(output, strings.NewReader("admin-password\n"), serveSetupOptions{
+		Yes: true, PasswordStdin: true, UIAddress: "local", Addr: "0.0.0.0:7878",
+	})
+	if err != nil {
+		t.Fatalf("Windows --yes 应默认放行防火墙并成功：%v\n输出：\n%s", err, output)
+	}
+	if !firewallCalled || !installed {
+		t.Fatalf("--yes 应默认设置防火墙并安装服务，防火墙=%t 安装=%t", firewallCalled, installed)
+	}
+}
+
+func TestServeSetupWindowsNonTerminalWithoutFirewallAnswerFailsBeforeInstall(t *testing.T) {
+	prepareServeSetupEnv(t)
+	firewallCalled, installed := false, false
+	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
+		deps.OperatingSystem = func() string { return "windows" }
+		deps.ConfigureWindowsFirewall = func(int, int) (string, error) {
+			firewallCalled = true
+			return "", nil
+		}
+		deps.InstallService = func(string) error {
+			installed = true
+			return nil
+		}
+	})
+
+	output := &bytes.Buffer{}
+	err := runServeSetup(output, strings.NewReader("admin-password\n"), serveSetupOptions{
+		PasswordStdin: true, UIAddress: "local", Addr: "0.0.0.0:7878",
+	})
+	if ExitCodeFor(err) != 1 || !strings.Contains(err.Error(), "--allow-firewall yes|no") {
+		t.Fatalf("非终端缺少防火墙答案应提示 --allow-firewall 并失败，实际错误：%v\n输出：\n%s", err, output)
+	}
+	if firewallCalled || installed {
+		t.Fatalf("缺少答案时不应设置防火墙或安装服务，防火墙=%t 安装=%t", firewallCalled, installed)
+	}
+}
+
+func TestServeSetupWindowsExplicitNoSkipsFirewall(t *testing.T) {
+	prepareServeSetupEnv(t)
+	firewallCalled, installed := false, false
+	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
+		deps.OperatingSystem = func() string { return "windows" }
+		deps.ConfigureWindowsFirewall = func(int, int) (string, error) {
+			firewallCalled = true
+			return "", nil
+		}
+		deps.InstallService = func(string) error {
+			installed = true
+			return nil
+		}
+	})
+
+	output := &bytes.Buffer{}
+	err := runServeSetup(output, strings.NewReader("admin-password\n"), serveSetupOptions{
+		PasswordStdin: true, AllowFirewall: "no", UIAddress: "local", Addr: "0.0.0.0:7878",
+	})
+	if err != nil {
+		t.Fatalf("--allow-firewall no 应跳过防火墙并成功：%v\n输出：\n%s", err, output)
+	}
+	if firewallCalled || !installed {
+		t.Fatalf("明确拒绝时不应设置防火墙，但应安装服务，防火墙=%t 安装=%t", firewallCalled, installed)
+	}
+}
+
+func TestServeSetupProbeFailureShowsStatusCommandAndServiceLog(t *testing.T) {
+	prepareServeSetupEnv(t)
+	clock := time.Now()
+	injectServeSetupDependencies(t, func(deps *serveSetupDeps) {
+		deps.ExecutablePath = func() (string, error) { return "/usr/local/bin/sshmgr", nil }
+		deps.LinuxFirewallAdvice = func(int, int) ([]string, error) { return nil, nil }
+		deps.ProbeWebUI = func(string, int, string) bool { return false }
+		deps.Now = func() time.Time {
+			clock = clock.Add(31 * time.Second)
+			return clock
+		}
+		deps.ServiceLogLines = func() ([]string, error) {
+			return []string{"服务日志第一行", "服务日志第二行"}, nil
+		}
+	})
+
+	output := &bytes.Buffer{}
+	err := runServeSetup(output, strings.NewReader("admin-password\n"), serveSetupOptions{
+		PasswordStdin: true, UIAddress: "local", Addr: "0.0.0.0:7878",
+	})
+	if ExitCodeFor(err) != 1 {
+		t.Fatalf("管理页面探测失败应以退出码 1 结束，实际 %d（错误：%v）", ExitCodeFor(err), err)
+	}
+	got := output.String()
+	for _, want := range []string{
+		"sudo \"/usr/local/bin/sshmgr\" serve status",
+		"系统服务日志最后 5 行", "服务日志第一行", "服务日志第二行",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("探测失败输出应包含 %q：\n%s", want, got)
+		}
+	}
+}
+
 func TestServeSetupHelpUsesChinese(t *testing.T) {
 	root := NewRootCmd()
 	output := &bytes.Buffer{}
@@ -441,7 +682,7 @@ func TestServeSetupHelpUsesChinese(t *testing.T) {
 		t.Fatalf("查看帮助失败：%v", err)
 	}
 	got := output.String()
-	for _, want := range []string{"一条命令安装中心机", "--password-stdin", "--ui-address", "--migrate-from-user"} {
+	for _, want := range []string{"一条命令安装中心机", "--password-stdin", "--ui-address", "--migrate-from-user", "--allow-firewall"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("帮助应包含 %q：\n%s", want, got)
 		}

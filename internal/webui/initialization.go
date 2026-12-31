@@ -75,16 +75,20 @@ type InitializationWriteSource struct {
 
 // ServeWebUIProbe 是 serve 独立 Web UI 的运行探测结果。
 type ServeWebUIProbe struct {
-	Port              int
-	Addresses         []string
+	Port      int
+	Addresses []string
+	// AddressesKnown 表示地址列表是否来自可读取的监听设置。普通用户只能
+	// 探测地址时为 false，页面不能据此断言管理页面只允许本机打开。
+	AddressesKnown    bool
 	NeedsManualListen bool
 	Running           bool
 }
 
 // InitializationCompletion 是权威端向导完成时交给命令行适配器的地址结果。
 type InitializationCompletion struct {
-	Port      int
-	Addresses []string
+	Port           int
+	Addresses      []string
+	AddressesKnown bool
 }
 
 // ShutdownReason 说明触发优雅关闭的页面。命令行适配器按它决定退出前要打印
@@ -441,7 +445,7 @@ func (w *initializationWizard) handleServerFinish(response http.ResponseWriter, 
 	for _, address := range addresses {
 		data.InitializationServeAddresses = append(data.InitializationServeAddresses, InitializationServeAddressView{
 			URL:       "https://" + net.JoinHostPort(address, strconv.Itoa(probe.Port)) + "/ui/",
-			LocalOnly: net.ParseIP(address).IsLoopback(),
+			LocalOnly: probe.AddressesKnown && net.ParseIP(address).IsLoopback(),
 		})
 	}
 	data.InitializationNeedsManualListen = probe.NeedsManualListen
@@ -457,7 +461,9 @@ func (w *initializationWizard) handleServerFinish(response http.ResponseWriter, 
 	w.scheduleShutdown(func() {
 		w.sleep(initializationServerShutdownDelay)
 		if complete := w.wizard.cfg.InitializationComplete; complete != nil {
-			complete(InitializationCompletion{Port: probe.Port, Addresses: addresses})
+			complete(InitializationCompletion{
+				Port: probe.Port, Addresses: addresses, AddressesKnown: probe.AddressesKnown,
+			})
 		}
 		if shutdown := w.wizard.cfg.RequestShutdown; shutdown != nil {
 			shutdown(ShutdownReasonServerFinish)

@@ -145,6 +145,7 @@ func (defaultPortBlindInitializer) ProbeServeWebUI() (webui.ServeWebUIProbe, err
 	return webui.ServeWebUIProbe{
 		Port:              state.Port,
 		Addresses:         state.Addresses,
+		AddressesKnown:    state.Known,
 		NeedsManualListen: state.NeedsManualListen,
 		Running:           state.Running,
 	}, nil

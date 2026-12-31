@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"ssh-manager-mcp/internal/clientops"
 	"ssh-manager-mcp/internal/machineinit"
 	"ssh-manager-mcp/internal/mcpserver"
+	"ssh-manager-mcp/internal/roles"
 	"ssh-manager-mcp/internal/servermanage"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
@@ -40,6 +43,13 @@ var uiOpenBrowser = openURLInBrowser
 // 回环固定端口发 HTTPS 请求，本机常驻 serve 时未隔离的测试会读到真实
 // 状态），其余仍走真实读取。
 var uiReadSnapshot = machineinit.ReadSnapshot
+
+// uiProbeServeWebUI 是 ui 命令遇到不可读角色文件时的探测入口；测试注入
+// 替身，不请求本机固定端口上的真实服务。
+var uiProbeServeWebUI = machineinit.ProbeServeWebUI
+
+// uiExecutablePath 是提示命令使用的程序路径；测试注入固定值。
+var uiExecutablePath = os.Executable
 
 // uiWizardInitializer 是初始化向导依赖的机器初始化器；测试注入替身，同样
 // 固定默认 Web UI 端口上的 serve 探测结果，其余行为仍走真实实现。
@@ -70,6 +80,9 @@ func newUICmd() *cobra.Command {
 func runUICommand(cmd *cobra.Command, instance string) error {
 	snapshot, err := uiReadSnapshot()
 	if err != nil {
+		if roles.IsRoleFilePermissionError(err) {
+			return handleUIUnreadableRoleFile(cmd)
+		}
 		return err
 	}
 	destination, err := machineinit.DecideUIDestination(snapshot)
@@ -252,10 +265,11 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		defer func() {
 			select {
 			case completion := <-completions:
+				fmt.Fprintln(cmd.OutOrStdout())
 				fmt.Fprintln(cmd.OutOrStdout(), "中心机安装完成，管理页面：")
 				for _, address := range completion.Addresses {
 					localOnly := ""
-					if net.ParseIP(address).IsLoopback() {
+					if completion.AddressesKnown && net.ParseIP(address).IsLoopback() {
 						localOnly = "（仅本机）"
 					}
 					fmt.Fprintf(cmd.OutOrStdout(), "https://%s/ui/%s\n", net.JoinHostPort(address, strconv.Itoa(completion.Port)), localOnly)
@@ -314,6 +328,67 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 	return nil
 }
 
+// handleUIUnreadableRoleFile 只服务 ui 命令入口：普通用户读不了系统目录里的
+// role.json 时，先探测中心机管理页面，再把可用地址或下一步命令告诉用户。
+// 其他读取 role.json 的命令仍按原来的错误返回。
+func handleUIUnreadableRoleFile(cmd *cobra.Command) error {
+	probe, err := uiProbeServeWebUI()
+	if err != nil {
+		return NewExitCodeError(1, fmt.Errorf("检查中心机管理页面失败：%w", err))
+	}
+	if !probe.Running {
+		statusCommand, commandErr := uiExecutableCommand("serve", "status")
+		if commandErr != nil {
+			return commandErr
+		}
+		setupCommand, commandErr := uiExecutableCommand("serve", "setup")
+		if commandErr != nil {
+			return commandErr
+		}
+		output := cmd.OutOrStdout()
+		fmt.Fprintln(output, "这台电脑上已经装过中心机，但它现在没有运行。")
+		fmt.Fprintf(output, "请运行：%s 查看原因，\n", statusCommand)
+		fmt.Fprintf(output, "或重新运行：%s。\n", setupCommand)
+		cmd.SilenceErrors = true
+		return NewExitCodeError(1, errors.New("中心机没有运行，请按上面的提示处理。"))
+	}
+	addresses := orderedAuthorityUIAddresses(probe.Addresses)
+	if len(addresses) == 0 {
+		addresses = []string{"127.0.0.1"}
+	}
+	output := cmd.OutOrStdout()
+	fmt.Fprintln(output, "这台电脑已经是中心机，管理页面正在运行：")
+	for _, address := range addresses {
+		fmt.Fprintf(output, "  https://%s/ui/\n", net.JoinHostPort(address, strconv.Itoa(probe.Port)))
+	}
+	url := "https://" + net.JoinHostPort(addresses[0], strconv.Itoa(probe.Port)) + "/ui/"
+	if err := uiOpenBrowser(url); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "自动打开浏览器失败（%v）。请把上面的网址手动复制到浏览器打开。\n", err)
+	}
+	return nil
+}
+
+func uiExecutableCommand(arguments ...string) (string, error) {
+	executablePath, err := uiExecutablePath()
+	if err != nil {
+		return "", fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
+	}
+	if executablePath == "" {
+		return "", errors.New("读取 sshmgr 可执行文件绝对路径失败：路径为空")
+	}
+	if absolute, absErr := filepath.Abs(executablePath); absErr == nil {
+		executablePath = absolute
+	}
+	if runtime.GOOS == "windows" {
+		return fmt.Sprintf("& %s %s", quoteUIExecutablePath(executablePath), strings.Join(arguments, " ")), nil
+	}
+	return fmt.Sprintf("sudo %s %s", strconv.Quote(executablePath), strings.Join(arguments, " ")), nil
+}
+
+func quoteUIExecutablePath(path string) string {
+	return `"` + strings.ReplaceAll(path, `"`, `\"`) + `"`
+}
+
 func writeClientInitializationGuide(output io.Writer) {
 	fmt.Fprintln(output, "客户端入网指引：")
 	for _, line := range webui.ClientInitializationGuideLines() {
@@ -347,7 +422,11 @@ func writeAuthorityWebUIPlainStatus(output io.Writer, st *store.Store) error {
 	}
 	passwordText := "已设置"
 	if !passwordSet {
-		passwordText = "未设置；运行 `sshmgr serve admin set` 可以设置"
+		command, commandErr := uiExecutableCommand("serve", "admin", "set")
+		if commandErr != nil {
+			return commandErr
+		}
+		passwordText = fmt.Sprintf("未设置；运行 %s 可以设置", command)
 	}
 	fmt.Fprintf(output, "管理密码：%s\n", passwordText)
 	fmt.Fprintf(output, "证书公钥指纹：%s\n", fingerprint)

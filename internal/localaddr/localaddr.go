@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -36,6 +37,79 @@ func NonLoopbackIPs() []net.IP {
 		out = append(out, network.IP)
 	}
 	return out
+}
+
+// LocalNetworkIPv4AddressCandidates 返回适合给同一网络其他电脑访问的
+// IPv4 地址。默认路由的地址排在第一；虚拟网卡、容器网卡与回环地址都不
+// 进入列表。安装向导与完成页共用这份规则，避免两边推荐不同的地址。
+func LocalNetworkIPv4AddressCandidates() []string {
+	defaultRoute := ""
+	connection, err := net.Dial("udp", "192.0.2.1:80")
+	if err == nil {
+		if address, ok := connection.LocalAddr().(*net.UDPAddr); ok && address.IP.To4() != nil {
+			defaultRoute = address.IP.String()
+		}
+		_ = connection.Close()
+	}
+	seen := make(map[string]struct{})
+	candidates := make([]string, 0, 4)
+	if defaultRoute != "" {
+		candidates = append(candidates, defaultRoute)
+		seen[defaultRoute] = struct{}{}
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return candidates
+	}
+	for _, networkInterface := range interfaces {
+		if localNetworkInterfaceIsVirtual(networkInterface.Name) {
+			continue
+		}
+		addresses, err := networkInterface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, address := range addresses {
+			network, ok := address.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip := network.IP.To4()
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
+				continue
+			}
+			value := ip.String()
+			if _, exists := seen[value]; exists {
+				continue
+			}
+			seen[value] = struct{}{}
+			candidates = append(candidates, value)
+		}
+	}
+	sort.SliceStable(candidates, func(left, right int) bool {
+		if candidates[left] == defaultRoute {
+			return true
+		}
+		if candidates[right] == defaultRoute {
+			return false
+		}
+		return candidates[left] < candidates[right]
+	})
+	return candidates
+}
+
+func localNetworkInterfaceIsVirtual(name string) bool {
+	lower := strings.ToLower(name)
+	prefixes := []string{
+		"docker", "br-", "veth", "vmnet", "vboxnet", "virbr", "libvirt",
+		"tun", "tap", "utun", "awdl", "llw", "anpi", "bridge",
+	}
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseRegisteredAddresses 解析逗号分隔的本机对外地址列表。条目可以是主

@@ -35,7 +35,7 @@ func (standaloneMachineInitializer) ProbeServeWebUI() (webui.ServeWebUIProbe, er
 		return webui.ServeWebUIProbe{}, err
 	}
 	return webui.ServeWebUIProbe{
-		Port: state.Port, Addresses: state.Addresses,
+		Port: state.Port, Addresses: state.Addresses, AddressesKnown: state.Known,
 		NeedsManualListen: state.NeedsManualListen, Running: state.Running,
 	}, nil
 }

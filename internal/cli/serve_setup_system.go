@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bufio"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -11,7 +13,6 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +20,9 @@ import (
 	"github.com/kardianos/service"
 
 	"ssh-manager-mcp/internal/buildinfo"
+	"ssh-manager-mcp/internal/localaddr"
 	"ssh-manager-mcp/internal/mcpserver"
+	"ssh-manager-mcp/internal/paths"
 	"ssh-manager-mcp/internal/updater"
 )
 
@@ -72,73 +75,7 @@ func sudoUserAIConfigNeedsReset() (bool, error) {
 // 的 IPv4 地址。默认路由的地址排在第一；虚拟网卡、容器网卡与回环地址都
 // 不进入列表。
 func defaultServeSetupLocalAddressCandidates() []string {
-	defaultRoute := ""
-	connection, err := net.Dial("udp", "192.0.2.1:80")
-	if err == nil {
-		if address, ok := connection.LocalAddr().(*net.UDPAddr); ok && address.IP.To4() != nil {
-			defaultRoute = address.IP.String()
-		}
-		_ = connection.Close()
-	}
-	seen := make(map[string]struct{})
-	candidates := make([]string, 0, 4)
-	if defaultRoute != "" {
-		candidates = append(candidates, defaultRoute)
-		seen[defaultRoute] = struct{}{}
-	}
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return candidates
-	}
-	for _, networkInterface := range interfaces {
-		if serveSetupInterfaceIsVirtual(networkInterface.Name) {
-			continue
-		}
-		addresses, err := networkInterface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, address := range addresses {
-			network, ok := address.(*net.IPNet)
-			if !ok {
-				continue
-			}
-			ip := network.IP.To4()
-			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() || ip.IsUnspecified() {
-				continue
-			}
-			value := ip.String()
-			if _, exists := seen[value]; exists {
-				continue
-			}
-			seen[value] = struct{}{}
-			candidates = append(candidates, value)
-		}
-	}
-	sort.SliceStable(candidates, func(left, right int) bool {
-		if candidates[left] == defaultRoute {
-			return true
-		}
-		if candidates[right] == defaultRoute {
-			return false
-		}
-		return candidates[left] < candidates[right]
-	})
-	return candidates
-}
-
-func serveSetupInterfaceIsVirtual(name string) bool {
-	lower := strings.ToLower(name)
-	prefixes := []string{
-		"docker", "br-", "veth", "vmnet", "vboxnet", "virbr", "libvirt",
-		"tun", "tap", "utun", "awdl", "llw", "anpi", "bridge",
-	}
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(lower, prefix) {
-			return true
-		}
-	}
-	return false
+	return localaddr.LocalNetworkIPv4AddressCandidates()
 }
 
 // defaultServeSetupServiceStatus 只读取系统服务状态，不启动、不停止。
@@ -172,20 +109,33 @@ const serveSetupFirewallRulePrefix = "SSH Manager 中心机"
 // 家庭网络配置的放行规则。公用网络不自动放行，返回给用户一句提示。
 func defaultServeSetupConfigureWindowsFirewall(servePort, webUIPort int) (string, error) {
 	currentProfile, _ := runWindowsNetsh("advfirewall", "monitor", "show", "currentprofile")
-	rules := []struct {
+	type firewallRule struct {
 		name     string
 		protocol string
 		port     int
-	}{
-		{serveSetupFirewallRulePrefix + " TCP", "TCP", servePort},
-		{serveSetupFirewallRulePrefix + " UDP", "UDP", servePort},
-		{serveSetupFirewallRulePrefix + " 管理页面 TCP", "TCP", webUIPort},
+	}
+	deleteNames := []string{
+		serveSetupFirewallRulePrefix + " TCP",
+		serveSetupFirewallRulePrefix + " UDP",
+		serveSetupFirewallRulePrefix + " 管理页面 TCP",
+	}
+	for _, name := range deleteNames {
+		_, _ = runWindowsNetsh("advfirewall", "firewall", "delete", "rule", "name="+name)
+	}
+	rules := make([]firewallRule, 0, 3)
+	if servePort > 0 {
+		rules = append(rules,
+			firewallRule{serveSetupFirewallRulePrefix + " TCP", "TCP", servePort},
+			firewallRule{serveSetupFirewallRulePrefix + " UDP", "UDP", servePort},
+		)
+	}
+	if webUIPort > 0 {
+		rules = append(rules, firewallRule{serveSetupFirewallRulePrefix + " 管理页面 TCP", "TCP", webUIPort})
+	}
+	if len(rules) == 0 {
+		return "", nil
 	}
 	for _, rule := range rules {
-		_, _ = runWindowsNetsh(
-			"advfirewall", "firewall", "delete", "rule",
-			"name="+rule.name,
-		)
 		_, err := runWindowsNetsh(
 			"advfirewall", "firewall", "add", "rule",
 			"name="+rule.name, "dir=in", "action=allow",
@@ -217,22 +167,102 @@ func windowsFirewallProfileIsPublic(output string) bool {
 func defaultServeSetupLinuxFirewallAdvice(servePort, webUIPort int) ([]string, error) {
 	if output, err := exec.Command("ufw", "status").Output(); err == nil &&
 		strings.Contains(strings.ToLower(string(output)), "status: active") {
-		return []string{
-			fmt.Sprintf("sudo ufw allow %d/tcp", servePort),
-			fmt.Sprintf("sudo ufw allow %d/udp", servePort),
-			fmt.Sprintf("sudo ufw allow %d/tcp", webUIPort),
-		}, nil
+		lines := make([]string, 0, 3)
+		if servePort > 0 {
+			lines = append(lines,
+				fmt.Sprintf("sudo ufw allow %d/tcp", servePort),
+				fmt.Sprintf("sudo ufw allow %d/udp", servePort),
+			)
+		}
+		if webUIPort > 0 {
+			lines = append(lines, fmt.Sprintf("sudo ufw allow %d/tcp", webUIPort))
+		}
+		return lines, nil
 	}
 	if output, err := exec.Command("firewall-cmd", "--state").Output(); err == nil &&
 		strings.EqualFold(strings.TrimSpace(string(output)), "running") {
-		return []string{
-			fmt.Sprintf("sudo firewall-cmd --permanent --add-port=%d/tcp", servePort),
-			fmt.Sprintf("sudo firewall-cmd --permanent --add-port=%d/udp", servePort),
-			fmt.Sprintf("sudo firewall-cmd --permanent --add-port=%d/tcp", webUIPort),
-			"sudo firewall-cmd --reload",
-		}, nil
+		lines := make([]string, 0, 4)
+		if servePort > 0 {
+			lines = append(lines,
+				fmt.Sprintf("sudo firewall-cmd --permanent --add-port=%d/tcp", servePort),
+				fmt.Sprintf("sudo firewall-cmd --permanent --add-port=%d/udp", servePort),
+			)
+		}
+		if webUIPort > 0 {
+			lines = append(lines, fmt.Sprintf("sudo firewall-cmd --permanent --add-port=%d/tcp", webUIPort))
+		}
+		if len(lines) > 0 {
+			lines = append(lines, "sudo firewall-cmd --reload")
+		}
+		return lines, nil
 	}
 	return nil, nil
+}
+
+// defaultServeSetupServiceLogLines 读取系统服务日志的最后五行。Linux 使用
+// journalctl 读取已登记服务的日志；其他系统读取服务日志文件。
+func defaultServeSetupServiceLogLines() ([]string, error) {
+	if runtime.GOOS == "linux" {
+		output, err := exec.Command(
+			"journalctl", "-u", buildinfo.ServeServiceName, "-n", "5", "--no-pager",
+		).Output()
+		if err != nil {
+			return nil, fmt.Errorf("读取系统服务日志失败：%w", err)
+		}
+		return lastNonEmptyLines(string(output), 5), nil
+	}
+	path, err := paths.ServeLogPath()
+	if err != nil {
+		return nil, fmt.Errorf("读取系统服务日志位置失败：%w", err)
+	}
+	return lastLinesInFile(path, 5)
+}
+
+const serveSetupLogTailLimit = 64 * 1024
+
+func lastLinesInFile(path string, count int) ([]string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("读取系统服务日志失败：%w", err)
+	}
+	defer file.Close()
+	information, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("读取系统服务日志信息失败：%w", err)
+	}
+	tailSize := serveSetupLogTailLimit
+	if information.Size() < int64(tailSize) {
+		tailSize = int(information.Size())
+	}
+	if _, err := file.Seek(-int64(tailSize), io.SeekEnd); err != nil {
+		return nil, fmt.Errorf("读取系统服务日志失败：%w", err)
+	}
+	reader := bufio.NewReader(io.LimitReader(file, int64(tailSize)))
+	content, err := io.ReadAll(reader)
+	if err != nil {
+		return nil, fmt.Errorf("读取系统服务日志失败：%w", err)
+	}
+	text := string(content)
+	if tailSize == serveSetupLogTailLimit && len(text) > 0 {
+		if index := strings.IndexByte(text, '\n'); index >= 0 {
+			text = text[index+1:]
+		}
+	}
+	return lastNonEmptyLines(text, count), nil
+}
+
+func lastNonEmptyLines(text string, count int) []string {
+	all := strings.Split(strings.TrimRight(text, "\r\n"), "\n")
+	lines := make([]string, 0, count)
+	for _, line := range all {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, strings.TrimRight(line, "\r"))
+		}
+	}
+	if len(lines) > count {
+		lines = lines[len(lines)-count:]
+	}
+	return lines
 }
 
 // defaultServeSetupCertificateFingerprint 优先读取已注册服务声明的自定义证
@@ -255,7 +285,7 @@ func defaultServeSetupCertificateFingerprint() (string, error) {
 // 指纹。探测不发送任何凭据。
 func defaultServeSetupProbeWebUI(address string, port int, fingerprint string) bool {
 	client := &http.Client{
-		Timeout: 2 * time.Second,
+		Timeout: 800 * time.Millisecond,
 		Transport: &http.Transport{
 			TLSClientConfig: tlsConfigForSetupProbe(),
 		},

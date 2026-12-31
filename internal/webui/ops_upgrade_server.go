@@ -105,7 +105,7 @@ func (h *handler) handleOpsUpgradeServerFinish(w http.ResponseWriter, r *http.Re
 	for _, address := range addresses {
 		data.InitializationServeAddresses = append(data.InitializationServeAddresses, InitializationServeAddressView{
 			URL:       "https://" + net.JoinHostPort(address, strconv.Itoa(probe.Port)) + "/ui/",
-			LocalOnly: net.ParseIP(address).IsLoopback(),
+			LocalOnly: probe.AddressesKnown && net.ParseIP(address).IsLoopback(),
 		})
 	}
 	data.InitializationNeedsManualListen = probe.NeedsManualListen
