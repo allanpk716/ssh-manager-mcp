@@ -192,3 +192,19 @@ func TestVaultDirIsUserLevel_EnvOverrideIsNotUserLevel(t *testing.T) {
 		t.Fatalf("SSHMGR_VAULT_ROOT=%q is an explicit override, not the user-level directory", root)
 	}
 }
+
+// 测试进程没有设置 SSHMGR_CONFIG_ROOT 时，用户配置目录解析必然失败，正好对应
+// systemd 系统服务没有 HOME 的真实环境：root 仍必须得到系统目录。
+func TestVaultDirWithoutUserConfigDir(t *testing.T) {
+	t.Setenv(UserConfigRootEnv, "")
+	systemDir := filepath.Join(t.TempDir(), "ssh-manager")
+	stubVaultSeams(t, systemDir, true, false)
+	dir, err := platformVaultDir()
+	if err != nil || dir != systemDir {
+		t.Fatalf("platformVaultDir() = %q, %v; want %q", dir, err, systemDir)
+	}
+	t.Setenv(VaultRootEnv, t.TempDir())
+	if userLevel, err := VaultDirIsUserLevel(); err != nil || userLevel {
+		t.Fatalf("VaultDirIsUserLevel() = %v, %v; want false, nil", userLevel, err)
+	}
+}
