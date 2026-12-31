@@ -258,6 +258,7 @@ test("桌面端切换三视图并查看托盘、角标与详情", async ({ page,
   });
   try {
     await openTopologyPage(page, ui);
+    await page.locator(".topology-probe > summary").click();
     const canvas = page.locator("#topology-canvas");
 
     await expect(canvas).toHaveAttribute("data-view", "physical");
@@ -271,12 +272,12 @@ test("桌面端切换三视图并查看托盘、角标与详情", async ({ page,
     await expect(tray.getByRole("button", { name: /笔记本/ })).toBeVisible();
     await expect(tray.getByRole("button", { name: /old-1/ })).toBeVisible();
 
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await expect(canvas).toHaveAttribute("data-view", "virtual");
     await expect(canvas).not.toHaveAttribute("data-clone-count", "0");
     await expect(canvas).toHaveAttribute("data-grabbable", "true");
 
-    await page.getByRole("button", { name: "叠加视图" }).click();
+    await page.getByRole("button", { name: "全部" }).click();
     await expect(canvas).toHaveAttribute("data-view", "overlay");
     await expect(canvas).not.toHaveAttribute("data-node-count", "0");
 
@@ -308,6 +309,102 @@ test("桌面端切换三视图并查看托盘、角标与详情", async ({ page,
   }
 });
 
+test("全部视图虚拟网在上方且不遮挡，名字等于地址只显示一行", async ({ page, isMobile }, testInfo) => {
+  testInfo.skip(isMobile, "桌面布局用例只在桌面视口运行");
+  const ui = await startStandaloneUIWithTopology();
+  try {
+    await openTopologyPage(page, ui);
+    const detail = page.getByRole("complementary", { name: "拓扑详情" });
+    await selectTopologyEntity(page, "topology:select-network", "家A局域网");
+    await detail.getByRole("link", { name: "在此新增" }).click();
+    await expect(page.getByRole("heading", { name: "新增服务器" })).toBeVisible();
+    await page.getByLabel("名称", { exact: true }).fill("192.168.1.99");
+    await page.getByLabel("用户", { exact: true }).fill("deploy");
+    await page.locator(".address-row input[name='address']").fill("192.168.1.99");
+    await page.getByRole("radio", { name: "暂不填写" }).check();
+    await page.getByRole("button", { name: "测试连接并下一步" }).click();
+    await expect(page.getByRole("heading", { name: /连接测试/ })).toBeVisible();
+    await page.getByRole("link", { name: "返回网络拓扑" }).click();
+    await page.getByRole("heading", { name: "网络拓扑" }).waitFor();
+
+    const canvas = page.locator("#topology-canvas");
+    await page.getByRole("button", { name: "全部" }).click();
+    await expect(canvas).toHaveAttribute("data-view", "overlay");
+    await waitForCanvasSettled(page);
+
+    const geometry = await page.evaluate(() => {
+      const pageEl = document.querySelector("[data-topology-page]") as any;
+      const cy = pageEl.sshmgrTopology;
+      const rect = document.getElementById("topology-canvas")!.getBoundingClientRect();
+      const toBox = (node: any) => {
+        const box = node.renderedBoundingBox({ includeLabels: true, includeOverlays: false });
+        return {
+          x1: rect.left + box.x1,
+          y1: rect.top + box.y1,
+          x2: rect.left + box.x2,
+          y2: rect.top + box.y2,
+        };
+      };
+      const virtuals: Array<{ label: string; box: canvasBox; members: canvasBox[] }> = [];
+      const sites: Array<{ label: string; box: canvasBox }> = [];
+      const devices: Array<{ label: string; box: canvasBox }> = [];
+      cy.nodes().forEach((node: any) => {
+        if (String(node.id()).startsWith("vnet:")) {
+          const members: canvasBox[] = [];
+          node.connectedEdges().forEach((edge: any) => {
+            if (!edge.hasClass("virtual-edge")) {
+              return;
+            }
+            const target = edge.source().id() === node.id() ? edge.target() : edge.source();
+            if (target.data("device") !== undefined && !target.hasClass("clone")) {
+              members.push(toBox(target));
+            }
+          });
+          virtuals.push({ label: String(node.data("label") || ""), box: toBox(node), members });
+        } else if (node.data("site") !== undefined) {
+          sites.push({ label: String(node.data("label") || ""), box: toBox(node) });
+        } else if (node.data("device") !== undefined && !node.hasClass("clone")) {
+          devices.push({ label: String(node.data("label") || ""), box: toBox(node) });
+        }
+      });
+      return { virtuals, sites, devices };
+    });
+
+    expect(geometry.virtuals).toHaveLength(2);
+    expectCanvasBoxesDisjoint(geometry.virtuals.map((item) => item.box));
+    for (const virtual of geometry.virtuals) {
+      expect(virtual.members.length, `虚拟网 ${virtual.label} 应有成员机器`).toBeGreaterThan(0);
+      for (const member of virtual.members) {
+        expect(
+          canvasBoxesOverlap(virtual.box, member),
+          `虚拟网 ${virtual.label} 不应与成员机器重叠`,
+        ).toBe(false);
+      }
+      for (const site of geometry.sites) {
+        expect(
+          canvasBoxesOverlap(virtual.box, site.box),
+          `虚拟网 ${virtual.label} 不应与地点 ${site.label} 重叠`,
+        ).toBe(false);
+        expect(
+          virtual.box.y2,
+          `虚拟网 ${virtual.label} 应在地点 ${site.label} 上方`,
+        ).toBeLessThanOrEqual(site.box.y1);
+      }
+    }
+
+    const addressNode = geometry.devices.find((item) => item.label.includes("192.168.1.99"));
+    expect(addressNode, "画布上应出现名字等于地址的节点").toBeDefined();
+    const baseLines = addressNode!.label
+      .split("\n")
+      .filter((line) => !/^(能连|连不上|还没查|不在同一个网络)/.test(line));
+    expect(baseLines, "名字等于地址时节点标签只应有一行").toHaveLength(1);
+    expect(baseLines[0]).toContain("192.168.1.99");
+    expect(addressNode!.label.match(/192\.168\.1\.99/g)).toHaveLength(1);
+  } finally {
+    await ui.close();
+  }
+});
+
 test("同一站点的空局域网与空站点在桌面和手机视口互不重叠", async ({ page, isMobile }) => {
   if (isMobile) {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -316,6 +413,7 @@ test("同一站点的空局域网与空站点在桌面和手机视口互不重�
   const ui = await startStandaloneUIWithEmptyTopologyGroups();
   try {
     await openTopologyPage(page, ui);
+    await page.locator(".topology-probe > summary").click();
     const canvas = page.locator("#topology-canvas");
     await waitForCanvasSettled(page);
 
@@ -380,7 +478,7 @@ test("同一站点的空局域网与空站点在桌面和手机视口互不重�
       expect(restoredEmptyNetwork).toMatchObject({ x: 4200, y: 900 });
     }
 
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await expect(canvas).toHaveAttribute("data-view", "virtual");
     await waitForCanvasSettled(page);
     const virtualNetworkNames = ["空虚拟网A", "虚拟网", "虚拟网B", "空虚拟网B"];
@@ -402,16 +500,17 @@ test("视图切换有平滑过渡并尊重减少动态效果设置", async ({ pa
   const ui = await startStandaloneUIWithTopology();
   try {
     await openTopologyPage(page, ui);
+    await page.locator(".topology-probe > summary").click();
     const canvas = page.locator("#topology-canvas");
     await waitForCanvasSettled(page);
 
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await expect(canvas).toHaveAttribute("data-view", "virtual");
     await expect(canvas).toHaveAttribute("data-transition", "running");
     await expect(canvas).toHaveAttribute("data-transition", "idle");
 
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.getByRole("button", { name: "叠加视图" }).click();
+    await page.getByRole("button", { name: "全部" }).click();
     await expect(canvas).toHaveAttribute("data-view", "overlay");
     await expect(canvas).toHaveAttribute("data-transition", "idle");
   } finally {
@@ -467,7 +566,7 @@ test("网络框在此新增保留物理与虚拟网络预选并刷新成员", as
     await selectTopologyEntity(page, "topology:select-network", "家A局域网");
     await expect(detail).toContainText("物理入口服务器 · 192.168.1.81");
 
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await waitForCanvasSettled(page);
     await selectTopologyEntity(page, "topology:select-network", "虚拟网B");
     await detail.getByRole("link", { name: "在此新增" }).click();
@@ -479,7 +578,7 @@ test("网络框在此新增保留物理与虚拟网络预选并刷新成员", as
     await page.getByRole("button", { name: "测试连接并下一步" }).click();
     await expect(page.getByRole("heading", { name: /连接测试/ })).toBeVisible();
     await page.getByRole("link", { name: "返回网络拓扑" }).click();
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await waitForCanvasSettled(page);
     await selectTopologyEntity(page, "topology:select-network", "虚拟网B");
     await expect(detail).toContainText("虚拟入口服务器 · 100.65.0.81");
@@ -520,19 +619,19 @@ test("设备详情在此新增服务器条目沿用设备并刷新角标与锚�
   }
 });
 
-test("叠加视图拖动设备到网络框时提示切换视图归类", async ({ page, isMobile }) => {
+test("全部拖动设备到网络框时提示切换视图归类", async ({ page, isMobile }) => {
   test.skip(isMobile, "拖动归类用例只在桌面视口运行");
   const ui = await startStandaloneUIWithTopology();
   try {
     await openTopologyPage(page, ui);
-    await page.getByRole("button", { name: "叠加视图" }).click();
+    await page.getByRole("button", { name: "全部" }).click();
     await waitForCanvasSettled(page);
 
     const nas = await canvasNodeBox(page, "device", "NAS");
     const virtualNetwork = await canvasNodeBox(page, "network", "虚拟网B");
     await dragByMouse(page, nas, virtualNetwork);
     await expect(page.locator(".topology-notice")).toHaveText(
-      "归类请切到物理视图或虚拟视图。",
+      "归类请切到局域网或虚拟网。",
     );
     await expect(page.locator("dialog.topology-dialog")).toBeHidden();
   } finally {
@@ -691,7 +790,7 @@ test("手机深色视口下信息块可读且节点与分组标签能认出机�
     expect(labels.deviceLabels.some((label) => label.includes("192.0.2.30"))).toBe(true);
     expect(labels.deviceLabels.join("\n")).not.toContain("device-server");
     expect(labels.deviceLabels.join("\n")).not.toContain("client-server");
-    // 物理视图的站点与网络分组框显示夹具里的地域名称。
+    // 局域网的站点与网络分组框显示夹具里的地域名称。
     expect(labels.siteLabels).toContain("家A");
     expect(labels.networkLabels).toContain("家A局域网");
     // 节点文字（含换行后的多行标签）不得画出节点外框。
@@ -729,7 +828,7 @@ test("客户端只读查看本地快照拓扑", async ({ page }) => {
     await expect(detail).toContainText("192.0.2.30");
     await expect(detail.getByRole("button", { name: "编辑" })).toHaveCount(0);
 
-    const origin = page.getByLabel("探测起点");
+    const origin = page.getByLabel("从哪台机器检查能不能连通");
     await expect(origin).toBeDisabled();
     await expect(origin.locator("option")).toHaveCount(1);
   } finally {
@@ -750,35 +849,36 @@ test("桌面端叠加探测结果、切换起点并按需触发", async ({ page,
   });
   try {
     await openTopologyPage(page, ui);
+    await page.locator(".topology-probe > summary").click();
     const canvas = page.locator("#topology-canvas");
-    await expect(canvas).toHaveAttribute("data-probe-summary", /NAS：✓3ms/);
+    await expect(canvas).toHaveAttribute("data-probe-summary", /NAS：能连 · 3 毫秒/);
     const initialSummary = await canvas.getAttribute("data-probe-summary");
-    expect(initialSummary).toContain("未探测");
-    expect(initialSummary).toContain("无共同网络");
+    expect(initialSummary).toContain("还没查");
+    expect(initialSummary).toContain("不在同一个网络");
 
     const detail = page.getByRole("complementary", { name: "拓扑详情" });
     await selectTopologyEntity(page, "topology:select-device", "NAS");
-    await expect(detail).toContainText("探测结果（当前起点：本机 工作站）");
-    await expect(detail).toContainText("家A局域网 · 192.168.1.30:22 · 通（3 毫秒，刚刚）");
-    await expect(detail).toContainText("虚拟网 · 100.64.0.30:22 · 不通（连接超时，刚刚）");
+    await expect(detail).toContainText("连通检查（检查起点：本机 工作站）");
+    await expect(detail).toContainText("家A局域网 · 192.168.1.30:22 · 能连（3 毫秒，刚刚）");
+    await expect(detail).toContainText("虚拟网 · 100.64.0.30:22 · 连不上（连接超时，刚刚）");
 
-    const origin = page.getByLabel("探测起点");
+    const origin = page.getByLabel("从哪台机器检查能不能连通");
     await origin.selectOption({ label: "gpu-1（机房机器）" });
-    await expect(canvas).toHaveAttribute("data-probe-summary", /NAS：无共同网络/);
+    await expect(canvas).toHaveAttribute("data-probe-summary", /NAS：不在同一个网络/);
     await expect(detail).toContainText("候选 SSH 地址（当前起点：gpu-1（机房机器））");
-    await expect(detail).toContainText("无共同网络，未探测");
+    await expect(detail).toContainText("不在同一个网络，还没检查");
 
     await origin.selectOption({ label: "本机（工作站）" });
-    await expect(canvas).toHaveAttribute("data-probe-summary", /NAS：✓3ms/);
+    await expect(canvas).toHaveAttribute("data-probe-summary", /NAS：能连 · 3 毫秒/);
 
     await selectTopologyEntity(page, "topology:select-device", "探测机");
-    await detail.getByLabel("探测目标").selectOption({ label: `服务器 probe-target（端口 ${probePort}）` });
-    await detail.getByRole("button", { name: "开始探测" }).click();
+    await detail.getByLabel("要检查哪台服务器").selectOption({ label: `服务器 probe-target（端口 ${probePort}）` });
+    await detail.getByRole("button", { name: "检查连通" }).click();
     const status = page.getByRole("status");
-    await expect(status).toContainText("探测完成", { timeout: 15_000 });
-    await expect(canvas).toHaveAttribute("data-probe-summary", /探测机：✓(\d+ms|<1ms)/);
-    await expect(detail).toContainText(`127.0.0.1:${probePort} · 通（`);
-    await expect(detail).toContainText(`127.0.0.2:${probePort} · 不通（`);
+    await expect(status).toContainText("检查完成", { timeout: 15_000 });
+    await expect(canvas).toHaveAttribute("data-probe-summary", /探测机：能连( · \d+ 毫秒| · 不到 1 毫秒)/);
+    await expect(detail).toContainText(`127.0.0.1:${probePort} · 能连（`);
+    await expect(detail).toContainText(`127.0.0.2:${probePort} · 连不上（`);
     expect(consoleErrors).toEqual([]);
   } finally {
     probeServer.close();
@@ -834,7 +934,7 @@ test("桌面端托盘拖入网络框与站点内选网新建", async ({ page, is
     await dialog.getByRole("button", { name: "保存归类" }).click();
     await expect(dialog).not.toBeVisible();
     await expect(tray).toHaveAttribute("data-count", "0");
-    await expect(tray.getByText("全部设备都已归入物理局域网。")).toBeVisible();
+    await expect(tray.getByText("全部设备都已归入局域网。")).toBeVisible();
     await selectTopologyEntity(page, "topology:select-site", "机房");
     await expect(detail).toContainText("新机房局域网");
     expect(consoleErrors).toEqual([]);
@@ -925,12 +1025,12 @@ test("拖回托盘先确认且取消保留原状态", async ({ page, isMobile })
   }
 });
 
-test("虚拟视图拖动加入与退出虚拟局域网", async ({ page, isMobile }) => {
+test("虚拟网拖动加入与退出虚拟局域网", async ({ page, isMobile }) => {
   test.skip(isMobile, "拖动归类用例只在桌面视口运行");
   const ui = await startStandaloneUIWithTopology();
   try {
     await openTopologyPage(page, ui);
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     const dialog = page.locator("dialog.topology-dialog");
     const detail = page.getByRole("complementary", { name: "拓扑详情" });
 
@@ -1111,8 +1211,8 @@ test("桌面端布局按视图保存、刷新后保持并可重置", async ({ pa
     expect(moved!.x).toBeGreaterThan(2500);
     const physicalAfterSiteMove = { x: moved!.x, y: moved!.y };
 
-    // 另一个视图独立保存；切回物理视图后仍是物理视图保存的坐标。
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    // 另一个视图独立保存；切回局域网后仍是局域网保存的坐标。
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await expect(canvas).toHaveAttribute("data-view", "virtual");
     await waitForCanvasSettled(page);
     await moveTopologyEntity(page, "device", ids.devices["工作站"], 555, 666);
@@ -1122,7 +1222,7 @@ test("桌面端布局按视图保存、刷新后保持并可重置", async ({ pa
     moved = layout.devices.find((item) => item.device_id === ids.devices["工作站"]);
     expect(moved).toMatchObject({ x: 555, y: 666 });
 
-    await page.getByRole("button", { name: "物理视图" }).click();
+    await page.getByRole("button", { name: "局域网" }).click();
     await expect(canvas).toHaveAttribute("data-view", "physical");
     await waitForCanvasSettled(page);
     layout = await currentCanvasLayout(page);
@@ -1138,7 +1238,7 @@ test("桌面端布局按视图保存、刷新后保持并可重置", async ({ pa
     moved = layout.devices.find((item) => item.device_id === ids.devices["工作站"]);
     expect(moved).toMatchObject(physicalAfterSiteMove);
 
-    // 重置需要确认；确认后物理视图回到自动排布，虚拟视图坐标不受影响。
+    // 重置需要确认；确认后局域网回到自动排布，虚拟网坐标不受影响。
     page.once("dialog", (dialog) => {
       void dialog.accept();
     });
@@ -1158,7 +1258,7 @@ test("桌面端布局按视图保存、刷新后保持并可重置", async ({ pa
     moved = layout.devices.find((item) => item.device_id === ids.devices["工作站"]);
     expect(moved!).not.toMatchObject(physicalAfterSiteMove);
 
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await expect(canvas).toHaveAttribute("data-view", "virtual");
     await waitForCanvasSettled(page);
     layout = await currentCanvasLayout(page);
@@ -1177,7 +1277,7 @@ test("站点区域或网络分组框区域明显重叠时提示并还原本次�
     const status = page.locator("[data-topology-status]");
     const ids = await topologyIdentifiers(page);
 
-    await page.getByRole("button", { name: "虚拟视图" }).click();
+    await page.getByRole("button", { name: "虚拟网" }).click();
     await expect(page.locator("#topology-canvas")).toHaveAttribute("data-view", "virtual");
     await waitForCanvasSettled(page);
     const layoutBefore = await currentCanvasLayout(page);

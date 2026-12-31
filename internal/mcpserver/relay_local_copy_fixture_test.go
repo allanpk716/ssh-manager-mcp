@@ -25,6 +25,7 @@ import (
 type relayLocalCopyEnv struct {
 	store          *store.Store
 	profileID      string
+	projectID      string
 	serverID       string
 	windowsID      string
 	notMountableID string
@@ -140,6 +141,10 @@ func newRelayLocalCopyEnv(t *testing.T, mounted bool) *relayLocalCopyEnv {
 	if err := st.GrantServers(profileID, []string{windowsID}); err != nil {
 		t.Fatal(err)
 	}
+	projectID, _, err := st.AddProject("proj-local-copy", profileID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := st.AddSecret(
 		"LOCAL_COPY_MOUNT_PASSWORD", "测试备注", []byte("mount-password"), store.CLISource(),
 	); err != nil {
@@ -165,6 +170,7 @@ func newRelayLocalCopyEnv(t *testing.T, mounted bool) *relayLocalCopyEnv {
 
 	environment.store = st
 	environment.profileID = profileID
+	environment.projectID = projectID
 	environment.serverID = serverID
 	environment.windowsID = windowsID
 	environment.notMountableID = notMountableID
@@ -183,7 +189,7 @@ func (environment *relayLocalCopyEnv) serveStatVFS(*sftp.Request) (*sftp.StatVFS
 func (environment *relayLocalCopyEnv) openSession(t *testing.T) *relayE2ESession {
 	t.Helper()
 	server, tunnelManager, taskManager, err := NewServer(
-		environment.store, environment.profileID, "proj-local-copy",
+		environment.store, environment.profileID, environment.projectID,
 	)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)

@@ -140,6 +140,9 @@ func TestProjectPageListsTokensAndHidesRevokedByDefault(t *testing.T) {
 			t.Fatalf("MCP 访问令牌页默认列表应包含 %q：\n%s", want, body)
 		}
 	}
+	if !strings.Contains(body, "一般不需要，AI 助手页面会自动处理") {
+		t.Fatalf("访问令牌页开头应说明一般不需要：\n%s", body)
+	}
 	if strings.Contains(body, "tok_bbb") || strings.Contains(body, ">已吊销<") {
 		t.Fatalf("MCP 访问令牌页默认应隐藏已吊销项目：\n%s", body)
 	}
@@ -393,8 +396,8 @@ func TestProjectRoutesFollowRole(t *testing.T) {
 	cookie := authoritySuccessfulLogin(t, server, "127.0.0.1:7879", "correct-password")
 	page := authorityGet(t, server, "127.0.0.1:7879", "/ui/ops/access-tokens", cookie)
 	pageBody := readResponseBody(t, page)
-	if page.StatusCode != http.StatusOK || !strings.Contains(pageBody, "MCP 访问令牌") {
-		t.Fatalf("中心机应打开MCP 访问令牌页，状态码=%d 页面：\n%s", page.StatusCode, pageBody)
+	if page.StatusCode != http.StatusOK || !strings.Contains(pageBody, "访问令牌（MCP）") {
+		t.Fatalf("中心机应打开访问令牌页，状态码=%d 页面：\n%s", page.StatusCode, pageBody)
 	}
 }
 

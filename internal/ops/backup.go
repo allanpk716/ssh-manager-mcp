@@ -651,6 +651,8 @@ type BackupStatus struct {
 	TaskProbed    bool
 	Total         int
 	LatestName    string
+	LatestPath    string
+	LatestSize    int64
 	LatestTime    time.Time
 	HasLatest     bool
 	Stale         bool
@@ -688,6 +690,12 @@ func (m *Manager) BackupStatus() (BackupStatus, error) {
 		latest := files[0]
 		status.HasLatest = true
 		status.LatestName = latest.Name
+		status.LatestPath = latest.Path
+		if info, statErr := os.Stat(latest.Path); statErr == nil {
+			status.LatestSize = info.Size()
+		} else {
+			status.LatestSize = -1
+		}
 		status.LatestTime = latest.ModTime
 		status.Stale = m.now().Sub(latest.ModTime) > backupFreshnessBudget
 		status.Verify = m.latestVerifyState(latest.Name)

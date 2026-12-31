@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -12,17 +13,15 @@ import (
 
 func TestHomeAuditActionsCoverSourceAuditWriters(t *testing.T) {
 	roots := []string{
-		filepath.Join("..", "store"),
-		filepath.Join("..", "pairing"),
-		filepath.Join("..", "access"),
-		filepath.Join("..", "servermanage"),
-		filepath.Join("..", "ops"),
+		filepath.Join(".."),
 	}
 	actions := make(map[string]bool)
 	for _, root := range roots {
-		collectAuditActionsFromDir(t, root, actions, root == filepath.Join("..", "store"))
+		collectAuditActionsFromDir(t, root, actions, false)
 	}
-	collectAuditActionsFromFile(t, filepath.Join("..", "webui", "authority.go"), actions, false)
+	collectAuditActionsFromDir(t, filepath.Join("..", "mcpserver"), actions, true)
+	collectAuditActionsFromDir(t, filepath.Join("..", "store"), actions, true)
+	collectAuditActionsFromFile(t, filepath.Join("authority.go"), actions, false)
 
 	missing := make([]string, 0)
 	for action := range actions {
@@ -40,15 +39,21 @@ func collectAuditActionsFromDir(
 	t *testing.T, root string, actions map[string]bool, includeActionVariables bool,
 ) {
 	t.Helper()
-	entries, err := filepath.Glob(filepath.Join(root, "*.go"))
-	if err != nil {
-		t.Fatalf("读取审计源码目录 %s 失败：%v", root, err)
-	}
-	for _, path := range entries {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() && path == filepath.Join("..", "webui") {
+			return filepath.SkipDir
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
 		}
 		collectAuditActionsFromFile(t, path, actions, includeActionVariables)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("读取审计源码目录 %s 失败：%v", root, err)
 	}
 }
 

@@ -226,12 +226,23 @@ test("单机从空列表新增：密钥填错返回修改后成功", async ({ pa
     await expect(page.locator("#server-last-test")).toContainText(/上次测试：今天 \d{2}:\d{2}/);
     await expect(page.locator("#server-last-test")).not.toContainText(/:\d{2}:\d{2}/);
     await expect(page.getByText("已连上")).toHaveCount(1);
+    const connection = page.locator("#server-card-connection");
+    for (const label of ["名称", "登录用户", "端口", "登录方式", "管理员密码", "AI 能不能看到地址"]) {
+      await expect(connection).toContainText(label);
+    }
+    await expect(connection).toContainText("看不到");
+    await expect(connection).not.toContainText("锚");
+    const identity = page.locator("#server-identity-info");
+    await expect(identity).not.toHaveAttribute("open", "");
+    await identity.locator("> summary").click();
+    await expect(identity).toContainText("服务器身份指纹");
+    await expect(identity).toContainText("指纹算法");
+    await expect(identity).toContainText("第一次确认身份时用的地址");
+    await expect(identity).toContainText("确认时间");
+    await expect(page.getByText("服务器重装过？重新确认它的身份")).toBeVisible();
     await expect(page.locator("[data-server-advanced-info]")).not.toHaveAttribute("open", "");
     await page.locator("[data-server-advanced-info] > summary").click();
     await expect(page.getByRole("region", { name: "高级操作" })).toBeVisible();
-    await expect(page.getByText("指纹来源")).toBeVisible();
-    await expect(page.getByText("记录时间")).toBeVisible();
-    await expect(page.getByText("不告诉 AI 助手真实地址")).toBeVisible();
     await assertLayoutFitsViewport(page);
     await page.screenshot({ path: `${screenshotDir}/servers-${viewName}-detail.png`, fullPage: true });
   } finally {
@@ -376,18 +387,17 @@ test("手机服务器列表多选、全选与更多菜单批量加入权限分�
     await page.getByRole("button", { name: "更多 ⋯" }).click();
     await expect(page.getByRole("heading", { name: "更多批量操作" })).toBeVisible();
     await expect(page.getByRole("button", { name: /加入权限分组/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: /授权机密项/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /授权共享存储/ })).toBeVisible();
     await page.getByRole("button", { name: /加入权限分组/ }).click();
     await page.getByRole("link", { name: /运维/ }).click();
 
-    await expect(page.getByRole("heading", { name: "调整 运维" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "一次调整多个" })).toBeVisible();
     await expect(page).toHaveURL(/mode=add/);
     await expect(page).toHaveURL(/return_to=/);
     await expect(page.locator(".selection-row", { hasText: "db-1" }).locator("input")).toBeChecked();
     await expect(page).toHaveURL(/return_to=%2Fui%2Fservers%2F%3Fquery%3Ddb/);
     await expect(page.getByText("新增 1 台、移除 0 台")).toBeVisible();
-    await page.getByRole("button", { name: "下一步" }).click();
+    await page.getByRole("button", { name: "看看改了什么" }).click();
     await page.getByRole("button", { name: "确认保存授权" }).click();
     // 批量授权完成后回到列表：筛选与选择都保留。
     await expect(page).toHaveURL(/\/ui\/servers\/\?query=db/);

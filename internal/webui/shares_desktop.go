@@ -21,7 +21,7 @@ type ShareDesktopDirectoryPath struct {
 }
 
 // ShareDesktopGuideView 是共享存储桌面手动添加引导的页面数据。这里只读
-// 拓扑与共享登记，不读取机密项值，也没有任何密码入口。
+// 拓扑与共享登记，不读取密码或密钥内容，也没有任何密码入口。
 type ShareDesktopGuideView struct {
 	Detail                *ShareRow
 	DeviceOptions         []ShareDesktopDeviceOption
@@ -102,7 +102,7 @@ func (h *handler) handleShareDesktopGuide(w http.ResponseWriter, r *http.Request
 	case view.SelectedDeviceID == "":
 		view.Plan.Reason = "请先选择这台电脑对应的拓扑设备；如果不能确定，可选择「这台电脑不在拓扑里」。"
 	case !providerFound:
-		view.Plan.Reason = "共享存储提供方设备不在网络拓扑里，无法推算地址。"
+		view.Plan.Reason = "共享存储网络硬盘不在网络拓扑里，无法推算地址。"
 	default:
 		view.Plan = shareaddress.PlanDesktopAddresses(
 			providerMemberships, desktopMemberships, !view.DesktopNotInTopology,

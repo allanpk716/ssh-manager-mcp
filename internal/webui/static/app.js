@@ -127,6 +127,56 @@
     submit.disabled = note.value.trim() === "";
   }
 
+  // 共享存储新建页：把 Windows 网络路径或 smb:// 地址拆成「地址」与「共
+  // 享名」两个输入框。无脚本环境由服务端在提交时做同一份解析。
+  function initShareAddressForms() {
+    document.querySelectorAll("[data-share-address-form]").forEach(function (form) {
+      var address = form.querySelector("[data-share-address]");
+      var name = form.querySelector("[data-share-name]");
+      if (address === null || name === null) {
+        return;
+      }
+      function splitAddress() {
+        var value = address.value.trim();
+        if (value === "") {
+          return;
+        }
+        var rest = value;
+        if (value.slice(0, 2) === "\\\\") {
+          rest = value.slice(2);
+        } else if (value.slice(0, 6).toLowerCase() === "smb://") {
+          rest = value.slice(6);
+        }
+        var parts = rest.split(/[\\/]+/).filter(function (part) {
+          return part.trim() !== "";
+        });
+        if (parts.length >= 2) {
+          address.value = parts[0];
+          name.value = parts[1];
+        }
+      }
+      address.addEventListener("input", splitAddress);
+      splitAddress();
+    });
+  }
+
+  // 密码输入框的「显示」按钮只改变本页输入框类型，不发送请求，也不保存
+  // 明文状态。
+  function initResourcePasswordToggles() {
+    document.querySelectorAll("[data-password-toggle]").forEach(function (button) {
+      var input = button.parentElement.querySelector("[data-resource-password]");
+      if (input === null) {
+        return;
+      }
+      button.addEventListener("click", function () {
+        var visible = input.type === "text";
+        input.type = visible ? "password" : "text";
+        button.textContent = visible ? "显示" : "隐藏";
+        button.setAttribute("aria-pressed", visible ? "false" : "true");
+      });
+    });
+  }
+
   function initRequiredNoteForms() {
     document.querySelectorAll("[data-required-note-form]").forEach(function (form) {
       var note = form.querySelector("[data-required-note]");
@@ -1291,6 +1341,8 @@
     }
   });
   updateAllShareScopeWarnings();
+  initShareAddressForms();
+  initResourcePasswordToggles();
   initRequiredNoteForms();
   initJoinForms();
   // 服务器详情分区编辑弹层：打开时聚焦第一个控件并限制焦点；Escape 与遮

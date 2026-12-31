@@ -133,7 +133,7 @@ func TestShareRevokeOutOfScopeEntryCleansRemoteWithoutChangingScope(t *testing.T
 
 	detail := body(t, fixture.handler.do(http.MethodGet, "/ui/shares/"+fixture.shareID, nil))
 	for _, want := range []string{
-		"已移出范围、远端可能仍有配置",
+		"已移出范围、远端可能有残留",
 		"linux-web",
 		"最近登记：已挂载，且已有 sshmgr 挂载配置",
 		`href="` + fixture.revokePath(fixture.linuxID) + `"`,
@@ -466,7 +466,7 @@ func TestShareScopeRemovalPreviewOffersRevokeAndUnmountAfterRecentCheck(t *testi
 
 	views, err := fixture.store.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("读取挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("读取挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	preview := fixture.handler.do(http.MethodPost, "/ui/secrets/authorization/preview", url.Values{
 		"csrf_token": {csrfToken(t, fixture.handler)},
@@ -588,7 +588,7 @@ func TestAuthorityShareRevokePasswordChangeRequiresReverifyAndHidesValue(t *test
 	}
 	views, err := fixture.store.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("读取挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("读取挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	oldPassword := []byte("DATASETS_MOUNT_PASSWORD-value-不回显")
 	newPassword := []byte("new-password-\x00-'\"-密码")
@@ -645,7 +645,7 @@ func TestAuthorityShareRevokePasswordChangeRequiresReverifyAndHidesValue(t *test
 	for _, want := range []string{
 		"撤销授权完成", "已更换共享密码",
 		"仍可挂载的 Linux 与 macOS 服务器：linux-worker",
-		"这些服务器需要 agent 按新版本号重新挂载",
+		"这些服务器需要 AI 助手按新版本号重新挂载",
 		"桌面手动连接也需要更新密码",
 		"远端持久配置已删除，现有挂载保留",
 	} {

@@ -2,11 +2,13 @@ package webuishares
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
 	"ssh-manager-mcp/internal/sharemanage"
+	"ssh-manager-mcp/internal/sharemount"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
 )
@@ -196,7 +198,7 @@ func (s *shareRemoteTaskStore) runMount(
 	if err != nil {
 		s.tasks.update(task.ID, func(task *webui.ShareRemoteTaskStatus) {
 			task.State = webui.ShareTaskError
-			task.Message = err.Error()
+			task.Help, task.TechnicalDetail = shareMountFailureHelp(err)
 		})
 		return
 	}
@@ -212,6 +214,33 @@ func (s *shareRemoteTaskStore) runMount(
 		}
 	})
 	s.recordLatestMount(request.ShareID, result)
+}
+
+// shareMountFailureHelp 把挂载失败分成「怎么处理」和「技术细节」。技术细
+// 节可能包含远端命令输出，但不含共享密码；页面把它收进折叠区。
+func shareMountFailureHelp(err error) (string, string) {
+	technical := ""
+	if err != nil {
+		technical = err.Error()
+	}
+	var failure *sharemount.MountFailure
+	if !errors.As(err, &failure) {
+		return "挂载失败。请稍后重试；需要排查时展开技术细节。", technical
+	}
+	switch failure.Class {
+	case sharemount.MountClassMissingSudo:
+		return "这台服务器还没保存 sudo 密码。先在服务器详情里设置 sudo 密码，再点「挂上」。", technical
+	case sharemount.MountClassMissingSoftware:
+		return "Linux 服务器还没安装 cifs-utils。请先安装：Debian/Ubuntu 用 sudo apt install cifs-utils，Fedora 用 sudo dnf install cifs-utils。", technical
+	case sharemount.MountClassProtocolFailed:
+		return "通常是用户名或密码不对，也可能是网络硬盘的 445 端口连不上。请核对账号密码，并确认服务器能访问这台网络硬盘。", technical
+	case sharemount.MountClassNoDevice:
+		return "这台服务器和网络硬盘没有共同网络。回到共享存储详情，检查登记的地址和网络。", technical
+	case sharemount.MountClassSSHError:
+		return "SSH 连接失败。先确认这台服务器仍然可以连接，再重试。", technical
+	default:
+		return "挂载失败。按页面提示处理后重试；需要排查时展开技术细节。", technical
+	}
 }
 
 // recordLatestMount 把一次成功的单台挂载登记进最近现场状态表。成功挂载

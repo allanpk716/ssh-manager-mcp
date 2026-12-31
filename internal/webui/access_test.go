@@ -96,6 +96,13 @@ func (s *stubAccessStore) AddProfile(name string, source AccessWriteSource) (str
 	return "new-profile", nil
 }
 
+func (s *stubAccessStore) AddProfileWithServers(name string, serverIDs []string, source AccessWriteSource) (string, error) {
+	s.addName = name
+	s.addSrc = source
+	s.grantDesired = append([]string(nil), serverIDs...)
+	return "new-profile", nil
+}
+
 func (s *stubAccessStore) DeleteProfile(id string, source AccessWriteSource) (*AccessProfileInUse, error) {
 	s.deleteID = id
 	s.deleteSrc = source
@@ -386,7 +393,7 @@ func TestProfilePageListsGrantsAndReferences(t *testing.T) {
 		t.Fatalf("权限分组（Profile）页状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
-		"运维", "1 台服务器", "1 个电脑",
+		"运维", "1 台服务器", "1 台电脑", "新建分组",
 		`href="/ui/authorization/profiles/profile-1"`, `value="profile-1"`,
 		`<button type="submit" class="danger-link">删除</button>`,
 	} {

@@ -44,22 +44,24 @@ func (s *MountShareSnapshotSyncer) SyncBeforeMount(ctx context.Context) (int64, 
 		return 0, fmt.Errorf("拉取凭据没有固定证书，拒绝明文查询快照修订号")
 	}
 	remoteRevision, _, err := querySnapshotVersion(ctx, s.cred.URL, code, pin, LazyPullTimeout)
-	if err != nil {
+	if err != nil && !errors.Is(err, errSnapshotVersionUnauthorized) {
 		return 0, err
 	}
-	localRevision, present, err := cachedSnapshotRevision(s.instance)
-	if err != nil {
-		return 0, err
-	}
-	if present && localRevision >= remoteRevision {
-		return remoteRevision, nil
+	if err == nil {
+		localRevision, present, cerr := cachedSnapshotRevision(s.instance)
+		if cerr != nil {
+			return 0, cerr
+		}
+		if present && localRevision >= remoteRevision {
+			return remoteRevision, nil
+		}
 	}
 	if _, err := DoPull(s.cred.URL, code, pin, PullOpts{
 		Timeout: LazyPullTimeout, StatusOut: os.Stderr, Instance: s.instance, Context: ctx,
 	}); err != nil {
 		if errors.Is(err, ErrCacheQuarantined) {
 			// 与到期保鲜同一语义：权威端销毁缓存材料后，本进程不再自动拉取。
-			cacheQuarantinedFlag = true
+			markCacheQuarantined()
 		}
 		return 0, err
 	}
@@ -67,8 +69,11 @@ func (s *MountShareSnapshotSyncer) SyncBeforeMount(ctx context.Context) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	if !present || syncedRevision < remoteRevision {
+	if !present || (remoteRevision > 0 && syncedRevision < remoteRevision) {
 		return 0, fmt.Errorf("挂载前同步后缓存修订号仍落后（权威端 %d，本地 %d）", remoteRevision, syncedRevision)
+	}
+	if remoteRevision == 0 {
+		remoteRevision = syncedRevision
 	}
 	return remoteRevision, nil
 }

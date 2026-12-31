@@ -852,7 +852,7 @@ func newMountShareFixture(t *testing.T, options ...func(*mountShareFixtureSetup)
 		option(&setup)
 	}
 	seed := seedMountShareVault(t, setup)
-	serverFace, tunnels, tasks, err := NewServer(seed.store, seed.profileID, "project-test")
+	serverFace, tunnels, tasks, err := newServerWithProject(t, seed.store, seed.profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}

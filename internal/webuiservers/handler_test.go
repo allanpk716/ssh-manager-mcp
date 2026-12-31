@@ -617,7 +617,7 @@ func TestHandlerDeletePreviewIncludesSharedStorageAndRecords(t *testing.T) {
 	pageBody := integrationBody(t, page)
 	for _, want := range []string{
 		"这台服务器不再可挂载的共享存储", "datasets", "scratch",
-		"会随之删除的下发记录", "2 条", "/etc/app/config.yml", "/etc/app/worker.yml",
+		"会随之删除的写入记录", "2 条", "/etc/app/config.yml", "/etc/app/worker.yml",
 	} {
 		if !strings.Contains(pageBody, want) {
 			t.Fatalf("删除预览页缺少 %q：\n%s", want, pageBody)

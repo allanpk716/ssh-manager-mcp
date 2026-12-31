@@ -11,7 +11,7 @@ import (
 )
 
 // TestShareScopePreviewListsImpactByShareName 覆盖共享存储详情页进入的可
-// 挂载范围预览：保留机密项与服务器清单，同时按共享名逐行列出每处共享
+// 挂载范围预览：保留密码、密钥与服务器清单，同时按共享名逐行列出每处共享
 // 各自新增或失去的服务器；确认后仍按共享名展示。
 func TestShareScopePreviewListsImpactByShareName(t *testing.T) {
 	st := newIntegrationStore(t)
@@ -43,7 +43,7 @@ func TestShareScopePreviewListsImpactByShareName(t *testing.T) {
 	}
 	views, err := st.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("准备挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	h := newIntegrationHandler(t, st)
@@ -66,7 +66,7 @@ func TestShareScopePreviewListsImpactByShareName(t *testing.T) {
 	for _, want := range []string{
 		"新增 1 个授权，移除 1 个授权。",
 		"按共享名列出的影响面",
-		"同一个挂载密码机密项驱动多处共享存储时，下面逐个列出每处共享各自新增或失去的服务器条目。",
+		"同一个挂载密码驱动多处共享存储时，下面逐个列出每处共享各自新增或失去的服务器条目。",
 		`<tr><td>DATASET_PASSWORD</td><td>db-1 </td><td>linux-web </td></tr>`,
 		`<tr><td>datasets</td><td>db-1 </td><td>linux-web </td></tr>`,
 		`<tr><td>scratch</td><td>db-1 </td><td>linux-web </td></tr>`,

@@ -217,23 +217,23 @@ func TestSoftwareInventoryRootShowsDeviceCardsFiltersAndSearch(t *testing.T) {
 		t.Fatalf("搜索条件应与设备列表一致：%+v", source.searchFilter)
 	}
 	for _, wanted := range []string{
-		"<h1>软件清单</h1>", "先看设备，再用全局搜索跨设备找软件。",
+		"<h1>软件清单</h1>", "查一个软件", "更多条件",
 		`action="/ui/software-inventory/"`, `name="query"`, `value="openssl"`,
 		`name="exact_version"`, `value="3.0.2-0ubuntu1.18"`,
 		`name="site"`, `value="公司"`, `selected`, `name="network"`, `value="总部物理局域网"`,
-		"物理局域网", "虚拟局域网", "设备清单", "工作站", "Ubuntu 24.04.1 LTS",
-		"Linux 内核 6.8.0-49-generic", "重点软件", "<dd>4</dd>", "全部软件", "<dd>6</dd>",
-		"未识别进程", "<dd>1</dd>", "采集时间", "2026-11-20 09:30:00", "正常", "立即采集",
-		"跨设备搜索结果", "openssl-service", "全部软件包（1 条，默认折叠）", "展开全部软件包",
+		"物理局域网", "虚拟局域网", "服务器", "工作站", "Ubuntu 24.04.1 LTS",
+		"Linux 内核 6.8.0-49-generic", "软件数量", "<dd>6</dd>",
+		"待装安全更新", "上次检查", "再查一遍",
+		"搜索结果（2 条）", "openssl-service", `<th scope="col">来源</th>`, "实测",
 		`href="/ui/software-inventory/export?query=openssl&amp;exact_version=3.0.2-0ubuntu1.18&amp;site=%E5%85%AC%E5%8F%B8&amp;network=%E6%80%BB%E9%83%A8%E7%89%A9%E7%90%86%E5%B1%80%E5%9F%9F%E7%BD%91"`,
-		"导出当前筛选",
+		"导出表格文件（CSV）", "全部查一遍", "自动检查", "单机版现在不会自动查",
 	} {
 		if !strings.Contains(body, wanted) {
 			t.Fatalf("软件清单首页缺少 %q：\n%s", wanted, body)
 		}
 	}
 	if strings.Contains(body, "<details open") {
-		t.Fatalf("全部软件包应默认折叠：\n%s", body)
+		t.Fatalf("更多条件与自动检查应默认折叠：\n%s", body)
 	}
 }
 
@@ -266,6 +266,62 @@ func TestSoftwareInventoryWindowsSummaryWithoutKernel(t *testing.T) {
 	deviceBody := readResponseBody(t, doGetWithCookie(t, handler, cookie, devicePath))
 	if !strings.Contains(deviceBody, "Windows 10 Pro 22H2") || strings.Contains(deviceBody, "；-") {
 		t.Fatalf("Windows 设备详情应只显示系统版本：\n%s", deviceBody)
+	}
+}
+
+func TestSoftwareInventoryHomeDistinguishesNeverCheckedAndStale(t *testing.T) {
+	lastWeek := time.Now().AddDate(0, 0, -8)
+	source := &stubSoftwareInventorySource{
+		devices: []SoftwareInventoryDeviceSummary{
+			{Name: "新服务器", Status: SoftwareInventoryStatus{Managed: true, NeverCollected: true}},
+			{Name: "旧服务器", Status: SoftwareInventoryStatus{Managed: true, LastSuccessAt: &lastWeek}},
+		},
+	}
+	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, source)
+	body := readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/software-inventory/"))
+	for _, want := range []string{
+		"还没查过", ">现在查</button>", "8 天前查的，可能已经变了", ">再查一遍</button>",
+		"单机版现在不会自动查", "管理页面开着也不会",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("软件清单首页缺少 %q：\n%s", want, body)
+		}
+	}
+}
+
+func TestSoftwareInventoryDevicesPutUnmanagedLast(t *testing.T) {
+	got := sortSoftwareInventoryDevices([]SoftwareInventoryDeviceSummary{
+		{Name: "网络硬盘", Status: SoftwareInventoryStatus{Managed: false}},
+		{Name: "网页服务器", Status: SoftwareInventoryStatus{Managed: true}},
+		{Name: "数据库", Status: SoftwareInventoryStatus{Managed: true}},
+		{Name: "备份硬盘", Status: SoftwareInventoryStatus{Managed: false}},
+	})
+	want := []string{"网页服务器", "数据库", "网络硬盘", "备份硬盘"}
+	for i, name := range want {
+		if got[i].Name != name {
+			t.Fatalf("设备顺序不符，第 %d 个应是 %q，实际 %q：\n%+v", i, name, got[i].Name, got)
+		}
+	}
+}
+
+func TestSoftwareInventorySearchEmptyExplainsUncheckedDevices(t *testing.T) {
+	source := &stubSoftwareInventorySource{
+		devices: []SoftwareInventoryDeviceSummary{
+			{Name: "已查服务器", Status: SoftwareInventoryStatus{Managed: true}},
+			{Name: "新服务器", Status: SoftwareInventoryStatus{Managed: true, NeverCollected: true}},
+		},
+	}
+	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, source)
+	response := doGetWithCookie(t, handler, cookie, "/ui/software-inventory/?query=nginx")
+	body := readResponseBody(t, response)
+	if !strings.Contains(body, "已查过的服务器里没有装它；还有 1 台服务器还没查过。") {
+		t.Fatalf("搜索为空时应说明还有服务器没查过：\n%s", body)
+	}
+
+	source.devices = source.devices[:1]
+	body = readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/software-inventory/?query=nginx"))
+	if !strings.Contains(body, "没有服务器装了它。") {
+		t.Fatalf("全部查过且无结果时应说明没有服务器装了它：\n%s", body)
 	}
 }
 
@@ -344,7 +400,7 @@ func TestSoftwareInventoryExportSingleDevice(t *testing.T) {
 	deviceBody := readResponseBody(t, devicePage)
 	if !strings.Contains(deviceBody,
 		`href="/ui/software-inventory/export?device=%E5%B7%A5%E4%BD%9C%E7%AB%99"`) ||
-		!strings.Contains(deviceBody, "导出这台设备") {
+		!strings.Contains(deviceBody, "导出表格文件（CSV）") {
 		t.Fatalf("设备详情缺少单台设备导出入口：\n%s", deviceBody)
 	}
 
@@ -449,7 +505,7 @@ func TestSoftwareInventoryNavigationUsesMeasuredDeviceSummary(t *testing.T) {
 	if strings.Contains(moreBody, "2 项需要处理") || strings.Contains(moreBody, "项需要处理") {
 		t.Fatalf("单机“更多”折叠摘要不应制造待处理数量焦虑：\n%s", moreBody)
 	}
-	if !strings.Contains(moreBody, "软件清单") || !strings.Contains(moreBody, "查看服务器上装了哪些软件") {
+	if !strings.Contains(moreBody, "软件清单") || !strings.Contains(moreBody, "查每台服务器装了什么、什么版本") {
 		t.Fatalf("单机“更多”仍应保留软件清单入口：\n%s", moreBody)
 	}
 }
@@ -585,6 +641,9 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 		History: []SoftwareInventoryChange{{
 			OccurredAt: collectedAt, KindLabel: "版本变化", CategoryLabel: "系统包",
 			Name: "curl", OldValue: "8.8.0-1", NewValue: "8.9.1-1ubuntu2",
+		}, {
+			OccurredAt: collectedAt, KindLabel: "新增", CategoryLabel: "未识别进程",
+			Name: "unknown-gateway", NewValue: "无",
 		}},
 	}}
 	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, source)
@@ -596,22 +655,22 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 	}
 	for _, wanted := range []string{
 		"<h1>工作站 · 软件清单</h1>",
-		"系统与内核", "Ubuntu 24.04.1 LTS；Linux 内核 6.8.0-49-generic",
-		"重点软件", "全部软件", "未识别进程",
-		"未使用镜像",
-		"待装安全更新", "2 个（缓存于 2026-11-20 09:00）",
-		"采集时间", "2026-11-01 10:30:00", "采集失败", "清单过期", "连接超时",
-		"0.0.0.0:80/tcp", "监听所有地址",
+		"概况", "常用软件", "对外开放的端口", "全部软件", "变化记录", "高级采集设置",
+		"Ubuntu 24.04.1 LTS；Linux 内核 6.8.0-49-generic",
+		"不再使用的容器镜像",
+		"待装安全更新", "2 个（缓存于 2026-11-20 09:00）", "上次检查", "没查成：连接超时",
+		"80/tcp", "谁都能连",
 		"nginx", "1.25.3", "sha256:abcdef", "容器名", "gateway", "运行中",
-		"镜像能否从公开仓库拉取", "可公开拉取", "0.0.0.0:8080/tcp", "已停止", "trainer-old",
+		"镜像能否从公开仓库拉取", "可公开拉取", "8080/tcp", "已停止", "trainer-old",
 		"NVIDIA 显卡驱动", "550.120",
-		"系统包（2 条，默认折叠）", "curl", "openssh-client",
-		"未识别", "gateway", "/opt/gateway/gateway", "8123", "127.0.0.1:8443/tcp", "仅本机",
+		"系统包（2 条）", "curl", "openssh-client",
+		"gateway", "/opt/gateway/gateway", "8123", "8443/tcp", "只有本机能连",
 		`<span class="missing-version-badge">缺版本</span>`,
-		"版本变化", "8.8.0-1", "8.9.1-1ubuntu2",
-		"立即采集",
-		`id="software-inventory-advanced"`, "高级采集设置", "中心机", "笔记本电脑",
-		"web-1", "db-1", "允许用 sudo 采集", "最近 5 分钟内重新验证管理密码",
+		"版本变化 · curl", "8.8.0-1", "8.9.1-1ubuntu2",
+		"新增 · unknown-gateway", "<dt>类别</dt><dd>程序</dd>",
+		"再查一遍",
+		"自动查由哪台机器执行", "本机", "笔记本电脑",
+		"web-1", "db-1", "用 sudo 密码查看更多软件", "最近 5 分钟内重新验证管理密码",
 	} {
 		if !strings.Contains(body, wanted) {
 			t.Fatalf("设备清单页缺少 %q：\n%s", wanted, body)
@@ -619,7 +678,7 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 	}
 	previous := -1
 	for _, label := range []string{
-		"操作系统与内核", "监听程序", "容器", "驱动与固件", "系统包",
+		"概况", "常用软件", "对外开放的端口", "全部软件", "变化记录",
 	} {
 		position := strings.Index(body, "<h2>"+label)
 		if position < 0 || position < previous {
@@ -627,13 +686,13 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 		}
 		previous = position
 	}
-	if !strings.Contains(body, `<details id="software-inventory-advanced">`) {
+	if !strings.Contains(body, `id="software-inventory-advanced"`) {
 		t.Fatalf("高级采集设置应默认折叠（不带 open 属性）：\n%s", body)
 	}
 	if strings.Contains(body, "<details open") {
 		t.Fatalf("默认视图不应有展开的折叠区：\n%s", body)
 	}
-	for _, forbidden := range []string{"声明", "认领", "草稿", "待办", "对不上", "待确认暴露"} {
+	for _, forbidden := range []string{"声明", "认领", "草稿", "待办", "对不上", "待确认暴露", "未识别进程"} {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("设备清单页不应出现 %q：\n%s", forbidden, body)
 		}
@@ -641,7 +700,7 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 }
 
 // TestSoftwareInventoryDevicePageShowsUnknownPendingSecurityUpdates 钉住
-// 未知口径：Linux 缓存不可读或没有包管理器时显示「未知」，不能显示 0。
+// 未知口径：Linux 缓存不可读或没有包管理器时说明原因，不能显示 0。
 func TestSoftwareInventoryDevicePageShowsUnknownPendingSecurityUpdates(t *testing.T) {
 	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
 		Name:   "嵌入式板",
@@ -656,13 +715,74 @@ func TestSoftwareInventoryDevicePageShowsUnknownPendingSecurityUpdates(t *testin
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("设备清单页状态码 = %d，应为 200：\n%s", response.StatusCode, body)
 	}
-	if !strings.Contains(body, "待装安全更新") || !strings.Contains(body, "未知") {
-		t.Fatalf("设备清单页应显示待装安全更新未知：\n%s", body)
+	if !strings.Contains(body, "待装安全更新") ||
+		!strings.Contains(body, "还没查到（这次采集没有给出待装更新数量）") {
+		t.Fatalf("设备清单页应说明待装安全更新未知的原因：\n%s", body)
+	}
+}
+
+func TestSoftwareInventoryDevicePageMergesUnknownProcessPorts(t *testing.T) {
+	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
+		Name:    "工作站",
+		Status:  SoftwareInventoryStatus{Managed: true},
+		Summary: SoftwareInventoryDeviceSummary{Name: "工作站", AllSoftwareCount: 1},
+		Groups: []SoftwareInventoryGroup{{
+			CategoryLabel: "监听程序",
+			Items: []SoftwareInventoryItem{{
+				CategoryLabel: "未识别进程", ItemCategoryCode: "unidentified_process",
+				MissingVersion: true,
+				ListeningPorts: []SoftwareInventoryPort{
+					{Port: 8443, Protocol: "tcp", ExposureLabel: "仅本机"},
+					{Port: 8444, Protocol: "tcp", ExposureLabel: "仅本机"},
+				},
+			}},
+		}},
+	}}
+	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, source)
+	body := readResponseBody(t, doGetWithCookie(
+		t, handler, cookie, "/ui/software-inventory/devices?device="+url.QueryEscape("工作站"),
+	))
+	if !strings.Contains(body, "有 2 个端口看不到是哪个程序，给这台服务器设置 sudo 密码后可以看到。") {
+		t.Fatalf("未知程序端口应合并成一条说明：\n%s", body)
+	}
+	if strings.Contains(body, "未识别进程") || strings.Contains(body, "进程名不可见") {
+		t.Fatalf("未知程序端口不应逐条重复未识别进程：\n%s", body)
+	}
+}
+
+func TestSoftwareInventoryDevicePageFiltersAndGroupsHistory(t *testing.T) {
+	at := time.Date(2026, 11, 1, 10, 30, 0, 0, time.Local)
+	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
+		Name:    "工作站",
+		Status:  SoftwareInventoryStatus{Managed: true},
+		Summary: SoftwareInventoryDeviceSummary{Name: "工作站", AllSoftwareCount: 3},
+		Groups: []SoftwareInventoryGroup{
+			{CategoryLabel: "系统包", SystemPackages: true, Items: []SoftwareInventoryItem{
+				{Name: "curl", Version: "8.9", Source: "实测", CollectedAt: &at},
+				{Name: "nginx", Version: "1.25", Source: "实测", CollectedAt: &at},
+			}},
+		},
+		History: []SoftwareInventoryChange{
+			{OccurredAt: at, KindLabel: "新增", CategoryLabel: "系统包", Name: "curl", NewValue: "8.9"},
+			{OccurredAt: at, KindLabel: "新增", CategoryLabel: "系统包", Name: "nginx", NewValue: "1.25"},
+		},
+	}}
+	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, source)
+	body := readResponseBody(t, doGetWithCookie(
+		t, handler, cookie,
+		"/ui/software-inventory/devices?device="+url.QueryEscape("工作站")+"&all_software=curl",
+	))
+	if !strings.Contains(body, "按软件名或版本过滤") || !strings.Contains(body, `value="curl"`) ||
+		!strings.Contains(body, "curl") || !strings.Contains(body, "新增 2 个软件") {
+		t.Fatalf("全部软件过滤与变化记录分组不符：\n%s", body)
+	}
+	if !strings.Contains(body, "系统包（1 条）") || strings.Contains(body, "系统包（2 条）") {
+		t.Fatalf("全部软件过滤后应只显示一条软件：\n%s", body)
 	}
 }
 
 // TestSoftwareInventoryCollectStartsSingleDeviceRoundAndRedirects 验证设
-// 备页单台「立即采集」改为发起只含这一台设备的后台采集轮次并立即跳转
+// 备页单台「现在查」改为发起只含这一台设备的后台采集轮次并立即跳转
 // 进度页。
 func TestSoftwareInventoryCollectStartsSingleDeviceRoundAndRedirects(t *testing.T) {
 	source := &stubSoftwareInventorySource{
@@ -682,16 +802,16 @@ func TestSoftwareInventoryCollectStartsSingleDeviceRoundAndRedirects(t *testing.
 	responseBody := readResponseBody(t, response)
 	if response.StatusCode != http.StatusSeeOther ||
 		response.Header.Get("Location") != "/ui/software-inventory/round" {
-		t.Fatalf("单台立即采集应跳到进度页，状态码=%d Location=%s：%s",
+		t.Fatalf("单台现在查应跳到进度页，状态码=%d Location=%s：%s",
 			response.StatusCode, response.Header.Get("Location"), responseBody)
 	}
 	if !source.startRoundCalled || source.startRoundDevice != "工作站" ||
 		source.startRoundAddress != "198.51.100.9" {
-		t.Fatalf("单台立即采集应把设备与来源地址交给来源接口发起轮次：%+v", source)
+		t.Fatalf("单台现在查应把设备与来源地址交给来源接口发起轮次：%+v", source)
 	}
 }
 
-// TestSoftwareInventoryCollectDeviceNotFound 验证设备不存在时单台立即采集
+// TestSoftwareInventoryCollectDeviceNotFound 验证设备不存在时单台现在查
 // 返回整页 404 错误。
 func TestSoftwareInventoryCollectDeviceNotFound(t *testing.T) {
 	source := &stubSoftwareInventorySource{
@@ -744,9 +864,9 @@ func TestSoftwareInventoryDeviceCollectorSettings(t *testing.T) {
 		t.Fatalf("采集执行者校验失败应返回 400，实际 %d：\n%s", rejected.StatusCode, rejectedBody)
 	}
 	for _, wanted := range []string{
-		`<details id="software-inventory-advanced" open>`,
+		`id="software-inventory-advanced" open`,
 		`value="missing" selected`, `value="web-1" selected`,
-		"不是有效的活动设备码",
+		"不是有效的已加入的电脑",
 	} {
 		if !strings.Contains(rejectedBody, wanted) {
 			t.Fatalf("采集执行者错误页缺少 %q：\n%s", wanted, rejectedBody)
@@ -768,7 +888,7 @@ func TestSoftwareInventoryDeviceCollectorSettings(t *testing.T) {
 	}
 	resultPage := doGetWithCookie(t, handler, cookie, applied.Header.Get("Location"))
 	resultBody := readResponseBody(t, resultPage)
-	if !strings.Contains(resultBody, "采集执行者已登记。") {
+	if !strings.Contains(resultBody, "采集设置已保存。") {
 		t.Fatalf("设备页应显示采集执行者登记提示：\n%s", resultBody)
 	}
 	if source.collectorForm.Device != "工作站" || source.collectorForm.Collector != "" ||
@@ -800,7 +920,7 @@ func TestSoftwareInventoryDeviceSudoSettings(t *testing.T) {
 		t.Fatalf("sudo 设置校验失败应返回 400，实际 %d：\n%s", rejected.StatusCode, rejectedBody)
 	}
 	if !strings.Contains(rejectedBody, `id="software-inventory-advanced" open`) ||
-		!strings.Contains(rejectedBody, "服务器条目 &#34;missing&#34; 不存在") {
+		!strings.Contains(rejectedBody, "服务器登录信息 &#34;missing&#34; 不存在") {
 		t.Fatalf("sudo 错误页应展开高级区并显示原因：\n%s", rejectedBody)
 	}
 	if !source.sudoCalled || source.sudoServer != "missing" {
@@ -919,8 +1039,8 @@ func postSoftwareInventoryForm(
 	return recorder.Result()
 }
 
-// TestSoftwareInventoryTemplatesUseMobileCards 固定手机可读性要求：各清
-// 单页不使用裸表格，记录一律是带字段名的卡片。
+// TestSoftwareInventoryTemplatesUseMobileCards 固定手机可读性要求：搜索
+// 表格放在自己的滚动容器里，其余记录仍是带字段名的卡片。
 func TestSoftwareInventoryTemplatesUseMobileCards(t *testing.T) {
 	contents, err := templateContents()
 	if err != nil {
@@ -933,7 +1053,11 @@ func TestSoftwareInventoryTemplatesUseMobileCards(t *testing.T) {
 		if !ok {
 			t.Fatalf("模板 %s 不存在", name)
 		}
-		if strings.Contains(body, "<table") {
+		if name == "softwareinventory.tmpl" {
+			if !strings.Contains(body, `class="inventory-table-wrap"`) {
+				t.Fatalf("软件清单搜索表格应放在滚动容器里：%s", body)
+			}
+		} else if strings.Contains(body, "<table") {
 			t.Fatalf("软件清单模板 %s 不得使用表格：%s", name, body)
 		}
 		if !strings.Contains(body, "field-list") {

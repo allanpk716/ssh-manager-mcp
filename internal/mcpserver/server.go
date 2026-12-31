@@ -128,7 +128,8 @@ var authorityTools = func() []string {
 	return out
 }()
 
-// NewServer builds an MCP server whose tools are scoped to profileID and
+// NewServer builds an MCP server whose tools re-read the project's current
+// permission group from the store on every call and
 // attribute exec_command / download_file / upload_file / forward_port /
 // close_port / exec_background audit rows to projectID. The returned
 // TunnelManager owns the long-lived SSH clients + listeners opened by
@@ -138,7 +139,8 @@ var authorityTools = func() []string {
 // tasks are reaped when the agent disconnects.
 //
 // The tools are bound to a FIXED store. Hot-reloading callers (mcp --cache)
-// use NewServerFromSource instead.
+// use NewServerFromSource instead. The second parameter is accepted for
+// compatibility with existing callers and is not retained by the returned server.
 func NewServer(st *store.Store, profileID, projectID string) (*mcp.Server, *TunnelManager, *TaskManager, error) {
 	return NewServerFromSource(func() *store.Store { return st }, profileID, projectID, nil, nil)
 }
@@ -146,7 +148,9 @@ func NewServer(st *store.Store, profileID, projectID string) (*mcp.Server, *Tunn
 // NewServerFromSource 接受可替换的 store 来源：通用工具包装层每次调用只求值
 // 一次 storeFn，并把同一个 store 经 context 传给处理器。这样热加载调用方
 // （mcp --cache）可以在两次调用之间原子换掉底层 store，而不需要重建 MCP
-// 服务或拆除隧道与后台任务。storeFn 必须并发安全，且不能返回空值。
+// 服务或拆除隧道与后台任务。工具会在每次调用时用同一个仓库指针重新读
+// 项目编号当前绑定的权限分组；第二个参数仅为兼容既有调用方保留，不参
+// 与长期保存。storeFn 必须并发安全，且不能返回空值。
 //
 // hkFn 是主机密钥存储提供者（Plan 48 §2.2）：每个会拨号的工具都在调用时
 // 取得它并传入首次信任路径。nil 表示 vault 模式：通用包装层直接使用本次
@@ -230,7 +234,14 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, ListServersOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			servers, err := ListServersForProfile(st, profileID)
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{
+					IsError: true,
+					Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}},
+				}, ListServersOutput{Servers: []ServerInfo{}}, nil
+			}
+			servers, err := ListServersForProfile(st, currentProfileID)
 			if err != nil {
 				return nil, ListServersOutput{}, err
 			}
@@ -245,7 +256,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in ExecCommandInput) (*mcp.CallToolResult, ExecOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := ExecCommandForProfile(ctx, st, projectID, profileID, in.ServerID, in.Command, in.Sudo, time.Duration(in.TimeoutSeconds)*time.Second, ExecConfirmation{Code: in.ConfirmationCode, Reason: in.ConfirmationReason}, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, ExecOutput{}, nil
+			}
+			out, err := ExecCommandForProfile(ctx, st, projectID, currentProfileID, in.ServerID, in.Command, in.Sudo, time.Duration(in.TimeoutSeconds)*time.Second, ExecConfirmation{Code: in.ConfirmationCode, Reason: in.ConfirmationReason}, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				// Surface the error to the agent as a tool error (IsError), not a transport error.
 				return &mcp.CallToolResult{
@@ -264,7 +279,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in ListSecretsInput) (*mcp.CallToolResult, any, error) {
 			st := storeFromContext(ctx, storeFn)
-			text, err := ListSecretsTextForProfile(st, profileID, in.Query, in.Server)
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil, nil
+			}
+			text, err := ListSecretsTextForProfile(st, currentProfileID, in.Query, in.Server)
 			if err != nil {
 				return &mcp.CallToolResult{
 					IsError: true,
@@ -284,7 +303,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in ProbeConnectivityInput) (*mcp.CallToolResult, any, error) {
 			st := storeFromContext(ctx, storeFn)
-			text, err := ProbeConnectivityForProfile(ctx, st, projectID, profileID, in.From, in.Targets, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil, nil
+			}
+			text, err := ProbeConnectivityForProfile(ctx, st, projectID, currentProfileID, in.From, in.Targets, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				return &mcp.CallToolResult{
 					IsError: true,
@@ -304,7 +327,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in ListSharesInput) (*mcp.CallToolResult, ListSharesOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := ListSharesForProfile(ctx, st, profileID, in, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, emptyListSharesOutput(), nil
+			}
+			out, err := ListSharesForProfile(ctx, st, currentProfileID, in, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				return &mcp.CallToolResult{
 					IsError: true,
@@ -322,11 +349,15 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in QueryTopologyInput) (*mcp.CallToolResult, any, error) {
 			st := storeFromContext(ctx, storeFn)
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil, nil
+			}
 			var to []string
 			if in.To != nil {
 				to = *in.To
 			}
-			text, err := QueryTopologyForProfile(st, profileID, in.From, to, in.Detail)
+			text, err := QueryTopologyForProfile(st, currentProfileID, in.From, to, in.Detail)
 			if err != nil {
 				return &mcp.CallToolResult{
 					IsError: true,
@@ -346,7 +377,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in DownloadInput) (*mcp.CallToolResult, DownloadOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := DownloadForProfile(ctx, st, projectID, profileID, in.ServerID, in.Path, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, DownloadOutput{}, nil
+			}
+			out, err := DownloadForProfile(ctx, st, projectID, currentProfileID, in.ServerID, in.Path, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				return &mcp.CallToolResult{
 					IsError: true,
@@ -364,8 +399,12 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in MountShareInput) (*mcp.CallToolResult, MountShareOutput, error) {
 			st := storeFromContext(ctx, storeFn)
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, emptyMountShareOutput(), nil
+			}
 			out, err := MountShareForProfile(
-				ctx, st, projectID, profileID, in.Share, in.ServerID,
+				ctx, st, projectID, currentProfileID, in.Share, in.ServerID,
 				toolHostKeyStoreFromContext(ctx), mountSnapshotSyncer, storeFn,
 			)
 			if err != nil {
@@ -385,7 +424,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in UploadInput) (*mcp.CallToolResult, UploadOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := UploadForProfile(ctx, st, projectID, profileID, in.ServerID, in.LocalPath, in.RemotePath, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, UploadOutput{}, nil
+			}
+			out, err := UploadForProfile(ctx, st, projectID, currentProfileID, in.ServerID, in.LocalPath, in.RemotePath, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				return &mcp.CallToolResult{
 					IsError: true,
@@ -403,7 +446,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in ForwardInput) (*mcp.CallToolResult, ForwardOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := ForwardForProfile(ctx, st, projectID, profileID, in.ServerID, in.RemoteHost, in.RemotePort, in.LocalPort, in.ListenHost, tunnels, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, ForwardOutput{}, nil
+			}
+			out, err := ForwardForProfile(ctx, st, projectID, currentProfileID, in.ServerID, in.RemoteHost, in.RemotePort, in.LocalPort, in.ListenHost, tunnels, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				return &mcp.CallToolResult{
 					IsError: true,
@@ -440,7 +487,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in ExecBackgroundInput) (*mcp.CallToolResult, BgStartOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := ExecBackgroundForProfile(ctx, st, projectID, profileID, in.ServerID, in.Command, in.Sudo, in.TimeoutSeconds, tasks, ExecConfirmation{Code: in.ConfirmationCode, Reason: in.ConfirmationReason}, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, BgStartOutput{}, nil
+			}
+			out, err := ExecBackgroundForProfile(ctx, st, projectID, currentProfileID, in.ServerID, in.Command, in.Sudo, in.TimeoutSeconds, tasks, ExecConfirmation{Code: in.ConfirmationCode, Reason: in.ConfirmationReason}, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				// Surface the error to the agent as a tool error (IsError), not a transport error.
 				return &mcp.CallToolResult{
@@ -497,7 +548,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in UploadContentInput) (*mcp.CallToolResult, UploadContentOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := uploadContentForProfile(ctx, st, projectID, profileID, in.ServerID, in.Content, in.RemotePath, in.Encoding, uploadCap, delivery, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, UploadContentOutput{}, nil
+			}
+			out, err := uploadContentForProfile(ctx, st, projectID, currentProfileID, in.ServerID, in.Content, in.RemotePath, in.Encoding, uploadCap, delivery, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, UploadContentOutput{}, nil
 			}
@@ -512,7 +567,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in ExecContextInput) (*mcp.CallToolResult, ExecContextOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := ExecContextForProfile(ctx, st, projectID, profileID, in.ServerID, in.Sudo, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, ExecContextOutput{}, nil
+			}
+			out, err := ExecContextForProfile(ctx, st, projectID, currentProfileID, in.ServerID, in.Sudo, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				// Surface the error to the agent as a tool error (IsError), not a transport
 				// error. The typed output must stay schema-valid: the SDK serializes and
@@ -533,7 +592,11 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 		},
 		func(ctx context.Context, req *mcp.CallToolRequest, in RelayInput) (*mcp.CallToolResult, RelayOutput, error) {
 			st := storeFromContext(ctx, storeFn)
-			out, err := RelayForProfile(ctx, st, tasks, projectID, profileID, in, relayChunk, toolHostKeyStoreFromContext(ctx))
+			currentProfileID, err := sessionProfileID(st, projectID)
+			if err != nil {
+				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, RelayOutput{}, nil
+			}
+			out, err := RelayForProfile(ctx, st, tasks, projectID, currentProfileID, in, relayChunk, toolHostKeyStoreFromContext(ctx))
 			if err != nil {
 				// Surface the error to the agent as a tool error (IsError), not a transport error.
 				return &mcp.CallToolResult{
@@ -597,10 +660,10 @@ func NewServerFromSourceWithDeliveryRecorder(storeFn func() *store.Store, profil
 	// query_software_inventory（票 #185）：两个面都注册。权威端与单机在
 	// inventory 为 nil 时走本地适配层；客户端缓存面注入在线转发器，未注
 	// 入时由保底能力固定报错（见 newCacheBroker）。
-	registerSoftwareInventoryTool(srv, busy, storeFn, hkFn, profileID, inventory)
+	registerSoftwareInventoryTool(srv, busy, storeFn, hkFn, projectID, inventory)
 	// collect_software_inventory（票 #188）同样两个面都注册：本地面直接
 	// 立即采集；客户端面复用同一个注入能力，未实现对应方法时保底报错。
-	registerSoftwareInventoryCollectionTool(srv, busy, storeFn, hkFn, profileID, inventory)
+	registerSoftwareInventoryCollectionTool(srv, busy, storeFn, hkFn, projectID, inventory)
 
 	return srv, tunnels, tasks, nil
 }

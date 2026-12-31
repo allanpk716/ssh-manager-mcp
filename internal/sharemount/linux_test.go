@@ -46,6 +46,73 @@ func TestLinuxMountCommandWritesUserspaceMarkerOptions(t *testing.T) {
 	}
 }
 
+func TestLinuxMountCommandChecksSystemdBeforeMounting(t *testing.T) {
+	command := buildLinuxMountCommand(
+		&models.Server{User: "deploy"},
+		&models.SharedStorage{ID: "share-001", Name: "datasets", Version: 7},
+		[]*Candidate{{Address: "192.0.2.10"}},
+	)
+	systemdCheck := strings.Index(command, "if ! command -v systemctl")
+	cifsCheck := strings.Index(command, "if ! command -v mount.cifs")
+	if systemdCheck < 0 || cifsCheck < 0 || systemdCheck > cifsCheck {
+		t.Fatalf("Linux 固定挂载命令应先检查 systemd 命令再检查 mount.cifs：\n%s", command)
+	}
+}
+
+func TestLinuxMountFailureMessagesGiveRemedies(t *testing.T) {
+	cases := []struct {
+		name     string
+		exitCode int
+		want     string
+	}{
+		{
+			name:     "缺少 CIFS 工具",
+			exitCode: linuxExitMissingCIFS,
+			want:     "缺少 mount.cifs，请先由 owner 安装 cifs-utils",
+		},
+		{
+			name:     "缺少 systemd 管理命令",
+			exitCode: linuxExitMissingSystemd,
+			want:     "缺少 systemctl 或 systemd-escape，不能创建和管理自动挂载；请安装 systemd 或改用支持 systemd 的目标服务器",
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			err := linuxMountExitCodeError(test.exitCode)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("退出码 %d 的错误提示 = %v，应包含 %q", test.exitCode, err, test.want)
+			}
+		})
+	}
+}
+
+func TestMountSudoFailureGivesRemedies(t *testing.T) {
+	cases := []struct {
+		name    string
+		outcome string
+		want    string
+	}{
+		{
+			name:    "密码未设置或不对",
+			outcome: "auth-failed",
+			want:    "sudo 密码未设置或已不正确，请重新保存正确密码后再挂载",
+		},
+		{
+			name:    "sudo 无法启动",
+			outcome: "sudo-start-failed",
+			want:    "sudo 无法启动固定挂载命令，请检查目标服务器的 sudo 权限和 sudo 程序后再挂载",
+		},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			err := mountSudoFailure(&RemoteSudoFailure{Outcome: test.outcome})
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("sudo 失败提示 = %v，应包含 %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestLinuxMountCommandMapsFilesToSSHLoginUser(t *testing.T) {
 	server := &models.Server{User: "deploy"}
 	share := &models.SharedStorage{

@@ -159,7 +159,7 @@ func TestProbeOverlaySummarizesLocalObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	cloudSummary := probeDeviceByID(t, overlay, cloud.ID)
-	if cloudSummary.Status != "no_common_network" || cloudSummary.Note != "无共同网络，未探测" {
+	if cloudSummary.Status != "no_common_network" || cloudSummary.Note != "不在同一个网络，还没检查" {
 		t.Fatalf("无共同网络设备汇总错误：%+v", cloudSummary)
 	}
 }

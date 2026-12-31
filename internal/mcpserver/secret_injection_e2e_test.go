@@ -347,7 +347,7 @@ func TestSecretEnvironmentInjectionBackgroundSurvivesStoreRevocation(t *testing.
 	}
 
 	current := storeA
-	server, tunnels, tasks, err := NewServerFromSource(func() *store.Store { return current }, profileID, "project-test", nil, nil)
+	server, tunnels, tasks, err := newServerFromSourceWithProject(t, func() *store.Store { return current }, profileID, "project-test", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

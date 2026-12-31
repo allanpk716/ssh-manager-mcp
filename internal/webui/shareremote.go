@@ -68,15 +68,17 @@ type ShareRemoteTaskRequest struct {
 
 // ShareRemoteTaskStatus 是进程内远端任务的状态与安全结果。
 type ShareRemoteTaskStatus struct {
-	ID          string
-	Operation   string
-	ShareID     string
-	ShareName   string
-	ServerID    string
-	State       ShareTaskState
-	Message     string
-	CheckResult []ShareCheckResult
-	MountResult *ShareMountResult
+	ID              string
+	Operation       string
+	ShareID         string
+	ShareName       string
+	ServerID        string
+	State           ShareTaskState
+	Message         string
+	Help            string
+	TechnicalDetail string
+	CheckResult     []ShareCheckResult
+	MountResult     *ShareMountResult
 }
 
 // ShareRemoteTasks 是共享存储远端操作的进程内任务视图。任务只保存在当前

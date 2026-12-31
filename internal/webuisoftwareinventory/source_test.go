@@ -167,7 +167,8 @@ func TestSourceBuildsDeviceCardsAndSearchFromUnifiedQueryFilters(t *testing.T) {
 		t.Fatalf("工作站设备摘要不符：%+v", workstation)
 	}
 	if len(failed.StatusLabels) != 2 || failed.StatusLabels[0] != "采集失败" ||
-		failed.StatusLabels[1] != "清单过期" || failed.Status.LastFailureReason != "连接超时，端口不通" {
+		failed.StatusLabels[1] != "上次检查超过 7 天" ||
+		failed.Status.LastFailureReason != "连接超时，端口不通" {
 		t.Fatalf("采集失败且过期的设备摘要不符：%+v", failed)
 	}
 	if len(unmanaged.StatusLabels) != 1 || unmanaged.StatusLabels[0] != "不采集（不受管设备）" {
@@ -534,7 +535,7 @@ func TestStatusViewBuildsPendingSecurityUpdatesLabel(t *testing.T) {
 	unknownLinux := statusView(softwareinventory.CollectionStatusView{
 		CollectionStatus: softwareinventory.CollectionStatus{SystemType: "linux"},
 	})
-	if unknownLinux.PendingSecurityUpdatesLabel != "未知" {
+	if unknownLinux.PendingSecurityUpdatesLabel != "还没查到（这次采集没有给出待装更新数量）" {
 		t.Fatalf("Linux 未知待装安全更新显示 = %q", unknownLinux.PendingSecurityUpdatesLabel)
 	}
 	for _, systemType := range []string{"windows", "darwin"} {

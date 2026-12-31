@@ -1,21 +1,75 @@
 {{define "content"}}
-<section class="share-form">
-<h1>新增共享存储</h1>
-{{if .ShareForm.Error}}<div class="operation-refusal">{{.ShareForm.Error}}</div>{{end}}
-<p class="form-help">{{sharesSMBPrerequisites}}</p>
-<form method="post" action="/ui/shares/new" data-required-note-form>
+<section class="resource-setup-page">
+<h1>登记网络硬盘上的共享文件夹</h1>
+<p class="page-note">填完这一页就能给选中的服务器用。地址和密码会一起保存；密码不会显示。</p>
+{{if .ShareForm.Error}}<div class="operation-refusal"><p>{{.ShareForm.Error}}</p></div>{{end}}
+{{if .ShareForm.NeedsReverify}}<div class="operation-refusal"><p>保存前需要重新验证管理密码。<a href="{{.ShareForm.ReverifyPath}}">先重新验证</a></p></div>{{end}}
+<section class="resource-prerequisites">
+<h2>开始前要确认</h2>
+<ul>
+<li>这里登记的是网络硬盘上的 SMB 共享文件夹。</li>
+<li>这些服务器要能连到这台网络硬盘。</li>
+<li>Linux 服务器要设置过 sudo 密码，并安装 cifs-utils。</li>
+<li>群晖网络硬盘要关闭「禁止同一 IP 多个连接」。</li>
+</ul>
+</section>
+<form method="post" action="/ui/shares/new" class="resource-setup-form" data-required-note-form data-share-address-form>
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<div class="form-field"><label for="share-name">共享名</label><input type="text" id="share-name" name="name" value="{{.ShareForm.Name}}" required></div>
-<div class="form-field"><label for="share-device">提供方设备</label><input type="text" id="share-device" name="device" value="{{.ShareForm.Device}}" required></div>
-<div class="form-field"><label for="share-user">专用挂载账号用户名</label><input type="text" id="share-user" name="user" value="{{.ShareForm.User}}" required></div>
-<div class="form-field"><label for="share-password-secret">挂载密码机密项</label><input type="text" id="share-password-secret" name="password_secret" value="{{.ShareForm.PasswordSecret}}" required></div>
-<div class="form-field"><label for="share-drive">固定盘符（D 到 Z）</label><input type="text" id="share-drive" name="drive" value="{{.ShareForm.Drive}}" required></div>
-<div class="form-field"><label for="share-directories">目录约定（每行一条，格式为 用途=子路径，可留空）</label><textarea id="share-directories" name="directories" rows="4">{{.ShareForm.Directories}}</textarea></div>
-<div class="form-field"><label for="share-note">备注<span class="required-mark">*</span></label><input type="text" id="share-note" name="note" value="{{.ShareForm.Note}}" required data-required-note placeholder="它是什么、给谁用，例如：NAS 上的训练数据"></div>
-<p class="form-help">agent 只能靠备注判断这个共享存储的用途。</p>
-<p class="form-help">挂载密码只保存在机密项里；本页面不读取、不显示、也不提供复制机密项值的入口。</p>
-<button type="submit" data-note-submit{{if not .ShareForm.Note}} disabled{{end}}>新增</button>
+<input type="hidden" name="setup" value="1">
+<div class="form-field"><label for="share-address">网络硬盘的地址</label>
+<input type="text" id="share-address" name="address" value="{{.ShareForm.Address}}" required autocomplete="off" data-share-address placeholder="例如 192.168.50.30">
+<p class="form-help">也可以直接粘贴 <code>\\192.168.50.30\datasets</code> 或 <code>smb://192.168.50.30/datasets</code>，页面会自动拆成两项。</p></div>
+<div class="form-field"><label for="share-name">共享文件夹的名字（共享名）</label>
+<input type="text" id="share-name" name="name" value="{{.ShareForm.Name}}" required autocomplete="off" data-share-name placeholder="例如 datasets"></div>
+<div class="form-field"><label for="share-user">用户名（登录用户名）</label>
+<input type="text" id="share-user" name="user" value="{{.ShareForm.User}}" required autocomplete="off"></div>
+<div class="form-field"><label for="share-password">密码</label>
+<div class="resource-password-row">
+<input type="password" id="share-password" name="password" autocomplete="new-password" data-resource-password>
+<button type="button" class="resource-toggle" data-password-toggle aria-pressed="false">显示</button>
+</div>
+<p class="form-help">点「显示」只是为了核对刚输入的内容。保存后谁也看不到原文，只能换新的。</p></div>
+<div class="form-field"><label for="share-note">里面放的是什么（备注）<span class="required-mark">*</span></label>
+<input type="text" id="share-note" name="note" value="{{.ShareForm.Note}}" required data-required-note placeholder="例如：训练数据集，AI 读取模型样本用">
+<p class="form-help">AI 看得到这句话。</p></div>
+<fieldset class="resource-server-field">
+<legend>哪些服务器要用它</legend>
+{{range .ShareForm.Servers}}
+<label class="assistant-server-choice">
+<input type="checkbox" name="server" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+<span>{{.Name}}</span>
+</label>
+{{else}}<p class="empty-inline">还没有服务器。先添加服务器，再来登记。</p>{{end}}
+</fieldset>
+<details class="resource-more-options">
+<summary>更多选项</summary>
+<div class="form-field"><label for="share-drive">Windows 盘符（Windows 上的盘符）</label>
+<input type="text" id="share-drive" name="drive" value="{{.ShareForm.Drive}}" maxlength="1" autocomplete="off">
+<p class="form-help">不填时，从 Z 往前用第一个还没占用的字母。</p></div>
+<div class="form-field"><label for="share-directories">常用子文件夹（目录约定）</label>
+<textarea id="share-directories" name="directories" rows="4" placeholder="每行一条：用途=子路径&#10;例如：原始数据=raw">{{.ShareForm.Directories}}</textarea>
+<p class="form-help">写清楚后，AI 可以按用途找到对应文件夹。</p></div>
+{{if .ShareForm.DeviceOptions}}
+<div class="form-field"><label for="share-device">改用已登记的设备（网络硬盘）</label>
+<select id="share-device" name="device">
+<option value="">不指定，按地址自动登记</option>
+{{range .ShareForm.DeviceOptions}}<option value="{{.}}"{{if eq $.ShareForm.Device .}} selected{{end}}>{{.}}</option>{{end}}
+</select>
+<p class="form-help">只有你已经在「地点与网络」登记过这台网络硬盘时才需要选。</p></div>
+{{end}}
+{{if .ShareForm.PasswordSecrets}}
+<div class="form-field"><label for="share-password-secret">改用已保存的挂载密码</label>
+<select id="share-password-secret" name="password_secret">
+<option value="">不指定，保存这次输入的密码</option>
+{{range .ShareForm.PasswordSecrets}}<option value="{{.Name}}"{{if eq $.ShareForm.PasswordSecret .Name}} selected{{end}}>{{.Name}}</option>{{end}}
+</select>
+<p class="form-help">选了这里就忽略上面的密码框。所选服务器会得到使用权限。</p></div>
+{{end}}
+</details>
+<div class="form-actions">
 <a class="button-link" href="/ui/shares/">取消</a>
+<button type="submit" class="primary-button" data-note-submit disabled>保存</button>
+</div>
 </form>
 </section>
 {{end}}

@@ -110,6 +110,15 @@ func softwareInventoryFaceFixture(t *testing.T) (*store.Store, string) {
 	return st, profileID
 }
 
+func softwareInventoryLocalProject(t *testing.T, st *store.Store, profileID string) string {
+	t.Helper()
+	projectID, _, err := st.AddProject("project", profileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return projectID
+}
+
 func softwareInventorySession(t *testing.T, srv *mcp.Server) *mcp.ClientSession {
 	t.Helper()
 	clientSide, serverSide := mcp.NewInMemoryTransports()
@@ -180,7 +189,7 @@ func softwareInventoryFaceSessionWithQuerier(
 // profile 可见设备，采集状态字段在场，系统包默认省略。
 func TestQuerySoftwareInventoryAuthorityFace(t *testing.T) {
 	st, profileID := softwareInventoryFaceFixture(t)
-	srv, tunnels, tasks, err := newLocalVaultServer(st, profileID, "project")
+	srv, tunnels, tasks, err := newLocalVaultServer(st, softwareInventoryLocalProject(t, st, profileID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +312,7 @@ func TestQuerySoftwareInventoryAuthorityFaceReturnsCSVWithFilters(t *testing.T) 
 	}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	srv, tunnels, tasks, err := newLocalVaultServer(st, profileID, "project")
+	srv, tunnels, tasks, err := newLocalVaultServer(st, softwareInventoryLocalProject(t, st, profileID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +392,7 @@ func TestQuerySoftwareInventoryAuthorityFaceReturnsCycloneDX(t *testing.T) {
 	}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	srv, tunnels, tasks, err := newLocalVaultServer(st, profileID, "project")
+	srv, tunnels, tasks, err := newLocalVaultServer(st, softwareInventoryLocalProject(t, st, profileID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +501,7 @@ func TestQuerySoftwareInventoryAuthorityFaceIncludesObservedOnlyDevices(t *testi
 	}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	srv, tunnels, tasks, err := newLocalVaultServer(st, profileID, "project")
+	srv, tunnels, tasks, err := newLocalVaultServer(st, softwareInventoryLocalProject(t, st, profileID))
 	if err != nil {
 		t.Fatal(err)
 	}

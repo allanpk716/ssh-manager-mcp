@@ -60,6 +60,16 @@ func (s openerStore) AddProfile(name string, source webui.AccessWriteSource) (st
 	return profileID, err
 }
 
+func (s openerStore) AddProfileWithServers(name string, serverIDs []string, source webui.AccessWriteSource) (string, error) {
+	var profileID string
+	err := s.withManager(func(manager *access.Manager) error {
+		id, err := managerStore{manager: manager}.AddProfileWithServers(name, serverIDs, source)
+		profileID = id
+		return err
+	})
+	return profileID, err
+}
+
 func (s openerStore) DeleteProfile(id string, source webui.AccessWriteSource) (*webui.AccessProfileInUse, error) {
 	var inUse *webui.AccessProfileInUse
 	err := s.withManager(func(manager *access.Manager) error {
@@ -287,6 +297,10 @@ func (s managerStore) ListProfiles() ([]webui.AccessProfileSummary, error) {
 
 func (s managerStore) AddProfile(name string, source webui.AccessWriteSource) (string, error) {
 	return s.manager.AddProfile(name, access.WebUISource(source.RemoteAddress))
+}
+
+func (s managerStore) AddProfileWithServers(name string, serverIDs []string, source webui.AccessWriteSource) (string, error) {
+	return s.manager.AddProfileWithServers(name, serverIDs, access.WebUISource(source.RemoteAddress))
 }
 
 func (s managerStore) DeleteProfile(id string, source webui.AccessWriteSource) (*webui.AccessProfileInUse, error) {

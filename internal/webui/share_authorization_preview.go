@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// secretAuthorizationDisplay 是授权预览页的展示数据。Preview 驱动按机密项
+// secretAuthorizationDisplay 是授权预览页的展示数据。Preview 驱动按密码与密钥
 // 汇总的主表；ShareImpactRows 只在从共享存储详情页进入时填充，按共享名逐
 // 行列出影响面。
 type secretAuthorizationDisplay struct {
@@ -16,7 +16,7 @@ type secretAuthorizationDisplay struct {
 
 // authorizationPreviewDisplay 把授权差异换成页面展示数据：服务器详情页
 // 的共享存储反向编辑把主表换成共享名；共享存储详情页的可挂载范围编辑保
-// 留机密项主表，并追加按共享名列出的影响面；其他入口保持原样。
+// 留密码与密钥主表，并追加按共享名列出的影响面；其他入口保持原样。
 func (h *handler) authorizationPreviewDisplay(
 	r *http.Request, preview SecretAuthorizationPreview, view, serverID, shareID string,
 ) (secretAuthorizationDisplay, error) {
@@ -50,7 +50,7 @@ func (h *handler) authorizationPreviewDisplay(
 	return secretAuthorizationDisplay{Preview: preview}, nil
 }
 
-// authorizationChangesByShareName 把按挂载密码机密项汇总的授权差异换算成
+// authorizationChangesByShareName 把按挂载密码对应的密码与密钥汇总的授权差异换算成
 // 按共享存储名逐行列出的影响面；共享存储详情页与服务器详情页共用这一
 // 份换算逻辑，不复制两份。
 func authorizationChangesByShareName(
@@ -101,7 +101,7 @@ func serverRefsFor(refs []SecretAuthorizationServer, serverID string) []SecretAu
 	return nil
 }
 
-// shareNamesBySecretFromServerDetail 按挂载密码机密项汇总服务器详情页提
+// shareNamesBySecretFromServerDetail 按挂载密码对应的密码与密钥汇总服务器详情页提
 // 供的全部共享名。
 func shareNamesBySecretFromServerDetail(detail *ServerDetailView) map[string][]string {
 	namesBySecret := make(map[string][]string, len(detail.SharedStorageChoices))
@@ -113,8 +113,8 @@ func shareNamesBySecretFromServerDetail(detail *ServerDetailView) map[string][]s
 	return namesBySecret
 }
 
-// shareNamesBySecretFromRows 按挂载密码机密项汇总全部共享名，并确认路径
-// 里的共享存储确实存在；不存在时返回 false，页面回退为普通机密项展示。
+// shareNamesBySecretFromRows 按挂载密码对应的密码与密钥汇总全部共享名，并确认路径
+// 里的共享存储确实存在；不存在时返回 false，页面回退为普通密码与密钥展示。
 func shareNamesBySecretFromRows(rows []ShareRow, shareID string) (map[string][]string, bool) {
 	namesBySecret := make(map[string][]string, len(rows))
 	found := false

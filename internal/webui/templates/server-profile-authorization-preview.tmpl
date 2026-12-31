@@ -1,6 +1,6 @@
 {{define "content"}}
 <section class="secret-preview">
-{{if .Caps.IsStandalone}}<h1>AI 助手权限预览</h1>{{else}}<h1>权限分组授权预览</h1>{{end}}
+<h1>看看改了什么</h1>
 {{if .ServerProfileAuthorizationNotice}}<div class="operation-refusal">{{.ServerProfileAuthorizationNotice}}</div>{{end}}
 <p>服务器条目：{{.ServerProfileAuthorizationPreview.ServerName}}</p>
 <dl class="detail-list">

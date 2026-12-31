@@ -1,0 +1,51 @@
+{{define "auditRecords"}}
+{{if .OpsAuditRows}}
+<ol class="record-list">
+{{range .OpsAuditRows}}
+<li class="record-card">
+<div class="record-main">
+<div class="record-heading">
+<p class="record-time">{{.TimeDisplay}}</p>
+<p class="record-actor">{{.ActorDisplay}}</p>
+{{if .HasServer}}<p class="record-server">{{.ServerDisplay}}</p>{{end}}
+<span class="record-heading-actions">
+<span class="record-status record-status-{{.StatusClass}}">{{.StatusLabel}}</span>
+<details class="record-details">
+<summary>详情</summary>
+<dl class="record-detail-facts">
+<div><dt>编号</dt><dd>{{.ID}}</dd></div>
+{{if $.OpsAuditServerIDDetail}}{{if .ServerID}}<div><dt>服务器编号</dt><dd>{{.ServerID}}</dd></div>{{end}}{{end}}
+<div><dt>动作代码</dt><dd>{{.Action}}</dd></div>
+<div><dt>结果</dt><dd>{{.StatusDisplay}}</dd></div>
+<div><dt>来源</dt><dd>{{.SourceText}}</dd></div>
+<div><dt>来源地址</dt><dd>{{if .SourceIP}}{{.SourceIP}}{{else}}—{{end}}</dd></div>
+{{if .Sudo}}<div><dt>权限</dt><dd>用了服务器管理员权限</dd></div>{{end}}
+{{if .ExitCode}}<div><dt>退出代码</dt><dd>{{.ExitCode}}</dd></div>{{end}}
+{{if .DurationMS}}<div><dt>用时</dt><dd>{{.DurationMS}} 毫秒</dd></div>{{end}}
+</dl>
+<p class="record-raw-label">原始内容</p>
+<pre class="record-raw">{{if .Command}}{{.Command}}{{else}}—{{end}}</pre>
+</details>
+</span>
+</div>
+<div class="record-body">
+{{if .IsCommandText}}
+<p class="record-content">{{.ActionLabel}}</p>
+{{if .CommandNeedsFold}}
+<details class="record-command-details"><summary>{{.CommandBrief}}</summary><pre class="record-command">{{.CommandText}}</pre></details>
+{{else}}<pre class="record-command">{{.CommandText}}</pre>{{end}}
+{{else}}
+{{$content := .ContentDisplay}}
+{{if eq $content .ActionLabel}}<p class="record-content">{{$content}}</p>{{else}}<p class="record-content">{{.ActionLabel}}：{{$content}}</p>{{end}}
+{{end}}
+</div>
+</div>
+</li>{{end}}
+</ol>
+{{else}}
+<p class="empty-list">没有符合条件的记录。</p>
+{{end}}
+{{if .OpsAuditHasMore}}
+<p class="audit-pagination"><a class="older-audit" href="{{.OpsAuditOlderPath}}" hx-get="{{.OpsAuditOlderPath}}" hx-target="#audit-results" hx-swap="outerHTML" hx-push-url="true">更早的记录</a></p>
+{{end}}
+{{end}}

@@ -4,12 +4,14 @@
 <a class="back-link" href="/ui/authorization/profiles" aria-label="返回权限分组"><span aria-hidden="true">‹</span>权限分组（Profile）</a>
 <header class="detail-title"><h1>{{.Authorization.Detail.Name}}</h1><span class="status-tag">已授权 {{len .Authorization.Detail.Servers}} 台</span></header>
 <section class="shared-card wide-card">
-<div class="section-heading"><h2>授权的服务器</h2>{{if .Authorization.Detail.CanAdjust}}<a class="secondary-link" href="{{.Authorization.Detail.SelectionPath}}">调整服务器</a>{{end}}</div>
+<div class="section-heading"><h2>这个分组能用的服务器</h2>{{if .Authorization.Detail.CanAdjust}}<a class="secondary-link" href="{{.Authorization.Detail.SelectionPath}}">调整服务器</a>{{end}}</div>
 {{if .Authorization.Detail.Servers}}<div class="server-chip-list">{{range .Authorization.Detail.Servers}}<span>{{.Name}}</span>{{end}}</div>{{else}}<p class="empty-inline">尚未授权任何服务器。</p>{{end}}
 </section>
-<section class="shared-card" aria-label="实际能拿到它的电脑">
-<h2>实际能拿到它的电脑</h2>
-{{if .Authorization.Detail.Clients}}<div class="row-list">{{range .Authorization.Detail.Clients}}<div class="client-row"><span class="row-icon">客</span><span class="row-copy"><a href="/ui/clients/{{.ClientID}}"><strong>{{.ClientName}}</strong></a><small>权限分组 {{.Profile}} · {{.ViaText}}</small></span></div>{{end}}</div>{{else}}<p class="empty-inline">还没有电脑绑定这个 Profile。</p>{{end}}
+<section class="shared-card" aria-label="{{if .Caps.IsServer}}使用这个分组的电脑{{else}}使用这个分组的 AI 助手{{end}}">
+<h2>{{if .Caps.IsServer}}使用这个分组的电脑{{else}}使用这个分组的 AI 助手{{end}}</h2>
+{{if .Authorization.Detail.Clients}}<div class="row-list">{{range .Authorization.Detail.Clients}}<div class="client-row"><span class="row-copy"><a href="/ui/clients/{{.ClientID}}"><strong>{{.ClientName}}</strong></a><small>{{.ViaText}}</small></span></div>{{end}}</div>
+{{else if .Caps.IsServer}}<p class="empty-inline">还没有电脑用它。到「<a href="/ui/clients/">电脑</a>」里点开一台，选「换一个分组」。</p>
+{{else}}<p class="empty-inline">还没有 AI 助手用它。到「<a href="/ui/assistants/">AI 助手</a>」里点开一个，选「换一个分组」。</p>{{end}}
 </section>
 </section>{{end}}
 {{end}}

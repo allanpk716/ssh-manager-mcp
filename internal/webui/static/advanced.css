@@ -1,0 +1,356 @@
+/* 高级页面的用途说明与危险命令保护页样式。 */
+
+.feature-intro {
+  margin: 0 0 var(--space-medium);
+  padding: var(--space-small) var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.feature-intro dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+
+.feature-intro div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-small);
+  align-items: baseline;
+}
+
+.feature-intro dt {
+  color: var(--color-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.feature-intro dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.setting-description {
+  margin: 0;
+}
+
+.setting-key {
+  margin: 0 0 var(--space-small);
+  color: var(--color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.command-policy-page,
+.command-policy-test,
+.command-policy-built-in,
+.command-policy-custom,
+.command-policy-test-form,
+.command-policy-add-form {
+  display: grid;
+  gap: var(--space-medium);
+}
+
+.command-policy-page {
+  gap: var(--space-small);
+}
+
+.command-policy-custom,
+.command-policy-built-in {
+  margin-top: 28px;
+}
+
+.command-policy-test,
+.command-policy-custom,
+.command-policy-built-in {
+  gap: var(--space-small);
+}
+
+.command-policy-page .feature-intro {
+  margin-bottom: var(--space-small);
+  padding: 6px var(--space-small);
+}
+
+.command-policy-test,
+.command-policy-add-form,
+.command-policy-rule {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.command-policy-test h2,
+.command-policy-custom h2,
+.command-policy-built-in h2 {
+  margin: 0;
+}
+
+.command-policy-test-form,
+.command-policy-add-form {
+  gap: var(--space-small);
+}
+
+.command-policy-test-form {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.command-policy-test-form button,
+.command-policy-add-form button {
+  justify-self: start;
+  min-height: 44px;
+  padding: var(--space-small) var(--space-medium);
+  color: var(--color-accent);
+  background: transparent;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.command-policy-test-form .form-field,
+.command-policy-add-form .form-field {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.command-policy-test-form label,
+.command-policy-add-form label {
+  margin: 0;
+  line-height: 20px;
+}
+
+.command-policy-rule .command-policy-delete,
+.command-policy-delete {
+  color: #b42318;
+  border: 1px solid #b42318;
+  border-color: #b42318;
+  background: transparent;
+}
+
+.command-policy-more-options {
+  min-width: 0;
+}
+
+.command-policy-more-options > summary {
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.command-policy-test-form .primary-button {
+  color: #ffffff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.command-policy-add-form .primary-button {
+  color: #ffffff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.command-policy-result {
+  display: grid;
+  gap: 4px;
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.command-policy-result p {
+  margin: 0;
+}
+
+.command-policy-result-confirm {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-background);
+}
+
+.command-policy-result-confirm p,
+.command-policy-rule-name {
+  color: var(--color-warning-text);
+}
+
+.command-policy-result-block {
+  border-color: var(--color-danger-border);
+}
+
+.command-policy-rule-list {
+  display: grid;
+  gap: var(--space-small);
+}
+
+.command-policy-windows-group {
+  margin-top: var(--space-medium);
+  padding: var(--space-small) var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.command-policy-windows-group > summary,
+.command-policy-rule-details > summary {
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.command-policy-windows-group[open],
+.command-policy-rule-details[open] {
+  padding-bottom: var(--space-small);
+}
+
+.command-policy-windows-group .command-policy-rule-list {
+  margin-top: var(--space-small);
+}
+
+.command-policy-disabled-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-small);
+  margin-bottom: var(--space-small);
+  padding: var(--space-small) var(--space-medium);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 12px;
+  background: var(--color-warning-background);
+  color: var(--color-warning-text);
+}
+
+.command-policy-disabled-rule p {
+  margin: 0;
+}
+
+.command-policy-rule {
+  display: grid;
+  gap: var(--space-small);
+}
+
+.command-policy-rule-header {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-small);
+}
+
+.command-policy-rule-header h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.command-policy-rule-header small,
+.command-policy-rule-name {
+  color: var(--color-muted);
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.command-policy-why,
+.command-policy-advanced,
+.command-policy-state,
+.command-policy-honesty,
+.command-policy-test .page-intro,
+.command-policy-custom .form-help {
+  margin: 0;
+}
+
+.command-policy-why,
+.command-policy-honesty {
+  color: var(--color-muted);
+}
+
+.command-policy-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.command-policy-facts div {
+  display: grid;
+  grid-template-columns: minmax(120px, 40%) minmax(0, 1fr);
+  gap: var(--space-small);
+}
+
+.command-policy-facts dt {
+  color: var(--color-muted);
+}
+
+.command-policy-facts dd,
+.command-policy-facts code {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.command-policy-facts code {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--color-background);
+}
+
+.command-policy-disabled {
+  border-style: dashed;
+  opacity: 1;
+}
+
+.command-policy-systems {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-small);
+  padding: 0;
+  border: 0;
+}
+
+.command-policy-systems legend {
+  color: var(--color-muted);
+}
+
+.command-policy-systems .profile-choices {
+  grid-template-columns: 1fr;
+}
+
+.command-policy-add-form h3 {
+  margin: 0;
+}
+
+@media (min-width: 720px) {
+  .feature-intro div {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
+
+  .command-policy-systems .profile-choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .command-policy-rule-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .command-policy-test-form {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .command-policy-test-form .form-field {
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+  }
+
+  .command-policy-test-form .form-field > label {
+    white-space: nowrap;
+  }
+}

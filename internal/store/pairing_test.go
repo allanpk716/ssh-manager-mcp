@@ -424,7 +424,7 @@ func TestMintPairing_NeverPullAutoRevoke(t *testing.T) {
 //
 //  1. no project           → created fresh, pair_generated=1, token verifies
 //  2. pair_generated+same  → rotate in place (old token dead, same project id)
-//  3. pair_generated+diff  → refused
+//  3. pair_generated+diff  → rebound to approved profile + token rotated in place
 //  4. owner project (flag 0) → refused
 func TestMintPairing_ReuseRules(t *testing.T) {
 	s := newTestStore(t)
@@ -477,21 +477,42 @@ func TestMintPairing_ReuseRules(t *testing.T) {
 		t.Fatalf("pair.project-rotate audit rows = %d, want 1", got)
 	}
 
-	// 分支 3:pair_generated=1 + 不同 profile → 拒绝且零变更(整 tx 回滚,
-	// 包括 mint 已在事务内铸出的设备码)。
-	before := snapshotCounts(t, s)
+	// 分支 3:pair_generated=1 + 不同 profile → 管理员的批准是新的明确授权：
+	// 同一事务里改绑到新分组并轮换令牌，旧令牌立即失效，审计写清旧新分组。
 	tx, _ = s.db.Begin()
-	_, _, err = s.MintPairingCredentials(tx, "laptop", pidB, true)
-	if err == nil || errors.Is(err, ErrPairingNameActive) {
+	_, token3, err := s.MintPairingCredentials(tx, "laptop", pidB, true)
+	if err != nil {
 		tx.Rollback()
-		t.Fatalf("branch3 must refuse rebind, got err=%v", err)
+		t.Fatalf("branch3 must rebind to the approved profile, got err=%v", err)
 	}
-	tx.Rollback()
-	if after := snapshotCounts(t, s); before != after {
-		t.Fatalf("branch3 refusal must change nothing, before=%+v after=%+v", before, after)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
-	if vp, _ := s.VerifyToken(token2); vp == nil {
-		t.Fatal("branch3: the working token must be untouched by the refusal")
+	if token3 == token2 {
+		t.Fatal("branch3 must rotate to a fresh token")
+	}
+	if vp, _ := s.VerifyToken(token2); vp != nil {
+		t.Fatal("branch3: the old token must stop verifying immediately")
+	}
+	if vp, _ := s.VerifyToken(token3); vp == nil || vp.ID != projID || vp.ProfileID != pidB {
+		t.Fatalf("branch3: new token must verify against the SAME project id rebound to profile B, got %+v", vp)
+	}
+	if got := countAuditAction(t, s, "pair.project-rotate"); got != 2 {
+		t.Fatalf("pair.project-rotate audit rows = %d, want 2 (same-profile rotate + rebind)", got)
+	}
+	rebindAudit, err := s.QueryAudit(AuditFilter{OwnerOnly: true, Actions: []string{"pair.project-rotate"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundRebind := false
+	for _, row := range rebindAudit {
+		if strings.Contains(row.Command, pidA) && strings.Contains(row.Command, pidB) {
+			foundRebind = true
+			break
+		}
+	}
+	if !foundRebind {
+		t.Fatalf("rebind audit must name old and new profile, got %+v", rebindAudit)
 	}
 
 	// 分支 4:owner 手建同名 project(pair_generated=0)→ 拒绝(而非 UNIQUE 撞库),
@@ -551,6 +572,193 @@ func TestMintPairingCredentials_UnknownProfile(t *testing.T) {
 	tx.Rollback()
 	if after := snapshotCounts(t, s); before != after {
 		t.Fatalf("refused mint must change nothing, before=%+v after=%+v", before, after)
+	}
+}
+
+// TestMintPairing_RevokedProjectRecreated：已吊销的配对项目不复活旧身份。
+// 同名再加入在同一事务里删掉旧行（审计按旧标识符保留历史），再建新编号、
+// 新令牌；旧令牌仍然无效。
+func TestMintPairing_RevokedProjectRecreated(t *testing.T) {
+	s := newTestStore(t)
+	pidA := seedProfile(t, s, "prof-a")
+	pidB := seedProfile(t, s, "prof-b")
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, oldToken, err := s.MintPairingCredentials(tx, "laptop", pidA, false)
+	if err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	oldProject, err := s.GetProjectByName("pair-laptop")
+	if err != nil || oldProject == nil {
+		t.Fatalf("pair-laptop must exist: %v, %v", oldProject, err)
+	}
+	tokens, err := s.ListCacheTokens()
+	if err != nil || len(tokens) != 1 {
+		t.Fatalf("ListCacheTokens = %v, %v", tokens, err)
+	}
+	removal, err := s.RemoveClient(tokens[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !removal.RevokedPairProject || !removal.RevokedDeviceCode {
+		t.Fatalf("RemoveClient result = %+v", removal)
+	}
+
+	tx, err = s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, newToken, err := s.MintPairingCredentials(tx, "laptop", pidB, false)
+	if err != nil {
+		tx.Rollback()
+		t.Fatalf("rejoin after removal must recreate the project, got %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	newProject, err := s.GetProjectByName("pair-laptop")
+	if err != nil || newProject == nil {
+		t.Fatalf("pair-laptop must exist after rejoin: %v, %v", newProject, err)
+	}
+	if newProject.ID == oldProject.ID {
+		t.Fatalf("recreated project must get a new id, got the old id %q", newProject.ID)
+	}
+	if !newProject.PairGenerated || newProject.ProfileID != pidB || newProject.Status != models.ProjectActive {
+		t.Fatalf("recreated project fields wrong: %+v", newProject)
+	}
+	if oldToken == newToken {
+		t.Fatal("recreated project must mint a fresh token")
+	}
+	if vp, _ := s.VerifyToken(oldToken); vp != nil {
+		t.Fatalf("old token must stay invalid, got %+v", vp)
+	}
+	if vp, _ := s.VerifyToken(newToken); vp == nil || vp.ID != newProject.ID || vp.ProfileID != pidB {
+		t.Fatalf("new token must verify against the new project, got %+v", vp)
+	}
+	if oldRow, err := s.GetProject(oldProject.ID); err != nil || oldRow != nil {
+		t.Fatalf("old project row must be deleted, got %+v, %v", oldRow, err)
+	}
+
+	if got := countAuditAction(t, s, "project.delete"); got != 1 {
+		t.Fatalf("project.delete audit rows = %d, want 1", got)
+	}
+	if got := countAuditAction(t, s, "pair.project-create"); got != 2 {
+		t.Fatalf("pair.project-create audit rows = %d, want 2 (initial + recreate)", got)
+	}
+	deleteAudits, err := s.QueryAudit(AuditFilter{Actions: []string{"project.delete"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(deleteAudits) != 1 || deleteAudits[0].ProjectID != oldProject.ID {
+		t.Fatalf("project.delete audit must keep the old project id, got %+v", deleteAudits)
+	}
+}
+
+// TestMintPairing_MidTransactionFailureRollsBack：改绑和吊销重建两条新路径在
+// 同一事务的后半段失败时都必须整体回滚——项目保持原样、旧令牌仍有效、没有
+// 新项目或审计残留、配对待完成行仍在 approved。
+func TestMintPairing_MidTransactionFailureRollsBack(t *testing.T) {
+	cases := []struct {
+		name   string
+		revoke bool
+	}{
+		{name: "rebind"},
+		{name: "revoked recreate", revoke: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestStore(t)
+			pidA := seedProfile(t, s, "prof-a")
+			pidB := seedProfile(t, s, "prof-b")
+
+			tx, err := s.db.Begin()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, oldToken, err := s.MintPairingCredentials(tx, "laptop", pidA, false)
+			if err != nil {
+				tx.Rollback()
+				t.Fatal(err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			oldProject, err := s.GetProjectByName("pair-laptop")
+			if err != nil || oldProject == nil {
+				t.Fatalf("pair-laptop must exist: %v, %v", oldProject, err)
+			}
+			tokens, err := s.ListCacheTokens()
+			if err != nil || len(tokens) != 1 {
+				t.Fatalf("ListCacheTokens = %v, %v", tokens, err)
+			}
+			if tc.revoke {
+				if _, err := s.RemoveClient(tokens[0].ID); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := s.RevokeCacheToken("laptop"); err != nil {
+				t.Fatal(err)
+			}
+
+			now := time.Now().Unix()
+			p := mkPending(31, "laptop", now+600)
+			if err := s.AddPendingPairing(p, 10, 100); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := s.ApprovePairing(p.ID, pidB); !ok || err != nil {
+				t.Fatalf("approve: ok=%v err=%v", ok, err)
+			}
+			before := snapshotCounts(t, s)
+			_, err = s.FinishPairing(p.ID, func() bool { return true },
+				func(tx *sql.Tx) ([]byte, error) {
+					if _, _, merr := s.MintPairingCredentials(tx, "laptop", pidB, false); merr != nil {
+						return nil, merr
+					}
+					return nil, errors.New("boom: simulated mid-finish failure")
+				})
+			if err == nil || !strings.Contains(err.Error(), "boom") {
+				t.Fatalf("finish must surface the injected failure, got %v", err)
+			}
+			if after := snapshotCounts(t, s); before != after {
+				t.Fatalf("mid-finish failure must roll back everything, before=%+v after=%+v", before, after)
+			}
+			afterProject, err := s.GetProjectByName("pair-laptop")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if afterProject == nil || afterProject.ID != oldProject.ID {
+				t.Fatalf("project row must stay the same after rollback, got %+v", afterProject)
+			}
+			if tc.revoke {
+				if afterProject.Status != models.ProjectRevoked {
+					t.Fatalf("revoked project must stay revoked after rollback, got %+v", afterProject)
+				}
+				if vp, _ := s.VerifyToken(oldToken); vp != nil {
+					t.Fatalf("old token must stay invalid after rollback, got %+v", vp)
+				}
+			} else if afterProject.ProfileID != pidA {
+				t.Fatalf("rebind must roll back, profile=%q want %q", afterProject.ProfileID, pidA)
+				if vp, _ := s.VerifyToken(oldToken); vp == nil || vp.ID != oldProject.ID {
+					t.Fatalf("old token must still verify after rollback, got %+v", vp)
+				}
+			}
+			if got := countAuditAction(t, s, "project.delete"); tc.revoke && got != 0 {
+				t.Fatalf("rolled-back recreate must leave no project.delete audit, got %d", got)
+			}
+			var state string
+			if err := s.db.QueryRow(`SELECT state FROM pairing_pending WHERE id=?`, p.ID).Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if state != "approved" {
+				t.Fatalf("pending row state = %q, want approved after rollback", state)
+			}
+		})
 	}
 }
 

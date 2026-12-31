@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/roles"
 	"ssh-manager-mcp/internal/softwareinventory"
 )
 
@@ -122,6 +123,9 @@ func inventoryStatusCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			for i := range statuses {
+				statuses[i].CollectorLabel = inventoryStatusCollectorLabel(statuses[i])
+			}
 			out := cmd.OutOrStdout()
 			for _, status := range statuses {
 				if jsonOutput {
@@ -170,12 +174,24 @@ func printInventoryCollectionStatus(w io.Writer, status softwareinventory.Collec
 	if status.CommandSetVersion != "" {
 		fmt.Fprintf(w, "  命令集版本 %s\n", status.CommandSetVersion)
 	}
-	switch {
-	case status.Stale:
+	if status.LastSuccessAt == nil {
+		fmt.Fprintln(w, "  清单状态：还没查过")
+	} else if status.Stale {
 		fmt.Fprintln(w, "  清单过期：是（超过 7 天没有成功采集）")
-	case !status.Managed && status.NeverCollected:
-		fmt.Fprintln(w, "  清单过期：否（不受管设备不算过期）")
-	default:
+	} else {
 		fmt.Fprintln(w, "  清单过期：否（未过期）")
 	}
+}
+
+// inventoryStatusCollectorLabel 把单机版的采集执行者显示为本机；中心机
+// 保持领域层原来的显示名。客户端实例执行者不受这个转换影响。
+func inventoryStatusCollectorLabel(status softwareinventory.CollectionStatusView) string {
+	if status.Collector != "" {
+		return status.CollectorLabel
+	}
+	state, err := roles.Load()
+	if err != nil || state == nil || state.Role != roles.RoleServer {
+		return "本机"
+	}
+	return status.CollectorLabel
 }

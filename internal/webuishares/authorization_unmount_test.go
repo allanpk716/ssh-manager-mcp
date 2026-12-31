@@ -25,7 +25,7 @@ func startScopeRemovalPreview(t *testing.T, fixture *unmountFixture) (string, st
 	waitRemoteTaskDone(t, fixture.handler, started.Header.Get("Location"))
 	views, err := fixture.store.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("读取挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("读取挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	preview := fixture.handler.do(http.MethodPost, "/ui/secrets/authorization/preview", url.Values{
@@ -210,7 +210,7 @@ func TestAuthorityShareScopeConfirmReverifyPreservesUnmountChoice(t *testing.T) 
 	waitAuthorityRemoteTaskDone(t, h, started.Header.Get("Location"))
 	views, err := fixture.store.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("读取挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("读取挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	target := []string{

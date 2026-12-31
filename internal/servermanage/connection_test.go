@@ -716,7 +716,7 @@ func TestManagerConnectionTestPersistsActionableHint(t *testing.T) {
 	if err == nil {
 		t.Fatal("兜底地址端口不通应失败")
 	}
-	wantHint := "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。"
+	wantHint := "检查这台电脑能不能连到它、地址和端口对不对。"
 	if result.Hint != wantHint {
 		t.Fatalf("返回结果应带结构化提示：%+v", result)
 	}

@@ -286,7 +286,7 @@ func TestServerDetailEditsSharedStorageAuthorization(t *testing.T) {
 	if detail.StatusCode != http.StatusOK {
 		t.Fatalf("服务器详情状态码=%d：\n%s", detail.StatusCode, detailBody)
 	}
-	for _, want := range []string{"datasets", "scratch", "media", "预览共享存储授权变更"} {
+	for _, want := range []string{"datasets", "scratch", "media", "看看改了什么"} {
 		if !strings.Contains(detailBody, want) {
 			t.Fatalf("共享存储编辑组缺少 %q：\n%s", want, detailBody)
 		}
@@ -1028,7 +1028,7 @@ func TestClientServerDetailHasNoReverseAuthorizationWriteEntrance(t *testing.T) 
 		!strings.Contains(page, "接口令牌") ||
 		strings.Contains(page, "authorization/preview") ||
 		strings.Contains(page, "预览机密项授权变更") ||
-		strings.Contains(page, "预览共享存储授权变更") ||
+		strings.Contains(page, "看看改了什么") ||
 		strings.Contains(page, "预览 profile 授权变更") ||
 		strings.Contains(page, "profile-authorization") ||
 		strings.Contains(page, "环境变量名") ||

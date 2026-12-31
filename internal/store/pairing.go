@@ -721,10 +721,15 @@ func (s *Store) ExpireInFlightPairings() error {
 // (pair.autorevoke audit) and reclaimed by the re-issue path. ② the device code is
 // minted via addCacheTokenTx (reclaims revoked residue, reserves casefold variants,
 // enforces profile binding; pair.mint audit). ③ the project: an existing
-// "pair-<name>" row is reused (token rotated in place — old token dies) ONLY when
-// it carries pair_generated AND matches the profile; anything else is refused
-// (owner-created or foreign-profile projects are never hijacked). A fresh row is
-// created with pair_generated=1. Every step writes its audit row on the same tx.
+// "pair-<name>" row is reused ONLY when it carries pair_generated. An owner-created
+// project is refused (PairingProjectNotGeneratedError) and never hijacked. A
+// pair-generated active row approved for a different profile is rebound to the
+// approved profile and its token rotated in place (old token dies; audit records
+// old and new profile). A pair-generated REVOKED row is not resurrected: delete
+// it in the same tx (same rule as `sshmgr projects remove`, audit keeps history)
+// and create a fresh row with a new id and token (pair.project-create audit). A
+// pair-generated active row for the same profile is rotated in place. A fresh row
+// is created with pair_generated=1. Every step writes its audit row on the same tx.
 //
 // profile is a profile ID; both returned plaintexts are ONE-TIME (store keeps only
 // hashes) and must never be logged or audited.
@@ -794,12 +799,47 @@ func (s *Store) MintPairingCredentials(tx *sql.Tx, name, profile string, replace
 		if !proj.PairGenerated {
 			return "", "", &PairingProjectNotGeneratedError{ProjectName: projName}
 		}
-		if proj.ProfileID != profile {
-			return "", "", fmt.Errorf("project %q is pair-generated but bound to profile %q, not %q; refusing to rebind", projName, proj.ProfileID, profile)
-		}
 		if proj.Status == models.ProjectRevoked {
-			// 吊销不可逆(store 级铁律):配对流不得复活 owner 明确吊销的 identity。
-			return "", "", fmt.Errorf("project %q is revoked (terminal); pick another instance name", projName)
+			// 已吊销的旧身份不复活：按 `sshmgr projects remove` 的规则删行
+			// （审计按旧项目标识符保留历史），再建一条新编号、新令牌的项目。
+			oldID := proj.ID
+			if err := deleteProjectTx(tx, oldID); err != nil {
+				return "", "", err
+			}
+			if err := writeAuditTx(tx, AuditRow{
+				TS:        ts,
+				ProjectID: oldID,
+				Action:    "project.delete",
+				Command:   MarshalAuditSummary(map[string]any{"id": oldID, "name": projName}),
+				Status:    "ok",
+			}); err != nil {
+				return "", "", err
+			}
+			if _, projectToken, err = addProjectTx(tx, projName, profile, true); err != nil {
+				return "", "", err
+			}
+			if err := writeAuditTx(tx, AuditRow{
+				TS:      ts,
+				Action:  "pair.project-create",
+				Command: pairAuditJSON(map[string]string{"name": projName, "profile": profile}),
+				Status:  "ok",
+			}); err != nil {
+				return "", "", err
+			}
+			return deviceCode, projectToken, nil
+		}
+		auditFields := map[string]string{"name": projName, "profile": profile}
+		if proj.ProfileID != profile {
+			// 管理员的批准就是新的明确授权：在同一事务里把项目改绑到批
+			// 准的分组，并轮换令牌让旧令牌立即失效。
+			if _, err := tx.Exec(
+				`UPDATE projects SET profile_id=?,updated_at=? WHERE id=?`,
+				profile, ts.Unix(), proj.ID,
+			); err != nil {
+				return "", "", err
+			}
+			auditFields["old_profile"] = proj.ProfileID
+			auditFields["new_profile"] = profile
 		}
 		if projectToken, err = rotateProjectTx(tx, proj.ID); err != nil {
 			return "", "", err
@@ -807,7 +847,7 @@ func (s *Store) MintPairingCredentials(tx *sql.Tx, name, profile string, replace
 		if err := writeAuditTx(tx, AuditRow{
 			TS:      ts,
 			Action:  "pair.project-rotate",
-			Command: pairAuditJSON(map[string]string{"name": projName, "profile": profile}),
+			Command: pairAuditJSON(auditFields),
 			Status:  "ok",
 		}); err != nil {
 			return "", "", err

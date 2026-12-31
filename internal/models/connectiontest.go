@@ -13,6 +13,9 @@ const (
 	DialAddressSourceVirtual DialAddressSource = "virtual"
 	// DialAddressSourceFallback 表示服务器条目登记的兜底主机。
 	DialAddressSourceFallback DialAddressSource = "fallback"
+	// DialAddressSourceRegistered 表示目标设备已登记、但当前拨号设备不能
+	// 确认与它在同一个网络里的地址。只有条目已有主机密钥锚时才会追加。
+	DialAddressSourceRegistered DialAddressSource = "registered"
 )
 
 // ConnectionTestFailureReason 是连接测试给 owner 看的白话失败原因代号。

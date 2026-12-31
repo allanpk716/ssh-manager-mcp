@@ -540,6 +540,7 @@ func TestJoinWaitingPageCoversClassifiedFailures(t *testing.T) {
 	}{
 		{JoinFailureConnection, "防火墙"},
 		{JoinFailureNameUsed, "换个名字再申请"},
+		{JoinFailureManualProject, "同名的手工项目"},
 		{JoinFailureEnded, "被拒绝或已经过期"},
 		{JoinFailureTimeout, "10 分钟"},
 		{JoinFailureFingerprint, "证书指纹不一致"},
@@ -585,6 +586,21 @@ func TestJoinTechnicalDetailKeepsOriginalErrorText(t *testing.T) {
 	}
 	if detail := joinTechnicalDetail(nil); detail != "" {
 		t.Fatalf("空错误的技术细节应为空串，实际 %q", detail)
+	}
+}
+
+func TestJoinManualProjectFailureShowsChinese(t *testing.T) {
+	message := "pairing finish: 中心机上有一个同名的手工项目，不能自动接管。请换一个电脑名，或请管理员先处理那个项目。 (422)"
+	failure := JoinFailureForError(errors.New(message))
+	if failure.Kind != JoinFailureManualProject {
+		t.Fatalf("手工项目冲突应归类为手工项目，实际 %q", failure.Kind)
+	}
+	if failure.TechnicalDetail != message {
+		t.Fatalf("技术细节应保留原文：%q", failure.TechnicalDetail)
+	}
+	want := "中心机上有一个同名的手工项目，不能自动接管。请换一个电脑名，或请管理员先处理那个项目。"
+	if got := joinFailureTextForKind(failure.Kind); got != want {
+		t.Fatalf("手工项目提示 = %q, want %q", got, want)
 	}
 }
 

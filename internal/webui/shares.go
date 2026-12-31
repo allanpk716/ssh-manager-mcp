@@ -3,8 +3,8 @@ package webui
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 
 	"ssh-manager-mcp/internal/models"
@@ -21,7 +21,7 @@ const (
 
 	// sharesSMBPrerequisites 与命令行 shares add 的新增前提提示保持同一
 	// 份文案口径。
-	sharesSMBPrerequisites = "前提：首版只支持 SMB；提供方设备需关闭『禁止同一 IP 多个连接』类限制。"
+	sharesSMBPrerequisites = "前提：首版只支持 SMB；网络硬盘需关闭『禁止同一 IP 多个连接』类限制。"
 )
 
 // ShareRow 是共享存储列表的一行展示数据，只含可见元数据；挂载密码的值
@@ -35,8 +35,8 @@ type ShareRow struct {
 	MountableServers []ShareServerView
 	MountableCount   int
 	PasswordSecret   string
-	// PasswordSecretID 是挂载密码机密项的标识符，只用于把共享名与授权差
-	// 异关联；机密项的值永远不出现在展示行里。
+	// PasswordSecretID 是挂载密码对应的密码与密钥的标识符，只用于把共享名与授权差
+	// 异关联；密码与密钥的值永远不出现在展示行里。
 	PasswordSecretID string
 	MountUser        string
 	Directories      []ShareDirectoryView
@@ -50,6 +50,13 @@ type ShareDirectoryView struct {
 	Path    string
 }
 
+// SharePasswordChoice 是共享存储新建页「改用已保存的密码」里的一个选项。
+// 只有密码与密钥名字，不包含任何密码内容。
+type SharePasswordChoice struct {
+	ID   string
+	Name string
+}
+
 // ShareServerView 是可挂载服务器清单里的一台服务器条目。
 type ShareServerView struct {
 	ID         string
@@ -57,10 +64,13 @@ type ShareServerView struct {
 	DeviceName string
 	ShellType  string
 	MountPoint string
+	// CheckStatus 来自最近一次现场检查；空值表示还没检查过。
+	CheckStatus string
+	MountPrompt string
 }
 
 // ShareAuthorizationChoice 是可挂载范围勾选清单中的一台服务器条目。
-// Checked 直接来自挂载密码机密项的可写入服务器列表。
+// Checked 直接来自挂载密码对应的密码与密钥的可写入服务器列表。
 type ShareAuthorizationChoice struct {
 	ID                           string
 	Name                         string
@@ -115,6 +125,21 @@ type ShareAddForm struct {
 	Note           string
 }
 
+// ShareSetupForm 是一页新建共享存储的提交值。Password 与 PasswordSecret
+// 二选一：前者保存成新的密码与密钥，后者复用已有保存的密码。
+type ShareSetupForm struct {
+	Name           string
+	Address        string
+	Device         string
+	User           string
+	Password       []byte
+	PasswordSecret string
+	Drive          string
+	Directories    []string
+	Note           string
+	ServerIDs      []string
+}
+
 // ShareEditForm 是一次共享存储部分更新；空指针表示该字段保持不变，与
 // `sshmgr shares edit` 的旗标语义一致。
 type ShareEditForm struct {
@@ -150,6 +175,7 @@ func shareFormMessage(err error) (string, bool) {
 // 供，写路由不存在。
 type ShareWriter interface {
 	AddShare(form ShareAddForm, source ShareWriteSource) (*ShareRow, error)
+	AddShareSetup(form ShareSetupForm, source ShareWriteSource) (*ShareRow, error)
 	EditShare(identifier string, form ShareEditForm, source ShareWriteSource) (*ShareRow, error)
 	DeleteShare(identifier string, source ShareWriteSource) error
 }
@@ -420,7 +446,7 @@ func (h *handler) handleSharesRoot(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// shareDeviceOptions 汇总全部共享存储的提供方设备名，作为筛选下拉的去重
+// shareDeviceOptions 汇总全部共享存储的网络硬盘名，作为筛选下拉的去重
 // 选项；不依赖拓扑来源，客户端快照同样可用。
 func (h *handler) shareDeviceOptions(r *http.Request) ([]string, error) {
 	rows, err := h.cfg.Shares.ListShares(h.requestClientInstance(r), "", "")
@@ -467,9 +493,11 @@ func (h *handler) handleShareDetail(w http.ResponseWriter, r *http.Request, iden
 func (h *handler) shareDetailData(r *http.Request, detail *ShareRow) (pageData, error) {
 	data := pageData{
 		Title: "共享存储 " + detail.Name, ShareDetail: detail,
+		ShareDetailSaved:               r.URL.Query().Get("saved") == "1",
 		ShareDetailNotice:              shareSavedNotice(r, detail),
 		ShareRemoteOperationsAvailable: h.shareRemoteTasksAvailable(),
 	}
+	h.decorateShareServerStatuses(detail)
 	if h.caps.CanManageShares && h.cfg.Secrets != nil && h.cfg.SecretsWriter != nil {
 		scope, err := h.shareAuthorizationView(detail)
 		if err != nil {
@@ -491,6 +519,26 @@ func (h *handler) shareDetailData(r *http.Request, detail *ShareRow) (pageData, 
 	return data, nil
 }
 
+// decorateShareServerStatuses 把最近一次现场检查结论和对 AI 的一句话补到
+// 每台服务器上。检查结果只在当前 Web UI 进程内存里，进程重启后显示「未检
+// 查」。
+func (h *handler) decorateShareServerStatuses(detail *ShareRow) {
+	var latest []ShareCheckResult
+	if h.cfg.ShareLatestChecks != nil {
+		latest, _ = h.cfg.ShareLatestChecks.LatestShareCheck(detail.ID)
+	}
+	for index := range detail.MountableServers {
+		server := &detail.MountableServers[index]
+		server.CheckStatus = shareLatestCheckStatus(latest, server.ID)
+		if models.NormalizeShellType(server.ShellType).IsWindows() {
+			server.MountPrompt = "在 " + server.Name + " 上直接使用 " + server.MountPoint + " 盘访问 " + detail.Name + " 共享存储。"
+			continue
+		}
+		server.MountPrompt = "帮我把 " + detail.Name + " 共享存储挂到 " + server.Name +
+			"，位置是 " + server.MountPoint + "。"
+	}
+}
+
 // authorizationShareDetail 把共享存储详情组装成授权子页数据；挂载任务、
 // 撤销与残留入口仍由原有分区渲染。
 func (h *handler) authorizationShareDetail(detail *ShareRow) *authorizationPage {
@@ -507,18 +555,17 @@ func (h *handler) authorizationShareDetail(detail *ShareRow) *authorizationPage 
 			Name: detail.Name, Note: detail.Note, Servers: servers,
 			Clients: h.authorizationClientAccess(servers), SelectionPath: selectionPath, CanAdjust: canAdjust,
 			Fields: []authorizationField{
-				{Label: "提供方设备", Value: detail.DeviceName},
-				{Label: "挂载账号用户名", Value: detail.MountUser},
-				{Label: "挂载密码机密项", Value: detail.PasswordSecret},
-				{Label: "固定盘符", Value: detail.Drive + ":"},
-				{Label: "共享存储版本号", Value: strconv.FormatInt(detail.Version, 10)},
+				{Label: "网络硬盘地址", Value: detail.DeviceName},
+				{Label: "登录用户名", Value: detail.MountUser},
+				{Label: "密码保存在", Value: detail.PasswordSecret, Href: authorizationSecretsPath + "/" + detail.PasswordSecretID},
+				{Label: "Windows 上的盘符", Value: detail.Drive + ":"},
 			},
 		},
 	}
 }
 
-// shareAuthorizationView 读取全部服务器条目与挂载密码机密项的当前授权，
-// 组装成按服务器条目展示的勾选清单；差异计算仍由机密项授权模块负责。
+// shareAuthorizationView 读取全部服务器条目与挂载密码对应的密码与密钥的当前授权，
+// 组装成按服务器条目展示的勾选清单；差异计算仍由密码与密钥授权模块负责。
 func (h *handler) shareAuthorizationView(share *ShareRow) (*ShareAuthorizationView, error) {
 	secrets, err := h.cfg.Secrets.ListSecrets("", "", "")
 	if err != nil {
@@ -567,13 +614,10 @@ func markShareSameDeviceGroups(servers []ShareAuthorizationChoice) {
 	}
 }
 
-// shareSavedNotice 在保存跳回详情页时提示新的共享存储版本号；普通浏览返
-// 回空串。
+// shareSavedNotice 保留给旧调用路径；保存提示由模板统一渲染，避免同一句
+// 话显示两遍。
 func shareSavedNotice(r *http.Request, detail *ShareRow) string {
-	if r.URL.Query().Get("saved") != "1" {
-		return ""
-	}
-	return "已保存共享存储登记；共享存储版本号：" + strconv.FormatInt(detail.Version, 10) + "。"
+	return ""
 }
 
 func (h *handler) renderShareReadError(w http.ResponseWriter, r *http.Request, err error) {
@@ -588,14 +632,21 @@ func (h *handler) renderShareReadError(w http.ResponseWriter, r *http.Request, e
 // shareFormView 是新增共享存储表单的展示数据；Directories 保持「用途=子
 // 路径」逐行文本，与命令行 --dir 参数一一对应。
 type shareFormView struct {
-	Name           string
-	Device         string
-	User           string
-	PasswordSecret string
-	Drive          string
-	Directories    string
-	Note           string
-	Error          string
+	Name            string
+	Address         string
+	Device          string
+	User            string
+	Password        string
+	PasswordSecret  string
+	Drive           string
+	Directories     string
+	Note            string
+	DeviceOptions   []string
+	PasswordSecrets []SharePasswordChoice
+	Servers         []AssistantServerChoice
+	Error           string
+	NeedsReverify   bool
+	ReverifyPath    string
 }
 
 func (h *handler) handleShareNew(w http.ResponseWriter, r *http.Request) {
@@ -605,13 +656,19 @@ func (h *handler) handleShareNew(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
+		form := shareNewFormFromQuery(r)
+		form, err := h.decorateShareForm(r, form, r.URL.Query()["server"])
+		if err != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "读取共享存储表单失败",
+				"读取服务器、设备或已保存密码失败，请稍后重试。")
+			return
+		}
+		if r.URL.Query().Get("resume") == "1" && h.cfg.Role == RoleServer {
+			form.NeedsReverify = !h.recentlyVerified(h.currentSession(r))
+			form.ReverifyPath = reverifyPath(shareNewResumePath(form))
+		}
 		h.renderPage(w, r, http.StatusOK, "share-form.tmpl", pageData{
-			Title: "新增共享存储", ShareForm: shareFormView{
-				Name: r.URL.Query().Get("name"), Device: r.URL.Query().Get("device"),
-				User: r.URL.Query().Get("user"), PasswordSecret: r.URL.Query().Get("password_secret"),
-				Drive: r.URL.Query().Get("drive"), Directories: r.URL.Query().Get("directories"),
-				Note: r.URL.Query().Get("note"),
-			},
+			Title: "登记共享存储", ShareForm: form,
 		})
 	case http.MethodPost:
 		h.handleShareNewPost(w, r)
@@ -622,11 +679,33 @@ func (h *handler) handleShareNew(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) handleShareNewPost(w http.ResponseWriter, r *http.Request) {
 	form := shareAddFormFromRequest(r)
-	added, err := h.cfg.SharesWriter.AddShare(ShareAddForm{
-		Name: form.Name, Device: form.Device, User: form.User,
-		PasswordSecret: form.PasswordSecret, Drive: form.Drive,
-		Directories: shareDirectoryLines(form.Directories), Note: form.Note,
-	}, ShareWriteSource{RemoteAddress: remoteIP(r)})
+	form.Address, form.Name = splitShareAddressInput(form.Address, form.Name)
+	form, err := h.decorateShareForm(r, form, r.PostForm["server"])
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取共享存储表单失败",
+			"读取服务器、设备或已保存密码失败，请稍后重试。")
+		return
+	}
+	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
+		http.Redirect(w, r, reverifyPath(shareNewResumePath(form)), http.StatusSeeOther)
+		return
+	}
+	var added *ShareRow
+	if r.PostFormValue("setup") == "1" {
+		added, err = h.cfg.SharesWriter.AddShareSetup(ShareSetupForm{
+			Name: form.Name, Address: form.Address, Device: form.Device,
+			User: form.User, Password: []byte(form.Password),
+			PasswordSecret: form.PasswordSecret, Drive: form.Drive,
+			Directories: shareDirectoryLines(form.Directories), Note: form.Note,
+			ServerIDs: formServerIDs(form.Servers, r.PostForm["server"]),
+		}, ShareWriteSource{RemoteAddress: remoteIP(r)})
+	} else {
+		added, err = h.cfg.SharesWriter.AddShare(ShareAddForm{
+			Name: form.Name, Device: form.Device, User: form.User,
+			PasswordSecret: form.PasswordSecret, Drive: form.Drive,
+			Directories: shareDirectoryLines(form.Directories), Note: form.Note,
+		}, ShareWriteSource{RemoteAddress: remoteIP(r)})
+	}
 	if err != nil {
 		if message, ok := shareFormMessage(err); ok {
 			form.Error = message
@@ -638,19 +717,150 @@ func (h *handler) handleShareNewPost(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusInternalServerError, "新增共享存储失败", "新增共享存储失败，请稍后重试。")
 		return
 	}
-	http.Redirect(w, r, sharesPath+added.ID, http.StatusSeeOther)
+	http.Redirect(w, r, sharesPath+added.ID+"?saved=1", http.StatusSeeOther)
+}
+
+func shareNewFormFromQuery(r *http.Request) shareFormView {
+	return shareFormView{
+		Name:           strings.TrimSpace(r.URL.Query().Get("name")),
+		Address:        strings.TrimSpace(r.URL.Query().Get("address")),
+		Device:         strings.TrimSpace(r.URL.Query().Get("device")),
+		User:           strings.TrimSpace(r.URL.Query().Get("user")),
+		PasswordSecret: strings.TrimSpace(r.URL.Query().Get("password_secret")),
+		Drive:          strings.TrimSpace(r.URL.Query().Get("drive")),
+		Directories:    r.URL.Query().Get("directories"),
+		Note:           r.URL.Query().Get("note"),
+	}
 }
 
 func shareAddFormFromRequest(r *http.Request) shareFormView {
 	_ = r.ParseForm()
 	return shareFormView{
 		Name: strings.TrimSpace(r.PostFormValue("name")), Device: strings.TrimSpace(r.PostFormValue("device")),
+		Address:        strings.TrimSpace(r.PostFormValue("address")),
 		User:           strings.TrimSpace(r.PostFormValue("user")),
+		Password:       r.PostFormValue("password"),
 		PasswordSecret: strings.TrimSpace(r.PostFormValue("password_secret")),
 		Drive:          strings.TrimSpace(r.PostFormValue("drive")),
 		Directories:    r.PostFormValue("directories"),
 		Note:           r.PostFormValue("note"),
 	}
+}
+
+// decorateShareForm 给共享存储表单补上服务器、设备、已保存密码与默认盘
+// 符。默认盘符从 Z 往前取第一个还没被共享存储使用的字母。
+func (h *handler) decorateShareForm(r *http.Request, form shareFormView, selected []string) (shareFormView, error) {
+	rows, err := h.cfg.Shares.ListShares(h.requestClientInstance(r), "", "")
+	if err != nil {
+		return form, err
+	}
+	usedDrives := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		if row.Drive != "" {
+			usedDrives[row.Drive] = true
+		}
+	}
+	if form.Drive == "" {
+		for drive := 'Z'; drive >= 'D'; drive-- {
+			if !usedDrives[string(drive)] {
+				form.Drive = string(drive)
+				break
+			}
+		}
+	}
+	if h.cfg.Topology != nil {
+		topology, err := h.cfg.Topology.Topology(h.requestClientInstance(r), "")
+		if err != nil {
+			return form, err
+		}
+		for _, device := range topology.Devices {
+			form.DeviceOptions = append(form.DeviceOptions, device.Name)
+		}
+	} else if options, err := h.shareDeviceOptions(r); err == nil {
+		form.DeviceOptions = options
+	}
+	sort.Strings(form.DeviceOptions)
+	if h.cfg.Secrets != nil {
+		secrets, err := h.cfg.Secrets.ListSecrets("", "", "")
+		if err != nil {
+			return form, err
+		}
+		for _, secret := range secrets {
+			form.PasswordSecrets = append(form.PasswordSecrets, SharePasswordChoice{ID: secret.ID, Name: secret.Name})
+		}
+	}
+	selectedSet := make(map[string]bool, len(selected))
+	for _, id := range selected {
+		selectedSet[id] = true
+	}
+	servers, err := h.cfg.Servers.Servers("")
+	if err != nil {
+		return form, err
+	}
+	sort.SliceStable(servers, func(i, j int) bool { return servers[i].Name < servers[j].Name })
+	for _, server := range servers {
+		form.Servers = append(form.Servers, AssistantServerChoice{
+			ID: server.ID, Name: server.Name, Checked: selectedSet[server.ID],
+		})
+	}
+	return form, nil
+}
+
+func formServerIDs(servers []AssistantServerChoice, submitted []string) []string {
+	valid := make(map[string]bool, len(servers))
+	for _, server := range servers {
+		valid[server.ID] = true
+	}
+	out := make([]string, 0, len(submitted))
+	seen := make(map[string]bool, len(submitted))
+	for _, id := range submitted {
+		if !valid[id] || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+// splitShareAddressInput 支持操作者把 Windows 网络路径或 smb:// 地址直接
+// 粘贴到「网络硬盘的地址」里；页面脚本会即时拆分，无脚本环境由这里兜底。
+func splitShareAddressInput(address, name string) (string, string) {
+	address = strings.TrimSpace(address)
+	name = strings.TrimSpace(name)
+	if address == "" {
+		return address, name
+	}
+	trimmed := strings.TrimPrefix(address, `\\`)
+	if len(address) >= len("smb://") && strings.EqualFold(address[:len("smb://")], "smb://") {
+		trimmed = address[len("smb://"):]
+	}
+	parts := strings.FieldsFunc(trimmed, func(r rune) bool { return r == '\\' || r == '/' })
+	if len(parts) == 0 {
+		return address, name
+	}
+	host := strings.TrimSpace(parts[0])
+	if host == "" {
+		return address, name
+	}
+	if name == "" && len(parts) > 1 {
+		name = strings.TrimSpace(parts[1])
+	}
+	return host, name
+}
+
+func shareNewResumePath(form shareFormView) string {
+	values := url.Values{
+		"name": {form.Name}, "address": {form.Address}, "device": {form.Device},
+		"user": {form.User}, "password_secret": {form.PasswordSecret}, "drive": {form.Drive},
+		"directories": {form.Directories}, "note": {form.Note}, "resume": {"1"},
+	}
+	for _, server := range form.Servers {
+		if server.Checked {
+			values.Add("server", server.ID)
+		}
+	}
+	return sharesNewPath + "?" + values.Encode()
 }
 
 // shareDirectoryLines 把目录约定输入拆成逐条「用途=子路径」的行；空行忽

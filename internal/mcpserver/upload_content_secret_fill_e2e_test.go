@@ -36,7 +36,7 @@ func TestUploadContentSecretPlaceholderRejectsEveryFormatErrorBeforeConnect(t *t
 	if err := st.GrantServers(profileID, []string{serverID}); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestUploadContentSecretFormatSnippetIsBoundedAndUtf8Safe(t *testing.T) {
 	if err := st.GrantServers(profileID, []string{serverID}); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestUploadContentSecretFillFullFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -612,7 +612,7 @@ func TestUploadFileAndRelayFileKeepSecretPlaceholdersLiteral(t *testing.T) {
 	if err := st.AllowSecrets([]string{"LITERAL_TOKEN"}, []string{"real"}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -745,7 +745,7 @@ func TestUploadContentSecretAuthorizationRejectsBeforeConnectAndAuditsNames(t *t
 		t.Fatal(err)
 	}
 
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -792,7 +792,7 @@ func TestUploadContentSecretAuthorizationRejectsBeforeConnectAndAuditsNames(t *t
 	t.Cleanup(func() { _ = cacheAuditFile.Close() })
 	clientCache.SetReadOnly(cacheAuditFile)
 	clientCache.SetCacheRecommendedVersion(snapshot.RecommendedVersion)
-	cacheServer, cacheTunnels, cacheTasks, err := NewServer(clientCache, profileID, "project-cache")
+	cacheServer, cacheTunnels, cacheTasks, err := newServerWithProject(t, clientCache, profileID, "project-cache")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -906,7 +906,7 @@ func TestUploadContentSecretFillSizeChecksAfterSubstitution(t *testing.T) {
 	}
 
 	t.Setenv("SSHMGR_UPLOAD_CONTENT_MAX", "67")
-	cappedServer, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	cappedServer, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -959,7 +959,7 @@ func TestUploadContentSecretFillSizeChecksAfterSubstitution(t *testing.T) {
 	}
 
 	t.Setenv("SSHMGR_UPLOAD_CONTENT_MAX", "17")
-	exactServer, exactTunnels, exactTasks, err := NewServer(st, profileID, "project-test")
+	exactServer, exactTunnels, exactTasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1016,7 +1016,7 @@ func TestUploadContentBase64SizeChecksFilledContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("SSHMGR_UPLOAD_CONTENT_MAX", "20")
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1104,7 +1104,7 @@ func TestUploadContentSecretOverwriteWinsCreateModeRace(t *testing.T) {
 	if err := st.AllowSecrets([]string{"RACE_SECRET"}, []string{"real"}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1254,7 +1254,7 @@ func TestUploadContentInvisibleSecretMatchesMissingNameError(t *testing.T) {
 	if err := st.GrantServers(profileID, []string{serverID}); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1324,7 +1324,7 @@ func TestUploadContentSecretReadFailureRejectsBeforeConnectAndAuditsError(t *tes
 	if err := st.AllowSecrets([]string{"BROKEN_SECRET"}, []string{"real"}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}

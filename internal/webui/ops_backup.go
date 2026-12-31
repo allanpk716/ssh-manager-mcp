@@ -2,6 +2,7 @@ package webui
 
 import (
 	"net/http"
+	"strconv"
 )
 
 const (
@@ -16,8 +17,11 @@ type OpsBackupFlash struct {
 	File        string
 	OK          bool
 	Skipped     bool
+	Saved       bool
 	FailureKind string
 	Message     string
+	// TechnicalDetail 保存原始错误；页面只放在折叠的技术细节里。
+	TechnicalDetail string
 }
 
 // handleOpsBackup 渲染备份页状态区；页面加载时不解密备份。
@@ -50,12 +54,11 @@ func (h *handler) handleOpsBackupCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	result, err := h.cfg.Ops.CreateBackup(OpsWriteSource{RemoteAddress: remoteIP(r)})
 	flash := &OpsBackupFlash{Action: "create", File: result.File}
-	switch {
-	case err != nil:
-		flash.Message = err.Error()
-	case result.Skipped:
+	if err != nil {
+		flash.Message, flash.TechnicalDetail = opsBackupCreateUserError(err)
+	} else if result.Skipped {
 		flash.Skipped = true
-	default:
+	} else {
 		flash.OK = true
 	}
 	h.setOpsBackupFlash(r, flash)
@@ -73,7 +76,7 @@ func (h *handler) handleOpsBackupVerify(w http.ResponseWriter, r *http.Request) 
 	flash := &OpsBackupFlash{Action: "verify", File: result.File}
 	if err != nil {
 		flash.FailureKind = result.FailureKind
-		flash.Message = err.Error()
+		flash.Message, flash.TechnicalDetail = opsBackupVerifyUserError(result.FailureKind, err)
 	} else {
 		flash.OK = true
 	}
@@ -111,6 +114,26 @@ func (s OpsBackupStatus) TaskText() string {
 	default:
 		return "未探测（仅支持 Windows 计划任务探测）"
 	}
+}
+
+// LatestSizeText returns a short human-readable file size.
+func (s OpsBackupStatus) LatestSizeText() string {
+	const unit = 1024
+	if s.LatestSize < 0 {
+		return "未知"
+	}
+	if s.LatestSize < unit {
+		return strconv.FormatInt(s.LatestSize, 10) + " 字节"
+	}
+	size := float64(s.LatestSize)
+	units := []string{"KB", "MB", "GB"}
+	for _, name := range units {
+		size /= unit
+		if size < unit {
+			return strconv.FormatFloat(size, 'f', 1, 64) + " " + name
+		}
+	}
+	return strconv.FormatFloat(size/unit, 'f', 1, 64) + " TB"
 }
 
 // FailureKindText 返回校验失败类别的中文显示。

@@ -19,6 +19,12 @@ func (s stubSecretWriter) AddSecret(string, string, string, []byte, SecretWriteS
 	return s.addErr
 }
 
+func (s stubSecretWriter) AddSecretWithServers(
+	_, _, _ string, _ []byte, _ []string, _ SecretWriteSource,
+) (string, error) {
+	return "secret-new", s.addErr
+}
+
 func (s stubSecretWriter) SetSecretValue(string, []byte, SecretWriteSource) error { return nil }
 
 func (s stubSecretWriter) EditSecretMetadata(string, string, string, SecretWriteSource) error {
@@ -88,7 +94,7 @@ func TestSecretNewInternalErrorUsesGenericText(t *testing.T) {
 	if strings.Contains(internalBody, "/vault/store.db") || strings.Contains(internalBody, "被锁") {
 		t.Fatalf("内部错误细节不得透给页面：\n%s", internalBody)
 	}
-	if !strings.Contains(internalBody, "新增机密项失败，请稍后重试。") {
+	if !strings.Contains(internalBody, "新增密码与密钥失败，请稍后重试。") {
 		t.Fatalf("内部错误应显示通用文案：\n%s", internalBody)
 	}
 }

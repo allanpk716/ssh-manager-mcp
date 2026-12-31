@@ -11,8 +11,7 @@ async function prepareMobilePage(page: Page): Promise<void> {
 
 async function openMoreMenu(page: Page): Promise<void> {
   await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "更多" }).click();
-  await page.getByRole("heading", { name: "更多" }).waitFor();
-  await page.locator(".more-advanced-details > summary").click();
+  await page.getByRole("heading", { name: "更多", exact: true }).waitFor();
 }
 
 function locationNode(page: Page, path: string) {
@@ -22,6 +21,7 @@ function locationNode(page: Page, path: string) {
 }
 
 async function createLocation(page: Page, name: string, parent: string): Promise<void> {
+  await page.getByText("更多操作").click();
   await page.getByRole("link", { name: "新建地点" }).click();
   await page.getByRole("heading", { name: "新建地点" }).waitFor();
   await page.getByLabel("名称", { exact: true }).fill(name);
@@ -44,7 +44,7 @@ test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点"
     await page.getByRole("heading", { name: "主页" }).waitFor();
     await openMoreMenu(page);
     await expect(page.getByRole("heading", { name: "常用" })).toBeVisible();
-    await expect(page.getByText("高级功能")).toBeVisible();
+    await expect(page.getByText("下面这些不设置也能正常使用。")).toBeVisible();
     await page.screenshot({ path: `${screenshotDirectory}/more-menu.png`, fullPage: true });
 
     await page.getByRole("link", { name: "地点与网络" }).click();
@@ -78,23 +78,23 @@ test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点"
     await page.screenshot({ path: `${screenshotDirectory}/locations-moved.png`, fullPage: true });
 
     const companyNode = locationNode(page, "公司");
-    await expect(companyNode).toContainText("还有下级地点：一厂区");
-    await expect(companyNode.locator(".node-actions").first().getByRole("link", { name: "删除" })).toHaveCount(0);
-    await page.goto(new URL("/ui/more/locations/delete?site=" + encodeURIComponent("公司"), page.url()).toString());
+    await expect(companyNode).toContainText("完整路径：公司 / 一厂区");
+    await companyNode.locator(".node-actions").first().getByRole("link", { name: "删除" }).click();
     await page.getByRole("heading", { name: "删除地点" }).waitFor();
     await expect(page.getByText(/还有下级地点：一厂区/)).toBeVisible();
     await expect(page.getByRole("button", { name: "确认删除" })).toHaveCount(0);
     await page.screenshot({ path: `${screenshotDirectory}/location-delete-refused.png`, fullPage: true });
 
     await page.getByRole("link", { name: "返回地点与网络" }).click();
-    await page.getByRole("link", { name: "网络" }).click();
+    await page.getByRole("link", { name: "网络", exact: true }).click();
     await page.locator(".network-row", { hasText: "家A局域网" }).getByRole("link", { name: "编辑" }).click();
     await page.getByRole("heading", { name: "编辑网络" }).waitFor();
     await page.getByLabel(/机房/).check();
     await page.getByRole("button", { name: "保存" }).click();
     await page.getByRole("heading", { name: "地点与网络" }).waitFor();
-    await page.getByRole("link", { name: "网络" }).click();
+    await page.getByRole("link", { name: "网络", exact: true }).click();
     const editedNetwork = page.locator(".network-row", { hasText: "家A局域网" });
+    await editedNetwork.locator(".network-details > summary").click();
     await expect(editedNetwork).toContainText("覆盖地点");
     await expect(editedNetwork).toContainText("机房");
     await page.screenshot({ path: `${screenshotDirectory}/network-coverage-edited.png`, fullPage: true });
@@ -116,16 +116,17 @@ test("网络表单说明网段用途并在非法输入后保留字段", async ({
     await openMoreMenu(page);
     await page.getByRole("link", { name: "地点与网络" }).click();
     await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByText("更多操作").click();
     await page.getByRole("link", { name: "新建物理局域网" }).click();
     await page.getByRole("heading", { name: "新建网络" }).waitFor();
 
     const rangePurpose = page.getByText("用来提示哪些地址属于这个网络，不会自动归入。");
     await expect(rangePurpose).toBeVisible();
     await page.getByLabel("名称", { exact: true }).fill("浏览器测试网络");
-    await page.getByLabel("家A", { exact: true }).check();
+    await page.getByLabel(/家A/).check();
     await page.getByLabel("网段", { exact: true }).fill("192.168.100.1/24");
     await page.getByLabel("标称带宽（Mbps）").fill("1000");
-    await page.getByLabel("按流量计费").check();
+    await page.getByLabel("按流量计费").press("Space");
     await page.getByRole("button", { name: "保存" }).click();
 
     await expect(page.getByText("网段必须是网络地址，主机位必须为零")).toBeVisible();

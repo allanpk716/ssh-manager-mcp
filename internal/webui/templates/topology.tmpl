@@ -2,21 +2,36 @@
 <section class="topology-page" data-topology-page data-layout-editable="{{if .Caps.CanEditTopology}}true{{else}}false{{end}}"{{if .Caps.CanEditTopology}} data-editable="true"{{end}}>
 <header class="topology-toolbar">
 <h1>网络拓扑</h1>
+{{if not .TopologyEmpty}}
 <div class="topology-views" role="group" aria-label="拓扑视图切换">
-<button type="button" class="topology-view active" data-view="physical">物理视图</button>
-<button type="button" class="topology-view" data-view="virtual">虚拟视图</button>
-<button type="button" class="topology-view" data-view="overlay">叠加视图</button>
+<button type="button" class="topology-view active" data-view="physical">局域网</button>
+<button type="button" class="topology-view" data-view="virtual">虚拟网</button>
+<button type="button" class="topology-view" data-view="overlay">全部</button>
 </div>
-<p class="topology-hint">画布支持平移与缩放；点设备、地点或网络查看详情。{{if .Caps.CanEditTopology}}可把设备拖进网络框归类、拖回托盘取消归类。{{end}}</p>
-<p class="topology-layout-status" data-topology-status role="status" hidden></p>
 {{if .Caps.CanEditTopology}}<button type="button" class="topology-reset" data-topology-reset hidden>重置布局</button>{{end}}
+{{end}}
 </header>
-{{if .Caps.ShowTopologyProbe}}<div class="topology-probe" data-probe-panel="true"{{if not .Caps.CanChooseProbeServerOrigin}} data-remote-origin="false"{{end}}>
-<label class="topology-probe-origin-label">探测起点
-<select class="topology-probe-origin" aria-label="探测起点"><option value="self">本机</option></select>
+<details class="feature-intro topology-feature-intro">
+<summary>用途说明</summary>
+{{template "featureIntroContent" (.FeatureIntro "topology")}}
+</details>
+{{if .TopologyEmpty}}
+<div class="topology-empty">
+<p>还没有网络。先登记一个网络，才能把机器分组画出来。</p>
+{{if .Caps.CanEditTopology}}<a class="button-link" href="/ui/more/locations-networks/?tab=networks">先登记一个网络</a>{{end}}
+</div>
+{{else}}
+<p class="topology-hint">点机器看详情，可以拖动和缩放。</p>
+<p class="topology-layout-status" data-topology-status role="status" hidden></p>
+{{if .Caps.ShowTopologyProbe}}<details class="topology-probe" data-probe-panel="true"{{if not .Caps.CanChooseProbeServerOrigin}} data-remote-origin="false"{{end}}>
+<summary>检查能不能连通</summary>
+<div class="topology-probe-body">
+<label class="topology-probe-origin-label">从哪台机器检查
+<select class="topology-probe-origin" aria-label="从哪台机器检查能不能连通"><option value="self">本机</option></select>
 </label>
-<p class="topology-probe-status" role="status" data-probe-state="idle">未触发探测。</p>
-</div>{{end}}
+<p class="topology-probe-status" role="status" data-probe-state="idle">还没开始检查。</p>
+</div>
+</details>{{end}}
 {{if not .Caps.CanEditTopology}}<p class="topology-readonly">这台电脑只能查看网络；修改请到中心机的管理页面。</p>{{end}}
 <div class="topology-body">
 <div class="topology-canvas-wrap"><div id="topology-canvas" class="topology-canvas" role="application" aria-label="网络拓扑画布" data-view="physical"></div></div>
@@ -24,9 +39,10 @@
 <h2>未归类设备</h2>
 {{if .Caps.CanEditTopology}}<div class="topology-tray-add"><a data-topology-add href="/ui/servers/new?return_to=%2Fui%2Ftopology%2F">在此新增</a></div>{{end}}
 <ul class="topology-tray-list"></ul>
-<p class="topology-tray-empty">全部设备都已归入物理局域网。</p>
+<p class="topology-tray-empty">全部设备都已归入局域网。</p>
 </aside>
 <aside class="topology-detail" aria-label="拓扑详情" hidden></aside>
 </div>
+{{end}}
 </section>
 {{end}}

@@ -228,6 +228,9 @@ func (s *Service) mountWithSystem(
 		Command: command, Privileged: true, StandardInput: standardInput,
 	})
 	if execErr != nil {
+		if sudoErr := mountSudoFailure(execErr); sudoErr != nil {
+			return nil, mountFailure(MountClassSSHError, sudoErr)
+		}
 		return nil, mountFailure(MountClassSSHError, fmt.Errorf(
 			"%s 固定挂载命令执行失败：%w", flow.systemName, sanitizedExecError(execErr)))
 	}
@@ -271,6 +274,24 @@ func (s *Service) mountWithSystem(
 		NetworkSequence: selected.Sequence, Action: action, Notices: notices,
 		Physical: selected.Physical, Attempts: selection.Attempts,
 	}, nil
+}
+
+// mountSudoFailure 把挂载固定命令的 sudo 提权失败翻译为面向使用者的处理
+// 提示。缺少 sudo 凭据在进入固定命令前已有明确提示，这里只处理有凭据但
+// 密码不可用或 sudo 拒绝执行的情况。
+func mountSudoFailure(err error) error {
+	var sudoFailure *RemoteSudoFailure
+	if !errors.As(err, &sudoFailure) {
+		return nil
+	}
+	switch sudoFailure.Outcome {
+	case sshbroker.SudoAuthFailed:
+		return errors.New("服务器条目的 sudo 密码未设置或已不正确，请重新保存正确密码后再挂载")
+	case sshbroker.SudoStartFailed:
+		return errors.New("sudo 无法启动固定挂载命令，请检查目标服务器的 sudo 权限和 sudo 程序后再挂载")
+	default:
+		return fmt.Errorf("sudo 提权未能确认完成（%s），请检查目标服务器的 sudo 配置后再挂载", sudoFailure.Outcome)
+	}
 }
 
 func (s *Service) selectCandidate(
@@ -430,8 +451,10 @@ func RemoteExecOverClient(
 			sshbroker.WithSudoStandardInput(request.StandardInput),
 		)
 		if err == nil && result.Sudo != nil && result.Sudo.Outcome != sshbroker.SudoElevated {
-			return remoteResultFrom(result), &RemoteSudoFailure{Diagnostic: fmt.Sprintf(
-				"sudo 提权未完成（%s）：%s", result.Sudo.Outcome, result.Sudo.Diagnostic)}
+			return remoteResultFrom(result), &RemoteSudoFailure{
+				Outcome:    result.Sudo.Outcome,
+				Diagnostic: fmt.Sprintf("sudo 提权未完成（%s）：%s", result.Sudo.Outcome, result.Sudo.Diagnostic),
+			}
 		}
 		return remoteResultFrom(result), err
 	}

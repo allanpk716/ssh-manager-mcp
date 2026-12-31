@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ssh-manager-mcp/internal/buildinfo"
@@ -56,12 +57,45 @@ func ResetLazyPullBackoffForTest() { lazyPullBackoff.lastAttempt = time.Time{} }
 // process, MaybeLazyPull never auto-attempts again (a lingering cache.auth.json
 // from a failed deletion retries only on the NEXT spawn — at most one
 // destruction attempt per spawn).
-var cacheQuarantinedFlag bool
+var cacheQuarantinedFlag atomic.Bool
+
+// quarantineHooks 保存本进程内已注入的停用回调。多个会话共享同一个进程级
+// 隔离标记，因此任何一个自动路径确认被移除后都要通知全部已登记的会话。
+var (
+	quarantineHookMu sync.Mutex
+	quarantineHooks  []func()
+)
 
 // ResetCacheQuarantineForTest clears the process-level quarantine flag so tests
 // can exercise the auto-pull path independently of an earlier quarantine (the
 // flag intentionally lasts the process lifetime in production).
-func ResetCacheQuarantineForTest() { cacheQuarantinedFlag = false }
+func ResetCacheQuarantineForTest() {
+	cacheQuarantinedFlag.Store(false)
+	quarantineHookMu.Lock()
+	quarantineHooks = nil
+	quarantineHookMu.Unlock()
+}
+
+func registerQuarantineHook(fn func()) {
+	if fn == nil {
+		return
+	}
+	quarantineHookMu.Lock()
+	quarantineHooks = append(quarantineHooks, fn)
+	quarantineHookMu.Unlock()
+}
+
+// markCacheQuarantined 记录本进程已确认被中心机移除，并通知所有已登记的
+// 会话立即停用。只由各自动路径在确认被拒绝后调用。
+func markCacheQuarantined() {
+	cacheQuarantinedFlag.Store(true)
+	quarantineHookMu.Lock()
+	hooks := append([]func(){}, quarantineHooks...)
+	quarantineHookMu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
+}
 
 // MaybeLazyPullFor runs ONE automatic freshness check for the given instance
 // ("" = the default instance) when cache.bin is missing / older than maxAge and
@@ -77,7 +111,7 @@ func MaybeLazyPullFor(instance string, maxAge time.Duration) error {
 	if maxAge <= 0 {
 		return nil
 	}
-	if cacheQuarantinedFlag {
+	if cacheQuarantinedFlag.Load() {
 		return nil // Plan 34: quarantined this process — no further auto-pulls
 	}
 	cred, err := ReadCacheCredFor(instance)
@@ -111,6 +145,9 @@ func MaybeLazyPullFor(instance string, maxAge time.Duration) error {
 		switch {
 		case errors.Is(verr, errSnapshotVersionNotFound):
 			// 旧权威端没有修订号接口:保持原有行为,下面直接全量拉取。
+		case errors.Is(verr, errSnapshotVersionUnauthorized):
+			// 固定指纹连接上收到 401:不在查询这一步销毁,继续走 DoPull
+			// 再确认一次,由 DoPull 触发原有的销毁规则。
 		case verr != nil:
 			return verr
 		case remoteRevision == cachedRevision:
@@ -126,7 +163,7 @@ func MaybeLazyPullFor(instance string, maxAge time.Duration) error {
 		// attempt per spawn), and the backoff window is reverted so the
 		// attempt is NOT counted as a transient failure (rev4: 不进 backoff —
 		// the flag, not the backoff, is the suppressor).
-		cacheQuarantinedFlag = true
+		markCacheQuarantined()
 		lazyPullBackoff.mu.Lock()
 		lazyPullBackoff.lastAttempt = time.Time{}
 		lazyPullBackoff.mu.Unlock()

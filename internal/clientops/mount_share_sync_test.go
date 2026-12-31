@@ -2,6 +2,7 @@ package clientops
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -39,6 +40,24 @@ func TestMountShareSnapshotSyncer_BehindAuthorityPulls(t *testing.T) {
 	}
 	if got := f.loaded(t).SnapshotRevision; got != want {
 		t.Fatalf("同步后的缓存修订号 = %d，应为 %d", got, want)
+	}
+}
+
+// TestMountShareSnapshotSyncer_Version401Quarantines 验证查询修订号得到 401
+// 时继续走 DoPull 确认，由 DoPull 触发原有的销毁规则。
+func TestMountShareSnapshotSyncer_Version401Quarantines(t *testing.T) {
+	resetQuarantineFlag(t)
+	f := newRevisionCacheFixture(t)
+	f.a.revoked.Store(true)
+	syncer, err := NewMountShareSnapshotSyncerFor("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syncer.SyncBeforeMount(context.Background()); !errors.Is(err, ErrCacheQuarantined) {
+		t.Fatalf("查询修订号得到 401 后应返回 ErrCacheQuarantined，实际：%v", err)
+	}
+	if cacheBinExists(t, f.dir) {
+		t.Fatal("确认被拒绝后本机缓存副本应被销毁")
 	}
 }
 

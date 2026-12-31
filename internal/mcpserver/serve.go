@@ -145,7 +145,7 @@ func (r *ServeRunner) ServerForProject(project *models.Project) (*mcp.Server, er
 	if s, ok := r.cache[project.ID]; ok {
 		return s.srv, nil
 	}
-	srv, tunnels, tasks, err := NewServer(r.st, project.ProfileID, project.ID)
+	srv, tunnels, tasks, err := NewServer(r.st, "", project.ID)
 	if err != nil {
 		return nil, err
 	}

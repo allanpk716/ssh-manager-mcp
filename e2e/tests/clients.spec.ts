@@ -40,22 +40,23 @@ test("390 视口完成更换 profile、选择机器与状态展示", async ({ pa
 
     await page.getByRole("heading", { name: "laptop-client" }).waitFor();
     await page.locator(".client-more-info > summary").click();
-    await page.getByRole("link", { name: "更换权限分组" }).click();
-    await page.getByRole("link", { name: /数据库 · 1 台服务器/ }).click();
+    await page.getByRole("link", { name: "换一个分组" }).click();
+    await page.getByRole("link", { name: /数据库/ }).click();
     await expect(page.getByText("运维 → 数据库")).toBeVisible();
-    await expect(page.getByText("将新增可见：1 台 · db-1")).toBeVisible();
-    await expect(page.getByText("将失去可见：2 台 · old-1、web-1")).toBeVisible();
-    await expect(page.getByText("将新增可用机密项：1 项 · MATRIX_TOKEN")).toBeVisible();
-    await expect(page.getByText("将失去可用机密项：1 项 · WEB_TOKEN")).toBeVisible();
+    await expect(page.getByText("会多出这些服务器：1 台 · db-1")).toBeVisible();
+    await expect(page.getByText("会失去这些服务器：2 台 · old-1、web-1")).toBeVisible();
+    await expect(page.getByText("会多出这些密码与密钥：1 项 · MATRIX_TOKEN")).toBeVisible();
+    await expect(page.getByText("会失去这些密码与密钥：1 项 · WEB_TOKEN")).toBeVisible();
     await mkdir(screenshotDirectory, { recursive: true });
     await page.screenshot({ path: path.join(screenshotDirectory, "client-profile-preview-390x844.png"), fullPage: true });
     await submitAfterReverify(page, "确认更换", ui.password);
     await page.locator(".client-more-info > summary").click();
-    await expect(page.getByText("数据库 · 它现在能用 1 台服务器")).toBeVisible();
+    await expect(page.getByText("已换到「数据库」。那台电脑上的 AI 下次查询时就按新分组工作。")).toBeVisible();
+    await expect(page.getByText("权限分组：数据库")).toBeVisible();
     await expect(
       page.locator(".client-server-fieldset").getByRole("checkbox", { name: "db-1" }),
     ).toBeChecked();
-    await page.getByRole("link", { name: "选择机器" }).click();
+    await page.getByRole("link", { name: "选择设备" }).click();
     await expect(page.getByRole("heading", { name: "选择机器" })).toBeVisible();
     await page.getByRole("radio", { name: /工作站/ }).check();
     await mkdir(screenshotDirectory, { recursive: true });
@@ -99,7 +100,7 @@ test("高级页面使用新名称并保留旧入口重定向", async ({ page }) 
     await openAuthorityUI(page, ui, ui.password);
     await gotoUIPath(page, "/ui/access/projects");
     await expect(page).toHaveURL(/\/ui\/ops\/access-tokens$/);
-    await expect(page.getByRole("heading", { name: "MCP 访问令牌" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "访问令牌（MCP）" })).toBeVisible();
     await gotoUIPath(page, "/ui/access/device-codes");
     await expect(page).toHaveURL(/\/ui\/ops\/clients\/new$/);
     await expect(page.getByRole("heading", { name: "手动添加电脑" })).toBeVisible();

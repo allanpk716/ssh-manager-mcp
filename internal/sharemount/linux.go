@@ -25,8 +25,10 @@ const (
 	// linuxExitLoginUserMissing 表示无法在目标服务器上解析 SSH 登录用户
 	// 的数字用户标识与用户组标识。
 	linuxExitLoginUserMissing = 92
-	linuxCredentialRoot       = "/etc/sshmgr/shares"
-	linuxMountRoot            = "/mnt/sshmgr"
+	// linuxExitMissingSystemd 表示目标服务器缺少 systemd 管理命令。
+	linuxExitMissingSystemd = 93
+	linuxCredentialRoot     = "/etc/sshmgr/shares"
+	linuxMountRoot          = "/mnt/sshmgr"
 )
 
 // linuxMountExitCodeError 把 Linux 固定挂载命令的已知退出码翻译为中文
@@ -57,6 +59,9 @@ func linuxMountExitCodeError(exitCode int) error {
 	case linuxExitLoginUserMissing:
 		return mountFailure(MountClassError, errors.New(
 			"目标服务器上找不到服务器条目的 SSH 登录用户，不能确定共享文件属主映射"))
+	case linuxExitMissingSystemd:
+		return mountFailure(MountClassMissingSoftware, errors.New(
+			"目标服务器缺少 systemctl 或 systemd-escape，不能创建和管理自动挂载；请安装 systemd 或改用支持 systemd 的目标服务器"))
 	case linuxExitShareRevoked:
 		return mountFailure(MountClassShareRevoked, errors.New(
 			"共享存储已从这台服务器撤销，不能重新挂载；如 owner 已重新授权，请先同步快照后再试"))
@@ -110,6 +115,12 @@ func buildLinuxMountCommandWithOptions(
 sshmgr_exit_missing_cifs=` + strconv.Itoa(linuxExitMissingCIFS) + `
 sshmgr_exit_invalid_fstab=` + strconv.Itoa(linuxExitInvalidFstab) + `
 sshmgr_exit_login_user_missing=` + strconv.Itoa(linuxExitLoginUserMissing) + `
+sshmgr_exit_missing_systemd=` + strconv.Itoa(linuxExitMissingSystemd) + `
+if ! command -v systemctl >/dev/null 2>&1 ||
+   ! command -v systemd-escape >/dev/null 2>&1; then
+  echo ` + linuxMountMarker + ` missing-systemd >&2
+  exit "$sshmgr_exit_missing_systemd"
+fi
 if ! command -v mount.cifs >/dev/null 2>&1; then
   echo ` + linuxMountMarker + ` missing-mount-cifs >&2
   exit "$sshmgr_exit_missing_cifs"

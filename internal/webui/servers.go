@@ -177,7 +177,7 @@ type ServerListFilterPill struct {
 const serverListUnregisteredSite = "__unregistered__"
 
 // ServerBatchResourceView 是批量操作抽屉里一个可继续选择的资源；Path 指
-// 向加入 profile、授权机密项与授权共享存储共用的服务器勾选页。
+// 向加入 profile、授权密码、密钥与授权共享存储共用的服务器勾选页。
 type ServerBatchResourceView struct {
 	ID   string
 	Name string
@@ -217,28 +217,28 @@ type ServerDetailView struct {
 	// 量；页面判断不得依赖界面文案。
 	AttentionReasons []string
 	Revision         int64
-	// Secrets 是这台服务器条目可写入的普通机密项，不包含共享存储的挂载
-	// 密码机密项，也不包含任何机密项值。
+	// Secrets 是这台服务器条目可写入的普通密码与密钥，不包含共享存储的挂载
+	// 密码对应的密码与密钥，也不包含任何密码或密钥内容。
 	Secrets []ServerDetailSecret
-	// SecretChoices 是这台服务器条目可调整的全部普通机密项与当前授权
+	// SecretChoices 是这台服务器条目可调整的全部普通密码、密钥与当前授权
 	// 状态；电脑来源可以不填充，模板不向电脑显示表单。
 	SecretChoices []ServerDetailSecretChoice
 	// SharedStorages 是这台服务器条目可挂载的共享存储；同一个挂载密码机
 	// 密项驱动多个共享时逐项展示。
 	SharedStorages []ServerDetailSharedStorage
 	// SharedStorageChoices 是这台服务器条目可调整的全部共享存储；同一
-	// 个挂载密码机密项驱动的共享在同一勾选项里一起呈现。
+	// 个挂载密码对应的密码与密钥驱动的共享在同一勾选项里一起呈现。
 	SharedStorageChoices []ServerDetailSharedStorageChoice
 	// Profiles 是授予这台服务器条目的访问配置组。
 	Profiles []ServerDetailProfile
 	// ProfileChoices 是这台服务器条目可调整的全部访问配置组与当前授权
 	// 状态；电脑来源可以不填充，模板不向电脑显示表单。
 	ProfileChoices []ServerDetailProfileChoice
-	// ShowDeliveryRecords 表示当前角色能否查看下发记录；单机与中心机为真，
+	// ShowDeliveryRecords 表示当前角色能否查看写入记录；单机与中心机为真，
 	// 电脑为假。
 	ShowDeliveryRecords bool
-	// DeliveryRecords 是写到这台服务器条目的最新下发记录；只读展示，不携
-	// 带任何机密项值。
+	// DeliveryRecords 是写到这台服务器条目的最新写入记录；只读展示，不携
+	// 带任何密码或密钥内容。
 	DeliveryRecords []SecretDeliveryRecordRow
 	// SiblingSharedStorages 是同一台设备的其他服务器条目带来的共享存储
 	// 可见性提示，不并入这台条目自己的授权分组。
@@ -250,7 +250,7 @@ type ServerDetailView struct {
 	// 读显示本地快照里的锚，不显示覆盖或删除入口。
 	ShowHostKeyAnchor bool
 	// HostKeyAnchor 是这个服务器条目自己的主机密钥锚；条目尚无锚时为
-	// 空，模板显示尚未锚定。
+	// 空，模板显示还没有记录。
 	HostKeyAnchor *ServerDetailHostKeyAnchor
 	// ConnectionTest 是这个服务器条目最近一次完成的连接测试结果；从未
 	// 测试时为空。该视图同时供页头短状态与连接卡片结果区复用。
@@ -262,7 +262,18 @@ func (d *ServerDetailView) ShellTypeLabel() string {
 	if d == nil {
 		return ""
 	}
-	return ServerShellTypeLabel(d.Shell)
+	switch d.Shell {
+	case "posix":
+		return "Linux 或 macOS"
+	case "powershell":
+		return "Windows（PowerShell）"
+	case "cmd":
+		return "Windows（cmd）"
+	case "", "auto":
+		return "自动识别"
+	default:
+		return d.Shell
+	}
 }
 
 // ServerDetailHostKeyAnchor 是服务器详情页主机密钥锚信息区的展示数据：
@@ -297,7 +308,7 @@ func HostKeyAnchorSourceLabel(code string) string {
 	}
 }
 
-// ServerDetailSecret 是服务器详情页机密项组的一行，不携带值、哈希或版本
+// ServerDetailSecret 是服务器详情页密码与密钥组的一行，不携带值、哈希或版本
 // 号。
 type ServerDetailSecret struct {
 	ID              string
@@ -306,7 +317,7 @@ type ServerDetailSecret struct {
 	EnvironmentName string
 }
 
-// ServerDetailSecretChoice 是固定服务器条目上一个普通机密项的编辑勾选项。
+// ServerDetailSecretChoice 是固定服务器条目上一个普通密码与密钥的编辑勾选项。
 type ServerDetailSecretChoice struct {
 	ServerDetailSecret
 	Checked bool
@@ -354,7 +365,7 @@ type ServerDetailSiblingSharedStorage struct {
 	SourceServerName string
 }
 
-// ServerDetailSiblingDeliveryRecord 是同设备下发文件提示区的一行，并注明
+// ServerDetailSiblingDeliveryRecord 是同设备写入文件提示区的一行，并注明
 // 授权来源的服务器条目。
 type ServerDetailSiblingDeliveryRecord struct {
 	SecretDeliveryRecordRow
@@ -619,7 +630,7 @@ type ServerDeletePreviewView struct {
 	Digest             string
 }
 
-// DeliveryRecordImpactView 是删除影响清单里的一条机密项下发记录。
+// DeliveryRecordImpactView 是删除影响清单里的一条密码与密钥写入记录。
 type DeliveryRecordImpactView struct {
 	ServerName  string
 	Path        string
@@ -748,7 +759,7 @@ const (
 	serverAddResultPath     = "/ui/servers/new/result"
 	deviceAddFormPath       = "/ui/devices/new"
 	// serverAddFormMaxRequestBody 是服务器与其他设备新增表单自己的请求体
-	// 上限；机密项上传沿用更小的机密值上限与专属错误说明。
+	// 上限；密码与密钥上传沿用更小的机密值上限与专属错误说明。
 	serverAddFormMaxRequestBody = 128 * 1024
 	deviceAddResultPath         = "/ui/devices/new/result"
 	serversImportPath           = "/ui/servers/import"
@@ -1475,7 +1486,7 @@ func (h *handler) handleServerEntry(w http.ResponseWriter, r *http.Request) {
 // 求最近重新输入过管理密码，指纹校验失败时回到详情页显示原因。
 func (h *handler) handleServerHostKeyPin(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "覆盖主机密钥锚只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "覆盖服务器身份只接受 POST 请求。")
 		return
 	}
 	detail, err := h.cfg.Servers.ServerDetail(h.requestClientInstance(r), id)
@@ -1488,7 +1499,7 @@ func (h *handler) handleServerHostKeyPin(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if detail.HostKeyAnchor == nil {
-		h.renderServerDetailNotice(w, r, detail, http.StatusBadRequest, "条目尚无主机密钥锚，不能覆盖。")
+		h.renderServerDetailNotice(w, r, detail, http.StatusBadRequest, "条目还没有服务器身份，不能覆盖。")
 		return
 	}
 	detailPath := "/ui/servers/" + url.PathEscape(detail.ID)
@@ -1510,7 +1521,7 @@ func (h *handler) handleServerHostKeyPin(w http.ResponseWriter, r *http.Request,
 			h.renderError(w, r, http.StatusNotFound, "服务器不存在", "请求的服务器不存在。")
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "覆盖主机密钥锚失败", "覆盖主机密钥锚失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "覆盖服务器身份失败", "覆盖服务器身份失败，请稍后重试。")
 		return
 	}
 	http.Redirect(w, r, detailPath+"?hostkey=updated", http.StatusSeeOther)
@@ -1520,7 +1531,7 @@ func (h *handler) handleServerHostKeyPin(w http.ResponseWriter, r *http.Request,
 // 确认，中心机要求最近重新输入过管理密码。
 func (h *handler) handleServerHostKeyClear(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除主机密钥锚只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除服务器身份只接受 POST 请求。")
 		return
 	}
 	detail, err := h.cfg.Servers.ServerDetail(h.requestClientInstance(r), id)
@@ -1537,7 +1548,7 @@ func (h *handler) handleServerHostKeyClear(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.PostFormValue("confirm") != "1" {
-		h.renderServerDetailNotice(w, r, detail, http.StatusBadRequest, "请先勾选确认删除主机密钥锚。")
+		h.renderServerDetailNotice(w, r, detail, http.StatusBadRequest, "请先勾选确认删除服务器身份。")
 		return
 	}
 	if err := h.cfg.ServerWriter.ClearHostKeyPin(detail.ID, ServerWriteSource{RemoteAddress: remoteIP(r)}); err != nil {
@@ -1545,7 +1556,7 @@ func (h *handler) handleServerHostKeyClear(w http.ResponseWriter, r *http.Reques
 			h.renderError(w, r, http.StatusNotFound, "服务器不存在", "请求的服务器不存在。")
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "删除主机密钥锚失败", "删除主机密钥锚失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "删除服务器身份失败", "删除服务器身份失败，请稍后重试。")
 		return
 	}
 	http.Redirect(w, r, detailPath+"?hostkey=cleared", http.StatusSeeOther)

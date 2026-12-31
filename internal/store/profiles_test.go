@@ -44,6 +44,74 @@ func TestProfileGrantAndList(t *testing.T) {
 	}
 }
 
+func TestAddProfileWithSetupWritesGrantsAndAuditInOneTransaction(t *testing.T) {
+	s := newTestStore(t)
+	cid := mustCred(t, s, models.CredPassword, "pw")
+	serverID, err := s.AddServer(&models.Server{
+		Name: "web", Host: "192.0.2.10", Port: 22, User: "deploy",
+		AuthMethod: models.AuthPassword, CredentialID: cid,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	addAudit := OwnerAuditRow("profile.add", map[string]any{"name": "site"})
+	grantAudit := OwnerAuditRow("profile.grant", map[string]any{
+		"profile": "site", "servers": "1台:web",
+	})
+
+	profileID, err := s.AddProfileWithSetup(ProfileSetupInput{
+		Name: "site", ServerIDs: []string{serverID},
+		AddAudit: addAudit, GrantAudit: grantAudit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	servers, err := s.ServersForProfile(profileID)
+	if err != nil || len(servers) != 1 || servers[0] != serverID {
+		t.Fatalf("一页新建后授权不符：%v %v", servers, err)
+	}
+	rows, err := s.AuditRows(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		actions[row.Action] = true
+	}
+	if !actions["profile.add"] || !actions["profile.grant"] {
+		t.Fatalf("一页新建应同事务写入原有两类审计：%+v", rows)
+	}
+}
+
+func TestAddProfileWithSetupUnknownServerRollsBackEverything(t *testing.T) {
+	s := newTestStore(t)
+	before, err := s.ListProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.AddProfileWithSetup(ProfileSetupInput{
+		Name: "site", ServerIDs: []string{"missing-server"},
+		AddAudit: OwnerAuditRow("profile.add", map[string]any{"name": "site"}),
+	})
+	if err == nil || !strings.Contains(err.Error(), "missing-server") {
+		t.Fatalf("未知服务器应失败并指明标识符，实际 %v", err)
+	}
+	after, err := s.ListProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("失败后不应留下权限分组：%+v", after)
+	}
+	rows, err := s.AuditRows(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("失败后不应留下审计：%+v", rows)
+	}
+}
+
 func TestProfileGrantIsIdempotentAndAdditive(t *testing.T) {
 	s := newTestStore(t)
 	cid := mustCred(t, s, models.CredPassword, "pw")

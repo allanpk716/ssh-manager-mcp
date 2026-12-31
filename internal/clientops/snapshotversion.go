@@ -18,6 +18,11 @@ import (
 // 权威端返回 404)。调用方据此回到原来的「到期直接全量拉取」。
 var errSnapshotVersionNotFound = errors.New("authority has no snapshot version endpoint")
 
+// errSnapshotVersionUnauthorized 表示固定证书指纹连接上的权威端明确拒绝了
+// 设备码(401)。调用方不在这里销毁本机副本,而是继续走 DoPull,由 DoPull
+// 再确认一次并触发原有的唯一销毁规则。
+var errSnapshotVersionUnauthorized = errors.New("snapshot version query unauthorized")
+
 // snapshotVersionResponse 是修订号查询接口的响应体,只有一个字段。
 type snapshotVersionResponse struct {
 	SnapshotRevision int64 `json:"snapshot_revision"`
@@ -70,6 +75,9 @@ func querySnapshotVersion(ctx context.Context, baseURL, deviceCode, pin string, 
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
 		return 0, time.Time{}, fmt.Errorf("query snapshot revision: %w", errSnapshotVersionNotFound)
+	}
+	if res.StatusCode == http.StatusUnauthorized {
+		return 0, time.Time{}, fmt.Errorf("query snapshot revision: server rejected the device code: %w", errSnapshotVersionUnauthorized)
 	}
 	if res.StatusCode != http.StatusOK {
 		return 0, time.Time{}, fmt.Errorf("query snapshot revision: server returned %d", res.StatusCode)

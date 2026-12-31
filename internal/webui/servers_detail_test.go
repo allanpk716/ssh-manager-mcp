@@ -131,7 +131,7 @@ func TestServerDetailShowsOneColumnCardsAndLegacyTabRedirects(t *testing.T) {
 	labels := []string{
 		`aria-label="连接"`, `<h2>谁能用</h2>`, `<h2>给 AI 看的说明</h2>`, `<h2>删除</h2>`,
 		`<summary>高级信息与设置</summary>`, `<h2>地点</h2>`, `<h2>地址</h2>`,
-		`<h2>同一台机器上的其他账号</h2>`, `<h3>机密项</h3>`, `<h2>软件清单</h2>`,
+		`<h2>同一台机器上的其他账号</h2>`, `<h3>密码与密钥</h3>`, `<h2>软件清单</h2>`,
 		`<h2>高级操作</h2>`,
 	}
 	position := 0
@@ -186,8 +186,10 @@ func TestServerDetailConnectionEditorDrawer(t *testing.T) {
 		`aria-labelledby="server-detail-drawer-title"`,
 		`<h2 id="server-detail-drawer-title">编辑连接</h2>`,
 		`for="edit-name"`, `for="edit-user"`, `for="edit-port"`, `for="edit-shell"`,
+		`for="edit-shell">系统类型`, "Linux 或 macOS", "Windows（PowerShell）", "Windows（cmd）",
 		`for="edit-tags"`, `name="expose_host"`, `name="credential_action"`,
-		`name="sudo_password"`, `data-cancel-detail-edit`, "保存连接信息",
+		`for="edit-credential">登录方式`, "AI 能不能看到地址",
+		`for="edit-sudo">管理员密码`, `name="sudo_password"`, `data-cancel-detail-edit`, "保存连接信息",
 		`name="edit_scope" value="connection"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -441,14 +443,17 @@ func TestServerDetailUnifiedPageShowsCardsAndFields(t *testing.T) {
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		`id="server-card-connection"`, `href="/ui/servers/srv-fine?edit=connection"`,
-		"连接", "用户名", "root", "端口", "登录方式", "密码",
-		"sudo 密码", "主机密钥指纹", "系统类型",
+		"连接", "名称", "登录用户", "root", "端口", "登录方式", "密码",
+		"管理员密码", "已保存", "标签", "gpu", "AI 能不能看到地址", "能看到",
+		"服务器身份与技术信息",
+		"第一次连接时会记下这台服务器的身份。以后身份对不上就拒绝连接，防止连到冒充的机器。",
+		"系统类型", "Linux 或 macOS", "服务器身份指纹", "还没有记录",
 		`aria-label="给 AI 看的说明"`, "写在这里的内容 AI 都能看到，不要写密码",
 		`action="/ui/servers/srv-fine/test"`, "测试连接",
 		`id="server-card-location"`, `href="/ui/servers/srv-fine?edit=location"`,
 		`class="location-value"`, "机房", "地点登记在机器上",
 		`id="server-card-address"`, "办公网", "物理局域网", "192.0.2.10",
-		"虚拟网", "虚拟局域网", "100.64.0.10", "其他（公网或未登记网络）",
+		"虚拟网", "虚拟局域网", "100.64.0.10",
 		"地点不一致", "公司 / 一厂区 / 3 号楼", `data-detail-edit-button="address"`,
 		`id="server-card-description"`, `href="/ui/servers/srv-fine?edit=description"`,
 		"用途", "构建机", "部署了什么", "Docker", "硬件", "NUC",
@@ -480,6 +485,49 @@ func TestServerDetailUnifiedPageShowsCardsAndFields(t *testing.T) {
 	}
 }
 
+// TestServerDetailBodyDoesNotContainAnchorWord 校验详情页正文不再出现内部
+// 叫法里的「锚」字，无论服务器是否已有身份记录或刚覆盖、删除身份。
+func TestServerDetailBodyDoesNotContainAnchorWord(t *testing.T) {
+	store := newServerDetailTestStore()
+	store.details["srv-fine"].HostKeyAnchor = &ServerDetailHostKeyAnchor{
+		Fingerprint:   "SHA256:" + strings.Repeat("a", 43),
+		KeyAlgorithm:  "ssh-ed25519",
+		SourceLabel:   "首次信任",
+		Device:        "办公电脑",
+		HandshakeAddr: "192.0.2.10:22",
+		PinnedAt:      time.Unix(1_760_000_800, 0),
+	}
+	store.details["srv-bare"].ShowHostKeyAnchor = true
+	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
+		servers: store, writer: &stubServerWriter{},
+	})
+
+	for _, path := range []string{
+		"/ui/servers/srv-fine",
+		"/ui/servers/srv-fine?hostkey=updated",
+		"/ui/servers/srv-fine?hostkey=cleared",
+		"/ui/servers/srv-bare",
+	} {
+		body := serversGet(t, handler, cookie, path)
+		if strings.Contains(body, "锚") {
+			t.Fatalf("详情页 %s 正文不应出现「锚」字：\n%s", path, body)
+		}
+	}
+
+	page := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
+	for _, want := range []string{
+		"服务器身份指纹", "SHA256:" + strings.Repeat("a", 43),
+		"指纹算法", "ssh-ed25519",
+		"第一次确认身份时用的地址", "192.0.2.10:22",
+		"由哪台电脑确认的", "办公电脑", "确认时间",
+		"服务器重装过？重新确认它的身份",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("详情页缺少 %q：\n%s", want, page)
+		}
+	}
+}
+
 // TestServerDetailAddressEditorDrawer 校验地址分区使用一份「网络 + 地址」
 // 清单编辑，下拉包含全部网络与其他地址选项。
 func TestServerDetailAddressEditorDrawer(t *testing.T) {
@@ -506,6 +554,70 @@ func TestServerDetailAddressEditorDrawer(t *testing.T) {
 	}
 	if strings.Count(body, `data-detail-address-row`) != 3 {
 		t.Fatalf("地址编辑弹层应有三个初始行（两个网络成员与一个其他地址）：\n%s", body)
+	}
+}
+
+// TestServerDetailAddressOtherRowHiddenWhenAlreadyRegistered 校验主地址已经
+// 登记在网络成员里时，只读地址卡片不再重复显示「其他地址」行；编辑弹层
+// 仍保留这一行与主地址，提交时才能保留主地址。
+func TestServerDetailAddressOtherRowHiddenWhenAlreadyRegistered(t *testing.T) {
+	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
+		servers: newServerDetailTestStore(), writer: &stubServerWriter{},
+		topology:       &stubTopologySource{data: serverDetailTopologyFixture()},
+		topologyWriter: &stubTopologyWriter{},
+	})
+
+	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
+	if strings.Contains(body, "其他（公网或未登记网络）") {
+		t.Fatalf("主地址已登记在网络里时，只读地址卡片不应重复显示其他地址行：\n%s", body)
+	}
+	if !strings.Contains(body, `class="address-network">办公网</span>`) ||
+		!strings.Contains(body, `class="address-value mono">192.0.2.10</span>`) {
+		t.Fatalf("只读地址卡片仍应显示已登记网络里的主地址：\n%s", body)
+	}
+
+	drawer := serversGet(t, handler, cookie, "/ui/servers/srv-fine?edit=address")
+	if strings.Count(drawer, `data-detail-address-row`) != 3 {
+		t.Fatalf("地址编辑弹层应保留三个初始行：\n%s", drawer)
+	}
+	if !strings.Contains(drawer, `<option value="other" selected>`) ||
+		strings.Count(drawer, `value="192.0.2.10"`) != 2 {
+		t.Fatalf("地址编辑弹层应仍以 other 行保留主地址：\n%s", drawer)
+	}
+}
+
+// TestServerDetailAddressOtherRowShownWhenNotRegistered 校验主地址没有登记
+// 在任何网络里时，只读卡片照旧显示「其他地址」行与地址。
+func TestServerDetailAddressOtherRowShownWhenNotRegistered(t *testing.T) {
+	store := newServerDetailTestStore()
+	store.details["srv-fine"].Host = "203.0.113.9"
+	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
+		servers: store, writer: &stubServerWriter{},
+		topology:       &stubTopologySource{data: serverDetailTopologyFixture()},
+		topologyWriter: &stubTopologyWriter{},
+	})
+
+	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
+	for _, want := range []string{
+		"其他（公网或未登记网络）", `class="address-value mono">203.0.113.9</span>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("主地址未登记时只读卡片应显示 %q：\n%s", want, body)
+		}
+	}
+}
+
+// TestServerDetailAddressOtherRowHiddenClientReadOnly 校验电脑只读详情页也
+// 不重复显示已经登记在网络里的主地址。
+func TestServerDetailAddressOtherRowHiddenClientReadOnly(t *testing.T) {
+	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
+		role: RoleClient, servers: newServerDetailTestStore(),
+		topology: &stubTopologySource{data: serverDetailTopologyFixture()},
+	})
+
+	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
+	if strings.Contains(body, "其他（公网或未登记网络）") {
+		t.Fatalf("电脑只读详情页不应重复显示其他地址行：\n%s", body)
 	}
 }
 
@@ -1040,7 +1152,7 @@ func TestServerDetailMoveConfirmationDialog(t *testing.T) {
 }
 
 // TestServerDetailAuthorizationCardShowsThreeSwitchGroups 校验授权卡片三组
-// 开关：名称与说明两行、机密项环境变量与最近写入、profile 电脑、共享存
+// 开关：名称与说明两行、密码与密钥环境变量与最近写入、profile 电脑、共享存
 // 储提供方与挂载路径，以及各自的确认表单入口；电脑只读。
 func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 	store := newServerDetailTestStore()
@@ -1086,7 +1198,7 @@ func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
 		`id="server-card-authorization"`,
-		"下一步：核对改动", "机密项", "共享存储",
+		"看看改了什么", "密码与密钥", "共享存储",
 		`class="resource-name"`, `API_TOKEN`, `class="resource-note"`, "接口令牌第一行",
 		"环境变量 $API_TOKEN", "最近写入 /srv/app/.env",
 		`name="cell__secret-1__srv-fine"`,
@@ -1097,7 +1209,7 @@ func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 		"数据集备份第一行",
 		`name="authorization_view" value="server-shares"`,
 		`name="cell__secret-share__srv-fine"`,
-		"下发记录", "/srv/app/.env",
+		"写入记录", "/srv/app/.env",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("服务器详情授权卡片缺少 %q：\n%s", want, body)
@@ -1165,7 +1277,7 @@ func TestServerDetailSoftwareCardUsesDeviceSummaryAndEntry(t *testing.T) {
 		`id="server-card-software"`, "软件清单", "设备", "工作站", "采集时间", "清单过期", "采集失败",
 		"连接超时，端口不通",
 		`action="/ui/software-inventory/collect?device=%E5%B7%A5%E4%BD%9C%E7%AB%99"`,
-		`name="return_to" value="/ui/servers/srv-fine"`, "立即采集",
+		`name="return_to" value="/ui/servers/srv-fine"`, "现在查",
 		`href="/ui/software-inventory/devices?device=%E5%B7%A5%E4%BD%9C%E7%AB%99"`, "查看软件清单",
 	} {
 		if !strings.Contains(body, want) {
@@ -1191,7 +1303,7 @@ func TestServerDetailSoftwareCardUsesDeviceSummaryAndEntry(t *testing.T) {
 		t.Fatalf("电脑软件清单卡片应保留只读说明：\n%s", clientPage)
 	}
 	if strings.Contains(clientPage, "/ui/software-inventory/devices") ||
-		strings.Contains(clientPage, "立即采集") {
+		strings.Contains(clientPage, "现在查") {
 		t.Fatalf("电脑软件清单卡片不应出现入口或采集表单：\n%s", clientPage)
 	}
 
@@ -1301,7 +1413,7 @@ func TestServerDetailConnectionTestFailureFragmentCoversCandidates(t *testing.T)
 		ID: "task-1", State: ServerConnectionTestFailed, ServerID: "srv-fine",
 		Result: &ServerConnectionTestResultView{
 			State: ServerConnectionTestFailed, FailureLabel: "端口不通",
-			Hint: "请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
+			Hint: "检查这台电脑能不能连到它、地址和端口对不对。",
 			Attempts: []ServerConnectionTestAttemptView{{
 				Address: "192.0.2.10", Source: models.DialAddressSourceFallback,
 				FailureLabel: "端口不通", Duration: 23 * time.Millisecond,
@@ -1321,7 +1433,7 @@ func TestServerDetailConnectionTestFailureFragmentCoversCandidates(t *testing.T)
 	page := readResponseBody(t, recorder.Result())
 	for _, want := range []string{
 		"连不上", "端口不通", `aria-expanded="false"`, "展开看每个候选地址的结果",
-		"请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
+		"检查这台电脑能不能连到它、地址和端口对不对。",
 		"其他（公网或未登记网络）", "192.0.2.10", "耗时 23 毫秒",
 	} {
 		if !strings.Contains(page, want) {
@@ -1395,7 +1507,7 @@ func TestServerDetailShowsPersistedConnectionTestResult(t *testing.T) {
 }
 
 // TestSecretPreviewFromServerDetailShowsClientImpact 校验从服务器详情页提交
-// 的机密项开关预览复用 #301 的电脑实际取得途径计算。
+// 的密码与密钥开关预览复用 #301 的电脑实际取得途径计算。
 func TestSecretPreviewFromServerDetailShowsClientImpact(t *testing.T) {
 	access := &stubAccessStore{
 		profiles: []AccessProfileSummary{{
@@ -1419,7 +1531,7 @@ func TestSecretPreviewFromServerDetailShowsClientImpact(t *testing.T) {
 	handler, startup, err := New(Config{
 		Role: RoleStandalone, Servers: servers, Access: access,
 		Secrets: authorizationSecretSource{rows: []SecretRow{{
-			ID: "secret-1", Name: "MATRIX_TOKEN", Note: "浏览器测试机密项",
+			ID: "secret-1", Name: "MATRIX_TOKEN", Note: "浏览器测试密码与密钥",
 			AllowedServers: []string{"web-1"},
 		}}},
 		SecretsWriter: writer, Port: 18080,
@@ -1441,7 +1553,7 @@ func TestSecretPreviewFromServerDetailShowsClientImpact(t *testing.T) {
 		"实际能拿到它的电脑如何变化", "笔记本", "现在无法拿到", "提交后经 db-1",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("服务器详情来源的机密项预览缺少 %q：\n%s", want, body)
+			t.Fatalf("服务器详情来源的密码与密钥预览缺少 %q：\n%s", want, body)
 		}
 	}
 }

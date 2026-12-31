@@ -602,7 +602,7 @@
 
 .more-advanced-note {
   margin: 0;
-  padding: var(--space-small) var(--space-medium);
+  padding: 0;
   color: var(--color-muted);
 }
 

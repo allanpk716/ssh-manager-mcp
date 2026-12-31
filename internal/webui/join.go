@@ -59,6 +59,7 @@ type JoinFailureKind string
 const (
 	JoinFailureConnection       JoinFailureKind = "connection"
 	JoinFailureNameUsed         JoinFailureKind = "name-used"
+	JoinFailureManualProject    JoinFailureKind = "manual-project"
 	JoinFailureEnded            JoinFailureKind = "ended"
 	JoinFailureTimeout          JoinFailureKind = "timeout"
 	JoinFailureFingerprint      JoinFailureKind = "fingerprint"
@@ -464,6 +465,8 @@ func joinFailureAction(kind JoinFailureKind) (string, string) {
 	switch kind {
 	case JoinFailureNameUsed:
 		return "换个名字再申请", joinPath + "?focus=name"
+	case JoinFailureManualProject:
+		return "换个名字再申请", joinPath + "?focus=name"
 	case JoinFailureWriteInterrupted:
 		return "打开主页", "/ui/"
 	default:
@@ -521,6 +524,8 @@ func joinFailureKind(err error) JoinFailureKind {
 		return JoinFailureMissingFingerpr
 	case strings.Contains(message, "419"), strings.Contains(message, "device name") && strings.Contains(message, "in use"):
 		return JoinFailureNameUsed
+	case strings.Contains(message, "同名的手工项目"):
+		return JoinFailureManualProject
 	case strings.Contains(message, "429"), strings.Contains(message, "rate limited"), strings.Contains(message, "queue full"):
 		return JoinFailureBusy
 	case strings.Contains(message, "fingerprint"), strings.Contains(message, "pin"), strings.Contains(message, "spki"), strings.Contains(message, "certificate"):
@@ -540,6 +545,8 @@ func joinFailureTextForKind(kind JoinFailureKind) string {
 		return "连不上中心机。请检查地址有没有抄错、防火墙有没有放行，然后点「重新申请加入」。"
 	case JoinFailureNameUsed:
 		return "这个名字已经被用了。如果就是这台电脑以前加入过：请管理员在中心机的「电脑」页移除旧的那台，再重新申请。如果是另一台电脑：换一个名字再申请。"
+	case JoinFailureManualProject:
+		return "中心机上有一个同名的手工项目，不能自动接管。请换一个电脑名，或请管理员先处理那个项目。"
 	case JoinFailureEnded:
 		return "这次申请被拒绝或已经过期。请回到上一页重新申请。"
 	case JoinFailureTimeout:

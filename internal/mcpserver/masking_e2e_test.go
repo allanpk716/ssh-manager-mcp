@@ -322,7 +322,7 @@ func newMaskingSSHToolClientWithSudo(t *testing.T, st *store.Store, options test
 	if err := st.GrantServers(profileID, []string{serverID}); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -592,7 +592,7 @@ func TestMaskingReReadsStoreForEachCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := storeA
-	server, tunnels, tasks, err := NewServerFromSource(func() *store.Store { return current }, "profile", "project", nil, nil)
+	server, tunnels, tasks, err := newServerFromSourceWithProject(t, func() *store.Store { return current }, "profile", "project", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

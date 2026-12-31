@@ -322,7 +322,7 @@ func TestMaskingBackgroundChangesStoreForLaterWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := storeA
-	server, tunnels, tasks, err := NewServerFromSource(func() *store.Store { return current }, profileID, "project-test", nil, nil)
+	server, tunnels, tasks, err := newServerFromSourceWithProject(t, func() *store.Store { return current }, profileID, "project-test", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func newBackgroundMaskingEnv(t *testing.T, secretName, secretValue string, execS
 	if err := st.GrantServers(profileID, []string{serverID}); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}

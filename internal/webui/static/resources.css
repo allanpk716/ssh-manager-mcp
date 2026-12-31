@@ -1,0 +1,430 @@
+/* 密码与密钥、共享存储的一页新建与详情页。全部控件沿用全局配色、间距
+   和圆角；小屏幕优先保证内容不横向溢出。 */
+.resource-setup-page,
+.resource-matrix-page {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.resource-setup-page > h1,
+.resource-matrix-page > h1 {
+  margin: 0 0 var(--space-small);
+}
+
+.resource-setup-form,
+.resource-prerequisites,
+.resource-server-field,
+.resource-how-to,
+.resource-maintenance > section {
+  display: grid;
+  gap: var(--space-medium);
+  min-width: 0;
+}
+
+.resource-setup-form,
+.resource-prerequisites,
+.resource-server-field {
+  margin: 0 0 var(--space-medium);
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.resource-setup-form fieldset,
+.resource-server-field {
+  margin: 0;
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.resource-server-field legend,
+.resource-setup-form legend {
+  padding: 0 4px;
+  color: var(--color-muted);
+  font-weight: 650;
+}
+
+.resource-server-field > p,
+.resource-server-field .empty-inline {
+  margin: 0;
+}
+
+.resource-prerequisites {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-background);
+}
+
+.resource-prerequisites h2 {
+  margin: 0;
+  color: var(--color-warning-text);
+  font-size: 1rem;
+}
+
+.resource-prerequisites ul {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--color-warning-text);
+}
+
+.resource-password-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-small);
+  min-width: 0;
+}
+
+.resource-password-row input,
+.resource-setup-form input:where(:not([type="checkbox"], [type="radio"])),
+.resource-setup-form select,
+.resource-setup-form textarea,
+.resource-matrix-page input:where(:not([type="checkbox"], [type="radio"])),
+.resource-matrix-page select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.resource-setup-form input[type="checkbox"],
+.resource-matrix-page input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+}
+
+.resource-setup-form textarea {
+  background: var(--color-panel);
+}
+
+.resource-password-row input {
+  background: var(--color-panel);
+}
+
+.resource-toggle,
+.resource-matrix-page button,
+.matrix-tools button,
+.resource-setup-form button,
+.resource-more-options summary {
+  min-height: 40px;
+  padding: 8px 12px;
+  color: var(--color-accent);
+  background: var(--color-panel);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.resource-setup-form .primary-button {
+  color: #fff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.resource-matrix-page .primary-button,
+.resource-setup-form .primary-button {
+  color: #ffffff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.resource-matrix-page .secondary-button,
+.matrix-tools .secondary-button {
+  color: var(--color-text);
+  background: var(--color-panel);
+  border-color: var(--color-panel-border);
+}
+
+.share-detail-page .primary-button {
+  color: #ffffff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.resource-more-options {
+  display: grid;
+  gap: var(--space-medium);
+  padding: var(--space-medium);
+  border: 1px dashed var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-background);
+}
+
+.resource-more-options summary {
+  color: var(--color-muted);
+  background: transparent;
+}
+
+.resource-form-actions,
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+}
+
+.resource-saved {
+  margin-bottom: var(--space-medium);
+}
+
+.resource-how-to {
+  margin-bottom: var(--space-medium);
+  padding: var(--space-medium);
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  background: var(--color-accent-soft);
+}
+
+.resource-how-to h2,
+.resource-maintenance > section h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.resource-prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-small);
+  min-width: 0;
+}
+
+.resource-prompt code {
+  display: block;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--color-text);
+  background: var(--color-panel);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.resource-prompt .copy-button {
+  min-height: 40px;
+}
+
+.resource-server-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resource-location-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-small);
+}
+
+.resource-location-row form,
+.resource-location-row a,
+.resource-inline-note {
+  grid-column: 1 / -1;
+}
+
+.resource-location-row form {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.resource-location-row .resource-prompt {
+  margin-top: var(--space-small);
+}
+
+.resource-inline-note {
+  color: var(--color-muted);
+}
+
+.resource-maintenance {
+  display: grid;
+  gap: var(--space-medium);
+  margin-bottom: var(--space-medium);
+  min-width: 0;
+}
+
+.resource-maintenance > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-accent);
+  background: var(--color-panel);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.resource-maintenance[open] > summary {
+  margin-bottom: var(--space-medium);
+}
+
+.resource-maintenance > section {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+  box-shadow: var(--shadow-card);
+}
+
+.resource-maintenance .inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+}
+
+.resource-maintenance .inline-form form {
+  min-width: 0;
+}
+
+.resource-tech-details {
+  margin: var(--space-medium) 0 0;
+}
+
+.resource-tech-details pre {
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.resource-matrix-page .filter-form {
+  display: grid;
+  gap: var(--space-medium);
+  margin-bottom: var(--space-medium);
+}
+
+.resource-matrix-page .filter-form label {
+  display: grid;
+  gap: var(--space-small);
+  color: var(--color-muted);
+}
+
+.resource-matrix-page .matrix-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+  align-items: center;
+  margin-bottom: var(--space-medium);
+}
+
+.matrix-batch-tools {
+  margin-bottom: var(--space-medium);
+  padding: var(--space-small) var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.matrix-batch-tools > summary {
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.matrix-selector-list {
+  display: grid;
+  gap: var(--space-small);
+}
+
+.matrix-selector-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-small);
+}
+
+.matrix-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.resource-matrix-table,
+.matrix-scroll {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.matrix-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.resource-matrix-table th,
+.resource-matrix-table td {
+  min-width: 132px;
+}
+
+.resource-matrix-table label,
+.resource-matrix-table button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+}
+
+.resource-matrix-table input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-accent);
+}
+
+@media (max-width: 430px) {
+  .resource-setup-page,
+  .resource-matrix-page {
+    padding: 0 2px;
+  }
+
+  .resource-setup-form,
+  .resource-prerequisites,
+  .resource-server-field,
+  .resource-more-options,
+  .resource-how-to,
+  .resource-maintenance > section {
+    padding: var(--space-small);
+  }
+
+  .resource-setup-form .form-actions,
+  .resource-setup-form .form-actions * {
+    width: 100%;
+  }
+
+  .resource-setup-form .form-actions a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .resource-password-row,
+  .resource-prompt,
+  .resource-location-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .resource-password-row .resource-toggle,
+  .resource-prompt .copy-button {
+    justify-self: start;
+  }
+
+  .resource-matrix-page button,
+  .matrix-tools button,
+  .resource-toggle,
+  .resource-maintenance > summary {
+    min-height: 44px;
+  }
+}

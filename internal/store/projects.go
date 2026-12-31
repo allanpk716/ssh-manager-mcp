@@ -265,8 +265,22 @@ func (s *Store) DeleteProject(id string) error {
 	if s.readOnly {
 		return ErrReadOnly
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() // no-op after Commit
+	if err := deleteProjectTx(tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// deleteProjectTx 是 DeleteProject 的事务内部分：名称与规则相同，供配对
+// 完成事务复用（吊销后同名再加入时，在同一事务里删旧行再建新行）。
+func deleteProjectTx(tx *sql.Tx, id string) error {
 	var status string
-	err := s.db.QueryRow(`SELECT status FROM projects WHERE id=?`, id).Scan(&status)
+	err := tx.QueryRow(`SELECT status FROM projects WHERE id=?`, id).Scan(&status)
 	if err == sql.ErrNoRows {
 		return fmt.Errorf("project id %q not found", id)
 	}
@@ -276,7 +290,7 @@ func (s *Store) DeleteProject(id string) error {
 	if status != string(models.ProjectRevoked) {
 		return fmt.Errorf("project 仍为 %s:先吊销(Web UI 项目页或 CLI projects revoke)再删除", status)
 	}
-	res, err := s.db.Exec(`DELETE FROM projects WHERE id=?`, id)
+	res, err := tx.Exec(`DELETE FROM projects WHERE id=?`, id)
 	if err != nil {
 		return err
 	}

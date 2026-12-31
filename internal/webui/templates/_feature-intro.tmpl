@@ -1,0 +1,17 @@
+{{define "feature-intro"}}
+{{if .Use}}
+<section class="feature-intro" aria-label="页面用途说明">
+{{template "featureIntroContent" .}}
+</section>
+{{end}}
+{{end}}
+
+{{define "featureIntroContent"}}
+{{if .Use}}
+<dl>
+<div><dt>有什么用</dt><dd>{{.Use}}</dd></div>
+<div><dt>什么时候用</dt><dd>{{.When}}</dd></div>
+{{if .Example}}<div><dt>可以这样对 AI 说</dt><dd>{{.Example}}</dd></div>{{end}}
+</dl>
+{{end}}
+{{end}}

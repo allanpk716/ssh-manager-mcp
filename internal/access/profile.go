@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/store"
 )
 
 // ServerRef 是访问管理结果里对一台服务器的引用：标识符加名字。授权行
@@ -96,6 +97,30 @@ func (m *Manager) AddProfile(name string, src Source) (string, error) {
 		err = aerr
 	}
 	return id, err
+}
+
+// AddProfileWithServers 一页新建权限分组并直接授权服务器。profile.add 与
+// profile.grant 审计摘要沿用原有形状；数据与审计由存储层放在同一事务里。
+func (m *Manager) AddProfileWithServers(name string, servers []string, src Source) (string, error) {
+	resolved, err := m.resolveServers(servers)
+	if err != nil {
+		return "", err
+	}
+	ids := make([]string, 0, len(resolved))
+	names := make([]string, 0, len(resolved))
+	for _, server := range resolved {
+		ids = append(ids, server.ID)
+		names = append(names, server.Name)
+	}
+	addAudit := store.OwnerAuditRow("profile.add", map[string]any{"name": name})
+	addAudit.Source, addAudit.SourceIP = src.kind, src.addr
+	grantAudit := store.OwnerAuditRow(
+		"profile.grant", map[string]any{"profile": name, "servers": serverListSummary(names)},
+	)
+	grantAudit.Source, grantAudit.SourceIP = src.kind, src.addr
+	return m.st.AddProfileWithSetup(store.ProfileSetupInput{
+		Name: name, ServerIDs: ids, AddAudit: addAudit, GrantAudit: grantAudit,
+	})
 }
 
 // serverListSummary 生成审计摘要里的服务器清单：条数加调用方输入的名字

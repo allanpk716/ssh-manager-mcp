@@ -35,3 +35,8 @@ func ForwardedWriteSource(deviceCode string) WriteSource {
 
 // Kind 返回来源类别；零值来源返回空字符串。
 func (s WriteSource) Kind() string { return s.kind }
+
+// AuditFields 返回审计行的来源类别与来源地址。
+func (s WriteSource) AuditFields() (source, sourceIP string) {
+	return s.kind, s.address
+}

@@ -231,7 +231,7 @@ func shareReselectResultLabel(result string) string {
 	case "verify-failed":
 		return "重新挂载后校验共享存储失败"
 	case "no-device":
-		return "找不到共享存储提供方设备"
+		return "找不到共享存储的网络硬盘"
 	default:
 		return result
 	}

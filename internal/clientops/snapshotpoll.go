@@ -44,6 +44,9 @@ type SnapshotPollerConfig struct {
 	// SoftwareInventoryCollect 是快照新鲜度轮询每轮结束后触发的软件清单
 	// 顺手补采。它自己负责取本地锁文件;这里只保证一个桥同时只有一份。
 	SoftwareInventoryCollect func()
+	// RevisionSyncer 是读工具调用前同步检查与后台轮询共用的修订号同步器。
+	// 为空时保留本文件原有的直接查询与拉取路径，测试可以继续独立构造。
+	RevisionSyncer *SnapshotRevisionSyncer
 }
 
 type snapshotPoller struct {
@@ -144,6 +147,23 @@ func (p *snapshotPoller) round() bool {
 		return true
 	}
 
+	if p.cfg.RevisionSyncer != nil {
+		if err := p.cfg.RevisionSyncer.syncForPoll(context.Background(), p.cfg.Refresher); err != nil {
+			switch {
+			case errors.Is(err, errSnapshotVersionNotFound):
+				p.logf("authority has no snapshot version endpoint; stopping background polling")
+				return false
+			case errors.Is(err, ErrCacheQuarantined):
+				p.logf("authority rejected the device code; cache quarantined, stopping background polling")
+				return false
+			default:
+				p.logf("sync snapshot revision: %v (keeping current snapshot)", err)
+				return true
+			}
+		}
+		return true
+	}
+
 	remoteRevision, _, err := querySnapshotVersion(context.Background(), cred.URL, code, pin, LazyPullTimeout)
 	switch {
 	case errors.Is(err, errSnapshotVersionNotFound):
@@ -151,19 +171,24 @@ func (p *snapshotPoller) round() bool {
 		// 有效期全量拉取(整体降级提示属于后续票)。
 		p.logf("authority has no snapshot version endpoint; stopping background polling")
 		return false
+	case errors.Is(err, errSnapshotVersionUnauthorized):
+		// 固定指纹连接上收到 401:不在查询这一步销毁,继续走 DoPull
+		// 再确认一次,由 DoPull 触发原有的销毁规则。
 	case err != nil:
 		p.logf("query snapshot revision: %v (keeping current snapshot)", err)
 		return true
 	}
-	if remoteRevision == p.cfg.Refresher.CurrentRevision() {
-		return true
-	}
+	if err == nil {
+		if remoteRevision == p.cfg.Refresher.CurrentRevision() {
+			return true
+		}
 
-	// 修订号不同:先看共享缓存。同一台机器上别的桥可能已经把它更新到同样
-	// 或更新的修订号——已达到就直接热加载,不再下载。
-	if cacheRevision, present, rerr := cachedSnapshotRevision(p.cfg.Instance); rerr == nil && present && cacheRevision >= remoteRevision {
-		p.cfg.Refresher.ReloadNow()
-		return true
+		// 修订号不同:先看共享缓存。同一台机器上别的桥可能已经把它更新到同样
+		// 或更新的修订号——已达到就直接热加载,不再下载。
+		if cacheRevision, present, rerr := cachedSnapshotRevision(p.cfg.Instance); rerr == nil && present && cacheRevision >= remoteRevision {
+			p.cfg.Refresher.ReloadNow()
+			return true
+		}
 	}
 
 	// 共享缓存不够新:沿用现有的全量拉取函数(原子替换缓存)再热加载。
@@ -175,7 +200,7 @@ func (p *snapshotPoller) round() bool {
 		if errors.Is(err, ErrCacheQuarantined) {
 			// 权威端拒绝了设备码并销毁了缓存材料:本进程后续的自动拉取
 			// 一并停住,与工具调用路径的隔离标志保持一致。
-			cacheQuarantinedFlag = true
+			markCacheQuarantined()
 			p.logf("authority rejected the device code; cache quarantined, stopping background polling")
 			return false
 		}

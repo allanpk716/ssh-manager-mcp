@@ -68,9 +68,13 @@ type pageData struct {
 	SecretDetail                      *SecretDetailView
 	SecretDetailError                 string
 	SecretDetailNotice                string
+	SecretDetailSaved                 bool
+	SecretDetailValueChanged          bool
 	SecretDetailNote                  string
 	SecretDetailEnvironmentName       string
 	SecretDetailMetadataResume        bool
+	SecretHowToUse                    *SecretHowToUseView
+	SecretStaleDeliveryRecords        []SecretDeliveryRecordRow
 	SecretMatrix                      *SecretMatrixView
 	SecretAuthorizationPreview        SecretAuthorizationPreview
 	SecretAuthorizationShareImpact    []SecretAuthorizationChange
@@ -87,6 +91,7 @@ type pageData struct {
 	ShareDeviceOptions                []string
 	ShareServerOptions                []ServerRow
 	ShareDetail                       *ShareRow
+	ShareDetailSaved                  bool
 	ShareAuthorization                *ShareAuthorizationView
 	ShareDetailError                  string
 	ShareDetailNotice                 string
@@ -167,9 +172,11 @@ type pageData struct {
 	AccessPairingNotice             string
 	AccessPairingSuccess            bool
 	OpsAuditRows                    []OpsAuditRow
+	OpsAuditFilterOptions           *OpsAuditFilterOptions
 	OpsAuditFilter                  OpsAuditFilterView
 	OpsAuditHasMore                 bool
 	OpsAuditOlderPath               string
+	OpsAuditServerIDDetail          bool
 	OpsBackupStatus                 *OpsBackupStatus
 	OpsBackupFlash                  *OpsBackupFlash
 	OpsBackupConfigForm             *OpsBackupConfigForm
@@ -206,7 +213,8 @@ type pageData struct {
 	ClientGuideLines                []string
 	// TopologyPage 控制页面外壳是否加载拓扑图专用的脚本与样式；只有
 	// 网络拓扑页为真。
-	TopologyPage bool
+	TopologyPage  bool
+	TopologyEmpty bool
 	// NavCurrent 标记一级导航中的当前区域；空串时按请求路径推导。
 	NavCurrent string
 	// IsFragment 标记这次渲染是局部刷新片段；模板据此决定是否携带轮询。
@@ -215,6 +223,7 @@ type pageData struct {
 	// Authorization 承载「授权」标签三个子页与共用服务器勾选组件的数据。
 	Authorization     *authorizationPage
 	More              *moreView
+	CommandPolicy     *CommandPolicyPageView
 	LocationsNetworks *locationsNetworksView
 	LocationForm      *locationFormView
 	NetworkForm       *networkFormView
@@ -233,7 +242,7 @@ func (h *handler) renderPage(w http.ResponseWriter, r *http.Request, status int,
 	}
 	if data.NavCurrent == "" {
 		data.NavCurrent = navigationArea(r.URL.Path)
-		if h.cfg.Role == RoleServer && data.NavCurrent == "authorization" {
+		if data.NavCurrent == "authorization" {
 			data.NavCurrent = "more"
 		}
 	}
@@ -327,7 +336,8 @@ var pageFuncs = template.FuncMap{
 		return shell == string(models.ShellPowerShell) ||
 			shell == string(models.ShellWindowsCmd)
 	},
-	"joinTags": func(items []string) string { return strings.Join(items, ",") },
+	"joinTags":        func(items []string) string { return strings.Join(items, ",") },
+	"joinChineseList": func(items []string) string { return strings.Join(items, "、") },
 	"sharedStorageNames": func(items []ServerDetailSharedStorage) string {
 		names := make([]string, 0, len(items))
 		for _, item := range items {

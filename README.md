@@ -93,6 +93,29 @@ https://github.com/user-attachments/assets/080730b9-ffdd-4b04-a5dc-a71f4e05d2b7
 
 能回答就成功了。管理页面可以关掉，AI 照样能用。中间哪一步没成功，看[新手教程的「遇到问题」](docs/quickstart-single-machine.md#遇到问题)。
 
+## 高级功能
+
+装好、用顺了以后再看。每个功能解决一个具体问题，不设置也不影响使用：
+
+| 你遇到的问题 | 用这个功能 |
+|---|---|
+| 怕 AI 误操作，想让它先问你 | 危险命令保护 |
+| 程序要用密钥，又不想让 AI 看到 | 密码与密钥 |
+| 服务器要用网络硬盘里的文件 | 共享存储 |
+| 记不住哪台服务器装了什么 | 软件清单 |
+| 几台电脑要给不同的权限 | 权限分组 |
+| 怕电脑坏了、东西丢了 | 备份 |
+
+**只有一台电脑**，看[单机版高级教程](docs/advanced-single-machine.md)，或者看视频，5 分 8 秒：
+
+https://github.com/user-attachments/assets/437f7b97-f650-40c5-941e-ff950abbb32a
+
+**几台电脑共用中心机**，看[多台电脑共用高级教程](docs/advanced-multi-machine.md)，或者看视频，4 分 34 秒：
+
+https://github.com/user-attachments/assets/6975b073-422d-40c1-b955-8babb0302bea
+
+看不清或打不开，可以下载 1080p 版：[单机版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-tutorial.mp4)（16 MB）、[多台电脑共用版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-server-tutorial.mp4)（15 MB）。
+
 ## 使用前要知道的三件事
 
 1. **AI 看不到密码，但真的能在服务器上执行命令。** 重要的服务器可以先不勾选，或者给它一个权限比较小的账号。

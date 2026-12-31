@@ -38,7 +38,7 @@ func TestServerConnectionTestResultPersistOverwriteAndReopen(t *testing.T) {
 	second := models.ServerConnectionTestResult{
 		CompletedAt: time.Unix(1_782_000_100, 0), Succeeded: false,
 		FailureReason: models.ConnectionTestFailurePortUnreachable,
-		Hint:          "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。",
+		Hint:          "检查这台电脑能不能连到它、地址和端口对不对。",
 		Duration:      240 * time.Millisecond,
 		Attempts: []models.ServerConnectionTestAttempt{{
 			NetworkName: "办公网", Address: "192.0.2.10", Source: models.DialAddressSourcePhysical,
@@ -113,7 +113,7 @@ func TestServerConnectionTestResultsBatchRead(t *testing.T) {
 			result.SuccessNetworkName = "办公网"
 		} else {
 			result.FailureReason = models.ConnectionTestFailureTimeout
-			result.Hint = "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。"
+			result.Hint = "检查这台电脑能不能连到它、地址和端口对不对。"
 		}
 		if err := st.SaveServerConnectionTestResult(id, result); err != nil {
 			t.Fatal(err)
@@ -203,7 +203,7 @@ VALUES(?,1782000000,0,'timeout','','','',90000,'[]')`, added); err != nil {
 	}
 	withHint := models.ServerConnectionTestResult{
 		CompletedAt: time.Unix(1_782_000_100, 0), FailureReason: models.ConnectionTestFailureTimeout,
-		Hint: "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。",
+		Hint: "检查这台电脑能不能连到它、地址和端口对不对。",
 	}
 	if err := reopened.SaveServerConnectionTestResult(added, withHint); err != nil {
 		t.Fatalf("升级后保存提示失败：%v", err)

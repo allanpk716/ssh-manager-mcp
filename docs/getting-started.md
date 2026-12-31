@@ -131,7 +131,7 @@ sshmgr profiles grant team-a gpu          # 可一次 grant 多台：... team-a 
 
 `sshmgr profiles ls` 能看到每个 profile 里 grant 了几台 server。
 
-**浏览器等价**：单机在「AI 助手」页连接时直接勾选服务器即可；要单独管理权限分组，走「更多 → 高级功能」。
+**浏览器等价**：单机在「AI 助手」页连接时直接勾选服务器即可；要单独管理权限分组，走「更多 → 权限分组」。
 
 > **为什么要有 profile？** 它是“一组服务器”。你给某个 agent 的门禁卡（project）绑一个 profile，它就只能碰这组里的机器。多 agent 隔离靠的就是“不同 agent 绑不同 profile”。详见 [agent-access.md](./agent-access.md)。
 

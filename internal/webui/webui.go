@@ -53,7 +53,7 @@ type ServerSource interface {
 	ServerDetail(instance, identifier string) (*ServerDetailView, error)
 }
 
-// SecretRow 是机密项页的一行展示数据。字段与命令行机密项列表一致，只含
+// SecretRow 是密码与密钥页的一行展示数据。字段与命令行密码与密钥列表一致，只含
 // 可见元数据，绝不包含值、值的哈希或长度。
 type SecretRow struct {
 	ID              string
@@ -65,26 +65,26 @@ type SecretRow struct {
 	ValueUpdatedAt  int64
 }
 
-// SecretSource 是 Web UI 读取机密项可见数据的唯一入口。单机与中心机由机
+// SecretSource 是 Web UI 读取密码与密钥可见数据的唯一入口。单机与中心机由机
 // 密项管理模块适配；电脑由本机加密快照适配。两条路径都不读取值。
 type SecretSource interface {
 	ListSecrets(instance, query, server string) ([]SecretRow, error)
 }
 
-// SecretMissingNoteSource 是机密项读取来源的可选扩展，只给可写角色实现。
+// SecretMissingNoteSource 是密码与密钥读取来源的可选扩展，只给可写角色实现。
 // 它直接复用存储层「备注为空」的查询，授权子页与主页待办共用。
 type SecretMissingNoteSource interface {
 	ListSecretsWithoutNote() ([]SecretRow, error)
 }
 
-// SecretDeliverySecretRow 是页面展示的一个下发记录机密项引用。
+// SecretDeliverySecretRow 是页面展示的一个写入记录密码与密钥引用。
 type SecretDeliverySecretRow struct {
 	Name         string
 	ValueVersion int64
 	Deleted      bool
 }
 
-// SecretDeliveryRecordRow 是机密项详情页的一条下发记录展示行。
+// SecretDeliveryRecordRow 是密码与密钥详情页的一条写入记录展示行。
 type SecretDeliveryRecordRow struct {
 	ServerName             string
 	Path                   string
@@ -96,24 +96,24 @@ type SecretDeliveryRecordRow struct {
 	Secrets                []SecretDeliverySecretRow
 }
 
-// SecretDeliveryRecordSource 由持有权威 vault 或本机 vault 的机密项来源实
-// 现；电脑快照来源不实现，也不提供中心机下发记录查询。
+// SecretDeliveryRecordSource 由持有权威 vault 或本机 vault 的密码与密钥来源实
+// 现；电脑快照来源不实现，也不提供中心机写入记录查询。
 type SecretDeliveryRecordSource interface {
 	SecretDeliveryRecords(secretName string) ([]SecretDeliveryRecordRow, error)
 }
 
-// SecretWriteSource 描述一次机密项写请求的来源地址，适配层把它写进审计行。
+// SecretWriteSource 描述一次密码与密钥写请求的来源地址，适配层把它写进审计行。
 type SecretWriteSource struct {
 	RemoteAddress string
 }
 
-// SecretNotFoundError 表示路径里的机密项不存在。
+// SecretNotFoundError 表示路径里的密码与密钥不存在。
 type SecretNotFoundError struct {
 	Identifier string
 }
 
 func (e *SecretNotFoundError) Error() string {
-	return "机密项 " + e.Identifier + " 不存在"
+	return "密码与密钥 " + e.Identifier + " 不存在"
 }
 
 // Config 是 Web UI Handler 的构造参数。Port 同时用于会话 cookie 命名与
@@ -126,11 +126,17 @@ type Config struct {
 	ServerWriter ServerWriter
 	// ServerConnectionTester 启动并读取新增服务器后的自动连接测试任务。
 	ServerConnectionTester ServerConnectionTester
-	// Secrets 是机密项页读取来源；三种角色都必须提供。
+	// Secrets 是密码与密钥页读取来源；三种角色都必须提供。
 	Secrets SecretSource
-	// SecretsWriter 是机密项写操作来源。单机与中心机必须提供；电脑不提
+	// SecretsWriter 是密码与密钥写操作来源。单机与中心机必须提供；电脑不提
 	// 供，写路由不存在。
 	SecretsWriter SecretWriter
+	// CommandPolicy 是危险命令保护页读取来源。三种角色都提供；电脑读取
+	// 本地快照，页面只读。
+	CommandPolicy CommandPolicySource
+	// CommandPolicyWriter 是危险命令保护页写操作来源。单机与中心机提
+	// 供；电脑不提供，写路由不存在。
+	CommandPolicyWriter CommandPolicyWriter
 	// Shares 是共享存储页读取来源；三种角色都必须提供。
 	Shares ShareSource
 	// SharesWriter 是共享存储写操作来源。单机与中心机必须提供；电脑
@@ -348,9 +354,12 @@ type capabilities struct {
 	// ShowAccessArea 控制是否显示「访问」区域入口。三种角色都有入口；
 	// 电脑入口只显示中心机管理提示。
 	ShowAccessArea bool
-	// ShowSecretsArea 控制是否显示「机密项」区域入口；只有配置了机密项
+	// ShowSecretsArea 控制是否显示「密码与密钥」区域入口；只有配置了密码与密钥
 	// 读取来源时才显示。
 	ShowSecretsArea bool
+	// ShowCommandPolicyArea 控制是否显示「危险命令保护」入口；提供读取
+	// 来源的角色都显示。
+	ShowCommandPolicyArea bool
 	// ShowSoftwareInventoryArea 控制是否显示「软件清单」区域入口；只有
 	// 单机或中心机配置软件清单来源时才显示。
 	ShowSoftwareInventoryArea bool
@@ -370,7 +379,7 @@ type capabilities struct {
 	CanManageProfiles bool
 	// CanManageProjects 控制是否显示项目令牌页入口与写操作。
 	CanManageProjects bool
-	// CanManageSecrets 控制机密项写操作；电脑只保留只读列表入口。
+	// CanManageSecrets 控制密码与密钥写操作；电脑只保留只读列表入口。
 	CanManageSecrets bool
 	// ShowSharesArea 控制是否显示「共享存储」区域入口；只有配置了共享存
 	// 储读取来源时才显示。
@@ -478,11 +487,24 @@ func (c capabilities) MoreTabPath() string {
 	return morePath
 }
 
+// Role 返回当前角色，供页面文案按角色区分。
+func (c capabilities) Role() Role {
+	switch {
+	case c.IsClient:
+		return RoleClient
+	case c.IsServer:
+		return RoleServer
+	default:
+		return RoleStandalone
+	}
+}
+
 // capabilitiesForConfig 按构造参数推导页面能力开关：先按本机角色确定基础
-// 能力，再按是否注入机密项读取来源决定机密项区域入口。
+// 能力，再按是否注入密码与密钥读取来源决定密码与密钥区域入口。
 func capabilitiesForConfig(cfg Config) capabilities {
 	caps := capabilitiesForRole(cfg.Role)
 	caps.ShowSecretsArea = cfg.Secrets != nil
+	caps.ShowCommandPolicyArea = cfg.CommandPolicy != nil
 	caps.ShowSharesArea = cfg.Shares != nil
 	caps.CanManageShares = cfg.Shares != nil && cfg.SharesWriter != nil && cfg.Role != RoleClient
 	caps.CanUnmountShares = cfg.Shares != nil && cfg.ShareUnmountRunner != nil && cfg.Role != RoleClient
@@ -612,6 +634,7 @@ func New(cfg Config) (http.Handler, Startup, error) {
 			h.registerAssistantRoutes()
 		}
 		h.registerSecretRoutes()
+		h.registerCommandPolicyRoutes()
 		h.registerShareRoutes()
 		h.registerSoftwareInventoryRoutes()
 		h.registerOpsRoutes()
@@ -755,7 +778,7 @@ func (h *handler) writeRequestAllowed(w http.ResponseWriter, r *http.Request) bo
 					}
 					return false
 				}
-				h.renderError(w, r, http.StatusRequestEntityTooLarge, "上传内容过大", "机密项值上传的请求体超过限制，已拒绝。")
+				h.renderError(w, r, http.StatusRequestEntityTooLarge, "上传内容过大", "密码或密钥内容上传的请求体超过限制，已拒绝。")
 				return false
 			}
 		}

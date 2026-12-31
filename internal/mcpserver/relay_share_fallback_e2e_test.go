@@ -26,6 +26,7 @@ import (
 type relayShareFallbackEnv struct {
 	store               *store.Store
 	profileID           string
+	projectID           string
 	ordinaryID          string
 	virtualID           string
 	physicalAID         string
@@ -177,9 +178,14 @@ func newRelayShareFallbackEnv(t *testing.T) *relayShareFallbackEnv {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	projectID, _, err := st.AddProject("proj-share-fallback", profileID)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	environment.store = st
 	environment.profileID = profileID
+	environment.projectID = projectID
 	return environment
 }
 
@@ -241,7 +247,7 @@ func (fake *relayShareFallbackFake) isMounted() bool {
 func (environment *relayShareFallbackEnv) openSession(t *testing.T) *relayE2ESession {
 	t.Helper()
 	server, tunnelManager, taskManager, err := NewServer(
-		environment.store, environment.profileID, "proj-share-fallback",
+		environment.store, environment.profileID, environment.projectID,
 	)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)

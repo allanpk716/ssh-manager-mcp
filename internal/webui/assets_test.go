@@ -29,8 +29,10 @@ func TestStaticAssetsServedWithHashedURLsAndLongCache(t *testing.T) {
 		"app.css":          root.assets["app.css"],
 		"app.js":           root.assets["app.js"],
 		"topology.css":     root.assets["topology.css"],
+		"advanced.css":     root.assets["advanced.css"],
 		"cytoscape.min.js": root.assets["cytoscape.min.js"],
 		"topology.js":      root.assets["topology.js"],
+		"inventory.css":    root.assets["inventory.css"],
 	} {
 		want, err := staticFS.ReadFile("static/" + name)
 		if err != nil {
@@ -205,6 +207,26 @@ func TestJoinAndClientStylesKeepSiteWideLayout(t *testing.T) {
 	} {
 		if !strings.Contains(css, want) {
 			t.Fatalf("join.css 应包含 %q：\n%s", want, css)
+		}
+	}
+}
+
+func TestRecordsStylesKeepMobileCardsReadable(t *testing.T) {
+	recordsCSS, err := staticFS.ReadFile("static/records.css")
+	if err != nil {
+		t.Fatalf("读取 records.css 失败：%v", err)
+	}
+	css := string(recordsCSS)
+	for _, want := range []string{
+		".record-card {\n  min-width: 0",
+		".record-command,\n.record-raw {\n  margin: 0;\n  padding: var(--space-small);\n  max-width: 100%;",
+		"white-space: pre-wrap;",
+		"overflow-wrap: anywhere;",
+		"@media (max-width: 720px)",
+		".record-main {\n    grid-template-columns: 1fr;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("records.css 应包含 %q：\n%s", want, css)
 		}
 	}
 }

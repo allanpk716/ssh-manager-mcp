@@ -238,7 +238,7 @@ func TestUpdateServerMetadata_MirrorSkipWarns(t *testing.T) {
 func TestUpdateServerMetadata_AbsentOnAuthorityFace(t *testing.T) {
 	_, _, _ = seedMetaFaceSnap(t) // throwaway: we only need the store shape below
 	st := newStoreAt(t, filepath.Join(t.TempDir(), "auth.db"))
-	srv, tunnels, tasks, err := NewServerFromSource(func() *store.Store { return st }, "p", "proj", nil, nil)
+	srv, tunnels, tasks, err := newServerFromSourceWithProject(t, func() *store.Store { return st }, "p", "proj", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

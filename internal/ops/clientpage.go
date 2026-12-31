@@ -365,6 +365,25 @@ func decryptClientSnapshot(instance string) (*store.Snapshot, error) {
 	return &snapshot, nil
 }
 
+// ReadClientProjectNames 读取电脑本机快照里登记的 AI 助手编号和名字对照表。
+// 快照不存在或打不开时返回空表，操作记录页按「AI 助手」显示，不显示编号。
+func ReadClientProjectNames(instance string) map[string]string {
+	snapshot, err := decryptClientSnapshot(instance)
+	if err != nil || snapshot == nil {
+		return nil
+	}
+	names := make(map[string]string, len(snapshot.Projects))
+	for _, project := range snapshot.Projects {
+		id := strings.TrimSpace(project.ID)
+		name := strings.TrimSpace(project.Name)
+		// 加入中心机时自动生成的项目叫「pair-电脑名」，是内部名字，不展示。
+		if id != "" && name != "" && !strings.HasPrefix(name, "pair-") {
+			names[id] = name
+		}
+	}
+	return names
+}
+
 // ClientInstanceDisplayName 返回页面上的实例名；默认实例不用空字符串展示。
 func ClientInstanceDisplayName(name string) string {
 	if name == "" {

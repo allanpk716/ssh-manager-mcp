@@ -58,6 +58,14 @@ func (m *Manager) AddSecret(name, note, environmentName string, value []byte, sr
 	return m.st.AddSecretWithEnvironmentName(name, note, value, environmentName, src.origin)
 }
 
+// AddSecretWithServers 在同一个事务里新增机密项并授权服务器条目。返回机
+// 密项标识符供页面跳转详情页；失败时两部分都不生效。
+func (m *Manager) AddSecretWithServers(
+	name, note, environmentName string, value []byte, serverIDs []string, src Source,
+) (string, error) {
+	return m.st.AddSecretWithServers(name, note, environmentName, value, serverIDs, src.origin)
+}
+
 // SetSecretValue 覆盖机密项的值。旧值移入上一个值字段供输出遮蔽继续使
 // 用；本模块与 Web 适配层都不提供读回值的入口。
 func (m *Manager) SetSecretValue(name string, value []byte, src Source) error {

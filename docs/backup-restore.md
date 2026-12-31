@@ -10,7 +10,7 @@
 
 ```bash
 sshmgr export --out vault.sme       # 提示输口令（输两次确认）；vault.sme 是加密文件
-sshmgr import vault.sme             # 在目标机（空 vault + 已 unlock）恢复
+sshmgr import vault.sme             # 在目标机的新空存储里恢复
 ```
 
 - `export --out -` 或省略 `--out` → 输出到 stdout（管道 / 重定向场景）。
@@ -33,12 +33,13 @@ sshmgr import vault.sme             # 在目标机（空 vault + 已 unlock）�
 ### 场景 ② 迁移到新机器
 
 - 旧机：`sshmgr export --out vault.sme`。
-- 新机：装好 `sshmgr` → `sshmgr unlock`（建新的 master key）→ `sshmgr import vault.sme`。
+- 单机新机：装好 `sshmgr` → `sshmgr init --role standalone` → 复制备份文件 → `sshmgr import vault.sme`，输入备份密码。
+- 中心机新机：装好 `sshmgr` → `sudo sshmgr serve setup`，设好管理密码 → 复制备份文件 → `sudo sshmgr import vault.sme`，输入备份密码。其他电脑需要重新加入一次。
 - **原 project token 导入后仍有效**（token 的 hash 保留）——已经配进 Claude Code 的 agent 不用改 `.mcp.json`。
 
 ### 场景 ③ 灾难恢复
 
-vault 损坏 / 丢失：删掉坏的 `store.db`（或把 `SSHMGR_STORE` 指向一个新路径）→ `sshmgr unlock` → `sshmgr import vault.sme` → 恢复到出事前的状态。
+vault 损坏 / 丢失：先让本机回到一个还没有数据的新存储（单机用 `sshmgr init --role standalone`；中心机用 `sudo sshmgr serve setup` 并设好管理密码）→ `sshmgr import vault.sme`，输入备份密码 → 恢复到出事前的状态。
 
 > ⚠️ **失窃 / 疑似毒锚场景下的恢复纪律**：毒化窗口内打出的备份（NAS 定时快照或 export 文件）里可能含毒锚，**不可作恢复源**——先清毒（含重锚）、后打新备份。完整时序见 multi-machine.md「清毒完整时序（设备码失窃 / 疑似毒锚）」第 6 步。
 
@@ -142,19 +143,43 @@ sshmgr backup config set --dir <备份目录> --keep N --passphrase-file <口令
 
 ### 口令文件（backup.pass）
 
-- 单行强随机口令（至少 32 字符；runbook 的命令生成 64 字符。长度由部署人自守——程序只拒绝空口令，不检查长度），存放在 vault 目录 `C:\ProgramData\ssh-manager\` 下，与 master key 同级保护；用 `icacls` 对它**显式设置 Windows 权限清单（DACL，即每个文件自带的「谁能读 / 谁能写」条目表）**：仅 SYSTEM / Administrators / 当前用户三者，并禁用继承——目录继承在真机上被证伪过，不可依赖（见 runbook 第 4 步）。
+- 单行强随机口令（至少 32 字符；runbook 的命令生成 64 字符。长度由部署人自守——命令行路径只拒绝空口令，不检查长度）。Web UI 第一次备份会按表单密码生成该文件，要求至少 8 个字符，写法是原子替换，并用与其它私密文件相同的 Windows 权限清单 / Unix 0600 加固。
+- Web UI 生成的文件存放在 vault 目录（例如 `C:\ProgramData\ssh-manager\backup.pass`），与 master key 同级保护。手工部署时仍可用 `icacls` 显式设置 Windows 权限清单（DACL，即每个文件自带的「谁能读 / 谁能写」条目表）：仅 SYSTEM / Administrators / 当前用户三者，并禁用继承——目录继承在真机上被证伪过，不可依赖（见 runbook 第 4 步）。
 - **离机副本是硬性运营前提**：口令只活在这一台机器上 = 整机损毁时全部备份作废。部署时把口令存入 1Password（验收项 A7），恢复时机器没了也能凭 1Password 里的口令在别的机器解开备份。
 - 口令丢了 = 备份**无法恢复**（无后门，找不回）。
-- 程序不生成口令、不装 / 卸计划任务、不碰同步链路——三者都是部署期一次性的人工动作（见 runbook）。
+- 命令行入口不生成口令；Web UI 第一次备份会生成口令文件。程序不装 / 卸计划任务、不碰同步链路——后两者仍是部署期一次性的人工动作（见 runbook）。
 
 ### Web UI 备份页
 
-权威端角色（单机 / 多机 broker）的 Web UI「运维 → 备份」页：查看备份配置摘要、备份文件列表与新鲜度（最新一份超过 25 小时即警示——调度没跑一眼可见）、计划任务装没装的只读探测；提供立即备份、校验最新、编辑配置三个动作——立即备份与校验在程序内跑的就是同一条 create / verify 逻辑（同锁、同轮转、同验证），改配置与命令行走同一套校验（见 [web-ui-single-machine.md](./web-ui-single-machine.md)）。客户端角色没有这一页。
+单机与中心机的 Web UI「更多 → 备份」页给普通使用者一条能走通的路。客户端角色没有这一页。
+
+第一次打开时，页面显示「第一次备份」表单：
+
+- 单机默认把备份放在当前用户主目录下的 `sshmgr-backup`；中心机默认放在数据目录同级的 `ssh-manager-backup`（例如数据在 `/var/lib/ssh-manager` 时，默认是 `/var/lib/ssh-manager-backup`）。文件夹不存在时，页面保存会创建它，并把权限收紧到本人；仍建议换到另一块硬盘或一个会同步的安全文件夹。
+- 「给备份设一个密码」要输入两遍，至少 8 个字符。程序会把它写进数据目录里的 `backup.pass`，文件只给本人读，并把该路径写进 `backup.json` 的 `passphrase_file`。备份文件格式与命令行都不变。密码丢了备份打不开，请抄在别处保存。
+- 默认最多保留 7 份。主按钮是「保存并立即备份」。
+- 已经自己准备了密码文件的人，可以展开「使用我自己准备的密码文件」，继续填写绝对路径。文件必须在备份文件夹外，且已经建好。
+
+设置完成后，页面显示上次备份时间、最新文件的位置和大小、最近一次检查结果、备份总数和保留份数，并提供「立即备份」「检查最新备份能不能用」两个手动按钮。定时任务是否安装只做显示；本页面不新增定时功能。
+
+修改备份设置在折叠区里。改密码时，程序会用一个新密码文件，但保存前会先用新密码试着解开现有最新备份；解不开就拒绝保存。旧备份仍用旧密码。想换密码，请换一个新的备份文件夹，让新备份从新密码开始，并把旧备份与旧密码一起保存。
+
+页面下方的「怎么恢复」会显示当前最新文件的真实路径和命令。换新电脑的完整步骤是：
+
+1. 在新电脑上安装 sshmgr。
+2. 单机运行 `sshmgr init --role standalone`，建立新的空存储；中心机运行 `sudo sshmgr serve setup`，设好管理密码。
+3. 把最新 `vault-*.sme` 复制到新电脑。
+4. 运行 `sshmgr import <备份文件路径>`，输入备份密码。只能导入到还没有数据的新存储。也可以把密码文件复制到新电脑后用 `sshmgr import <备份文件路径> --passphrase-file <密码文件路径>`；用完删除这份密码文件。
+5. 中心机恢复后，其他电脑需要重新加入一次。
+
+页面上的备份是手动备份。需要每天自动备份的电脑，按本篇部署说明安装系统任务；页面不会替你安装或修改系统任务。
+
+立即备份与检查在程序内跑的就是命令行同一条 create / verify 逻辑（同锁、同轮转、同验证），保存设置与命令行走同一套校验（见 [web-ui-single-machine.md](./web-ui-single-machine.md)）。
 
 ### 恢复路径
 
-1. 目标机（修复后的原机，或任何新机器）装好 sshmgr → `sshmgr unlock`（建全新的空 vault）。
-2. 从备份目录（或其离机副本）取最新 `vault-*.sme` → `sshmgr import <文件>`——交互输口令，或 `--passphrase-file <口令文件>` 指向口令文件（例如从 1Password 取出的离机副本落到本地后的路径）。
+1. 目标机（修复后的原机，或任何新机器）装好 sshmgr；单机运行 `sshmgr init --role standalone`，中心机运行 `sudo sshmgr serve setup`，得到全新的空存储。
+2. 从备份目录（或其离机副本）取最新 `vault-*.sme` → `sshmgr import <文件>`，输入备份口令；或用 `--passphrase-file <口令文件>` 指向口令文件（例如从 1Password 取出的离机副本落到本地后的路径）。
 3. **设备码不随备份走**：恢复后所有工作机的设备码全部失效——各机下次回连会被批量切断（设计内行为，不是事故）。逐台在权威端 `sshmgr cache-tokens add --name <设备名> --profile <profile 名>` 重发授权码（`--profile` 是必填旗标：设备码绑定到 profile，恢复后先 `sshmgr profiles ls` 核对 profile 名），工作机用新码 `cache pull` 重新入网；agent 的 `.mcp.json` 不用动（project token 在备份里）。
 4. 恢复演练是验收必做项（A6）：用临时目录建一次性 vault 把上面 1–2 步走一遍，核对条数与生产一致后清理，全程不碰生产库（命令见 runbook A6）。
 

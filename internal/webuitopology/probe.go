@@ -295,7 +295,7 @@ func probeDeviceSummary(
 	plan := sshbroker.PlanCommonNetworkAddresses(targetMemberships, originMemberships)
 	if len(plan.Candidates) == 0 {
 		summary.Status = "no_common_network"
-		summary.Note = "无共同网络，未探测"
+		summary.Note = "不在同一个网络，还没检查"
 		return summary
 	}
 	defaultPort := 22
@@ -406,11 +406,11 @@ func probeDoneMessage(report *probe.Report) string {
 			failed++
 		}
 	}
-	parts := []string{strconv.Itoa(reachable) + " 台可达", strconv.Itoa(failed) + " 台不通"}
+	parts := []string{strconv.Itoa(reachable) + " 台能连", strconv.Itoa(failed) + " 台连不上"}
 	if skipped > 0 {
-		parts = append(parts, strconv.Itoa(skipped)+" 台未探测")
+		parts = append(parts, strconv.Itoa(skipped)+" 台还没查")
 	}
-	return "探测完成：" + strings.Join(parts, "，") + "。"
+	return "检查完成：" + strings.Join(parts, "，") + "。"
 }
 
 func (r *probeRunner) pruneTasksLocked() {

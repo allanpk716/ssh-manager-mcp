@@ -121,8 +121,8 @@ func TestShareDetailOffersUnmountForLinuxAndExplainsWindows(t *testing.T) {
 		t.Fatalf("共享存储详情状态码 = %d：\n%s", resp.StatusCode, page)
 	}
 	for _, want := range []string{
-		"单台卸载", `href="` + fixture.confirmPath(fixture.linuxID) + `"`, "卸载",
-		"Windows 服务器不提供卸载", "sshmgr 不在其上留下任何持久改动",
+		"取下挂载", `href="` + fixture.confirmPath(fixture.linuxID) + `"`,
+		"Windows 没有持久改动需要清理",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("详情页的单台卸载区域缺少 %q：\n%s", want, page)

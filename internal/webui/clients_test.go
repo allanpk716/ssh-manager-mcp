@@ -77,7 +77,7 @@ func TestAuthorityClientDetailShowsProfileStatusMachineAndResources(t *testing.T
 			ItemCount:       3, UnidentifiedProcessCount: 1,
 			TopItems: []string{"Ubuntu 24.04.1", "nginx 1.24.0"},
 		},
-		Secrets: []ClientResource{{ID: "secret-1", Name: "MATRIX_TOKEN", Note: "浏览器测试机密项", ViaServers: []string{"db-1"}}},
+		Secrets: []ClientResource{{ID: "secret-1", Name: "MATRIX_TOKEN", Note: "浏览器测试密码与密钥", ViaServers: []string{"db-1"}}},
 		Shares:  []ClientResource{{ID: "share-1", Name: "datasets", Note: "临时数据", ViaServers: []string{"db-1"}}},
 	}
 	handler, _ := newAuthorityForPairingTest(t, store)
@@ -91,10 +91,10 @@ func TestAuthorityClientDetailShowsProfileStatusMachineAndResources(t *testing.T
 	for _, want := range []string{
 		"<h1>笔记本</h1>", "状态", `<div class="client-status-row"><dt>上次更新</dt>`,
 		`<div class="client-status-row"><dt>版本</dt><dd>v0.22.0（最新）</dd></div>`,
-		"能用的服务器", "权限分组（Profile）", "运维", "更多信息", "所在机器", "工作站", "公司 / 一号楼",
-		"机密项与共享存储", "MATRIX_TOKEN", "浏览器测试机密项", "经过：db-1",
-		"datasets", "临时数据", "共享存储 · 经过：db-1", "移除这台电脑", `class="danger-button"`,
-		"保存后，正在用的 AI 助手大约 5 分钟内生效；想马上生效，在那台电脑的主页点「立即同步」。",
+		"能用的服务器", "权限分组：运维", "更多信息", "这台电脑是哪台设备", "工作站", "公司 / 一号楼",
+		"密码、密钥与共享存储", "MATRIX_TOKEN", "浏览器测试密码与密钥", "因为它能用 db-1",
+		"datasets", "临时数据", "共享存储 · 因为它能用 db-1", "移除这台电脑", `class="danger-button"`,
+		"保存后，那台电脑上的 AI 下次查询时就会更新，最迟 5 分钟；想马上更新，在那台电脑的主页点「立即同步」。",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("电脑详情应包含 %q：\n%s", want, body)
@@ -116,8 +116,8 @@ func TestAuthorityClientProfileChangeShowsPreviewBeforeWrite(t *testing.T) {
 		DesiredProfileID: "profile-dev", DesiredProfileName: "开发",
 		AddedServers: []AccessServerRef{{ID: "server-db", Name: "db-1"}},
 		LostServers:  []AccessServerRef{{ID: "server-web", Name: "web-1"}},
-		AddedSecrets: []ClientResource{{ID: "secret-db", Name: "DB_TOKEN", Note: "数据库机密项", ViaServers: []string{"db-1"}}},
-		LostSecrets:  []ClientResource{{ID: "secret-web", Name: "WEB_TOKEN", Note: "网站机密项", ViaServers: []string{"web-1"}}},
+		AddedSecrets: []ClientResource{{ID: "secret-db", Name: "DB_TOKEN", Note: "数据库密码与密钥", ViaServers: []string{"db-1"}}},
+		LostSecrets:  []ClientResource{{ID: "secret-web", Name: "WEB_TOKEN", Note: "网站密码与密钥", ViaServers: []string{"web-1"}}},
 		AddedShares:  []ClientResource{{ID: "share-db", Name: "datasets", Note: "数据集"}},
 		LostShares:   []ClientResource{{ID: "share-web", Name: "backups", Note: "备份"}},
 	}
@@ -130,9 +130,9 @@ func TestAuthorityClientProfileChangeShowsPreviewBeforeWrite(t *testing.T) {
 		t.Fatalf("更换 profile 预览状态码=%d 页面：\n%s", page.StatusCode, body)
 	}
 	for _, want := range []string{
-		"<h1>更换权限分组</h1>", "权限分组（Profile）", "运维 → 开发", "将新增可见：1 台 · db-1", "将失去可见：1 台 · web-1",
-		"将新增可用机密项：1 项 · DB_TOKEN", "将失去可用机密项：1 项 · WEB_TOKEN",
-		"将新增可用共享存储：1 项 · datasets", "将失去可用共享存储：1 项 · backups",
+		"<h1>更换权限分组</h1>", "运维 → 开发", "会多出这些服务器：1 台 · db-1", "会失去这些服务器：1 台 · web-1",
+		"会多出这些密码与密钥：1 项 · DB_TOKEN", "会失去这些密码与密钥：1 项 · WEB_TOKEN",
+		"会多出这些共享存储：1 项 · datasets", "会失去这些共享存储：1 项 · backups",
 		`name="expected_profile" value="profile-ops"`, `action="/ui/clients/client-1/profile"`, "确认更换",
 	} {
 		if !strings.Contains(body, want) {
@@ -175,7 +175,7 @@ func TestAuthorityClientProfilePreviewUsesCommonControlsAndEmptyState(t *testing
 	if strings.Contains(body, "0 项：") || strings.Contains(body, "0 台：") {
 		t.Fatalf("空增减项不得显示“0 项：”：\n%s", body)
 	}
-	for _, want := range []string{"无", `class="primary-button"`, `class="secondary-button"`} {
+	for _, want := range []string{"能用的东西不变", `class="primary-button"`, `class="secondary-button"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("更换 profile 预览应包含 %q：\n%s", want, body)
 		}

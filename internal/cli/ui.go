@@ -28,6 +28,7 @@ import (
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
 	"ssh-manager-mcp/internal/webuiops"
+	"ssh-manager-mcp/internal/webuipolicy"
 	"ssh-manager-mcp/internal/webuiservers"
 	"ssh-manager-mcp/internal/webuishares"
 	"ssh-manager-mcp/internal/webuitopology"
@@ -107,6 +108,8 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		opsSource               webui.OpsStore
 		secretSource            webui.SecretSource
 		secretWriter            webui.SecretWriter
+		commandPolicySource     webui.CommandPolicySource
+		commandPolicyWriter     webui.CommandPolicyWriter
 		shareSource             webui.ShareSource
 		shareWriter             webui.ShareWriter
 		shareRemoteTasks        webui.ShareRemoteTasksWithLatestChecks
@@ -157,6 +160,8 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		accessSource = standaloneUIAccessStore()
 		secretSource = standaloneUISecretStore()
 		secretWriter = standaloneUISecretWriter()
+		commandPolicySource = webuipolicy.FromStoreOpener(openStoreForUI)
+		commandPolicyWriter = webuipolicy.WriterFromStoreOpener(openStoreForUI)
 		shareSource = webuishares.FromStore(openStoreForUI)
 		shareWriter = webuishares.WriterFromStore(openStoreForUI)
 		shareRemoteTasks = webuishares.RemoteTasksFromStoreWithContext(openStoreForUI, uiContext)
@@ -190,6 +195,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 			AllowRemoteOrigin: false,
 		})
 		secretSource = clientUISecretSource{}
+		commandPolicySource = webuipolicy.FromClientSnapshot(clientops.LoadCacheSnapshotFor)
 		shareSource = webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor)
 		opsSource = webuiops.ClientPageStoreWithUpdates(
 			uiUpdateService(webui.RoleClient, resolvedInstance), uiClientPull)
@@ -231,6 +237,8 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		ServerConnectionTester: serverTester,
 		Secrets:                secretSource,
 		SecretsWriter:          secretWriter,
+		CommandPolicy:          commandPolicySource,
+		CommandPolicyWriter:    commandPolicyWriter,
 		Shares:                 shareSource,
 		SharesWriter:           shareWriter,
 		SharesRemoteTasks:      shareRemoteTasks,
@@ -278,12 +286,13 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		uiJoiner = newClientUIJoiner(uiContext)
 		config.Joiner = uiJoiner
 		clientConfig := &webui.Config{
-			Role:     webui.RoleClient,
-			Port:     port,
-			Servers:  clientUIServerSource{},
-			Secrets:  clientUISecretSource{},
-			Shares:   webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
-			Topology: webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			Role:          webui.RoleClient,
+			Port:          port,
+			Servers:       clientUIServerSource{},
+			Secrets:       clientUISecretSource{},
+			CommandPolicy: webuipolicy.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			Shares:        webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			Topology:      webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
 			TopologyProbe: webuitopology.NewProbeRunner(webuitopology.ProbeRunnerDeps{
 				Topology: webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
 				OpenStore: func(instance string) (*store.Store, func(), error) {

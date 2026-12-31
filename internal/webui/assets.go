@@ -22,7 +22,10 @@ var hashedAssetFiles = []string{
 	"htmx.min.js", "app.css", "app.js", "secrets-matrix.js",
 	"cytoscape.min.js", "topology.css", "topology.js",
 	"standalone.css", "servers-simple.css",
-	"join.css",
+	"join.css", "advanced.css",
+	"resources.css",
+	"records.css",
+	"inventory.css",
 }
 
 // loadAssets 计算每个静态资源的内容哈希并生成带哈希的地址。内容变化后地址

@@ -22,8 +22,8 @@ func TestSoftwareInventoryCollectAllStartsRoundAndRedirects(t *testing.T) {
 	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, source)
 	home := doGetWithCookie(t, handler, cookie, "/ui/software-inventory/")
 	homeBody := readResponseBody(t, home)
-	if !strings.Contains(homeBody, "立即全部采集") {
-		t.Fatalf("首页应显示立即全部采集入口：\n%s", homeBody)
+	if !strings.Contains(homeBody, "全部查一遍") {
+		t.Fatalf("首页应显示全部查一遍入口：\n%s", homeBody)
 	}
 	csrf := hiddenInputMetaOrHiddenValue(t, homeBody)
 
@@ -32,12 +32,12 @@ func TestSoftwareInventoryCollectAllStartsRoundAndRedirects(t *testing.T) {
 	)
 	if response.StatusCode != http.StatusSeeOther ||
 		response.Header.Get("Location") != "/ui/software-inventory/round" {
-		t.Fatalf("立即全部采集应跳到进度页，状态码=%d Location=%s",
+		t.Fatalf("全部查一遍应跳到进度页，状态码=%d Location=%s",
 			response.StatusCode, response.Header.Get("Location"))
 	}
 	if !source.startRoundCalled || source.startRoundDevice != "" ||
 		source.startRoundAddress != "198.51.100.9" {
-		t.Fatalf("立即全部采集应交给来源接口发起全部轮次：%+v", source)
+		t.Fatalf("全部查一遍应交给来源接口发起全部轮次：%+v", source)
 	}
 }
 
@@ -58,8 +58,8 @@ func TestSoftwareInventoryCollectAllFailureShowsError(t *testing.T) {
 		t.Fatalf("发起轮次失败应返回 500，得到 %d", response.StatusCode)
 	}
 	body := readResponseBody(t, response)
-	if !strings.Contains(body, "立即全部采集失败") {
-		t.Fatalf("失败页面应说明立即全部采集失败：\n%s", body)
+	if !strings.Contains(body, "全部查一遍失败") {
+		t.Fatalf("失败页面应说明全部查一遍失败：\n%s", body)
 	}
 }
 
@@ -132,7 +132,7 @@ func TestSoftwareInventoryRoundPageRendersRunningRound(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("进度页状态码 = %d，应为 200：\n%s", response.StatusCode, body)
 	}
-	if !strings.Contains(body, "<h1>采集进度</h1>") {
+	if !strings.Contains(body, "<h1>检查进度</h1>") {
 		t.Fatalf("进度页应有标题：\n%s", body)
 	}
 	if !strings.Contains(body, `section class="software-inventory-round" id="software-inventory-round"`) ||
@@ -216,7 +216,7 @@ func TestSoftwareInventoryRoundPageWithoutRound(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("进度页状态码 = %d，应为 200：\n%s", response.StatusCode, body)
 	}
-	if !strings.Contains(body, "没有进行中的采集") {
+	if !strings.Contains(body, "现在没有进行中的检查") {
 		t.Fatalf("没有轮次时进度页应显示提示：\n%s", body)
 	}
 	if strings.Contains(body, "hx-trigger") {
@@ -252,7 +252,7 @@ func TestSoftwareInventoryHomeShowsRoundEntry(t *testing.T) {
 	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, running)
 	body := readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/software-inventory/"))
 	for _, wanted := range []string{
-		`href="/ui/software-inventory/round"`, ">采集进行中</a>",
+		`href="/ui/software-inventory/round"`, ">检查进行中</a>",
 		"2026-11-21 16:50:05", "本轮只采集设备 工作站",
 		"已完成 1/3 台，成功 1 台，等待电脑 0 台，失败 0 台",
 	} {
@@ -267,8 +267,8 @@ func TestSoftwareInventoryHomeShowsRoundEntry(t *testing.T) {
 	}
 	handler, cookie = newSoftwareInventoryHandler(t, RoleStandalone, latest)
 	body = readResponseBody(t, doGetWithCookie(t, handler, cookie, "/ui/software-inventory/"))
-	if !strings.Contains(body, ">最近一轮采集</a>") {
-		t.Fatalf("首页应显示最近一轮采集入口：\n%s", body)
+	if !strings.Contains(body, ">最近一次检查</a>") {
+		t.Fatalf("首页应显示最近一次检查入口：\n%s", body)
 	}
 
 	none := &stubSoftwareInventorySource{devices: running.devices}

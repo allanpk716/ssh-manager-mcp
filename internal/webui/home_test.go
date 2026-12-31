@@ -24,7 +24,7 @@ func TestAuthorityHomePageShowsTwoStepsAndFourTabs(t *testing.T) {
 	}
 	ops := &stubOpsStore{rows: []OpsAuditRow{
 		{ID: 12, TS: time.Unix(1800000120, 0), Action: "cache.pull", Command: "电脑 mini6-claude 完成同步", Status: "ok"},
-		{ID: 11, TS: time.Unix(1800000060, 0), Action: "secret.grant", Command: "机密项 HF_TOKEN 授权给 3090x2", Status: "ok"},
+		{ID: 11, TS: time.Unix(1800000060, 0), Action: "secret.grant", Command: "密码与密钥 HF_TOKEN 授权给 3090x2", Status: "ok"},
 		{ID: 10, TS: time.Unix(1800000000, 0), Action: "server.edit", Status: "ok"},
 		{ID: 9, TS: time.Unix(1799999940, 0), Action: "future.action", Status: "ok"},
 	}}
@@ -229,6 +229,25 @@ func TestServerHomeRecentChangesGroupJoinAuditRows(t *testing.T) {
 	}
 	if changes[0].TimeText != newer.Local().Format("2006-01-02 15:04:05") {
 		t.Fatalf("中心机最近变化应使用本机时区：%q", changes[0].TimeText)
+	}
+}
+
+func TestServerHomeRecentChangesKeepProfileOnlyRowsSeparate(t *testing.T) {
+	at := time.Date(2026, 12, 30, 17, 30, 0, 0, time.UTC)
+	rows := []OpsAuditRow{
+		{TS: at, Action: "profile.add", Command: `{"profile":"site-only"}`, Status: "ok"},
+		{TS: at.Add(-time.Second), Action: "profile.grant", Command: `{"profile":"site-only","servers":"2台:web-1,db-1"}`, Status: "ok"},
+		{TS: at.Add(-2 * time.Second), Action: "cache-token.add", Command: `{"name":"site-only"}`, Status: "ok"},
+	}
+
+	changes := serverHomeRecentChanges(rows)
+	if len(changes) != 3 {
+		t.Fatalf("没有配对动作时不应合并成一条，实际 %#v", changes)
+	}
+	for _, change := range changes {
+		if strings.Contains(change.Summary, "加入了") {
+			t.Fatalf("只新建权限分组不应误报加入，实际 %#v", changes)
+		}
 	}
 }
 

@@ -55,17 +55,99 @@ type OpsSetting struct {
 	Choices         []OpsSettingChoice
 }
 
+// SettingName 返回设置项的中文名。
+func (s OpsSetting) SettingName() string {
+	if name := opsSettingNames[s.Key]; name != "" {
+		return name
+	}
+	return s.Key
+}
+
+// SettingDescription 返回设置项的一句说明。
+func (s OpsSetting) SettingDescription() string {
+	return opsSettingDescriptions[s.Key]
+}
+
+// CurrentValueText 返回当前值的中文展示。
+func (s OpsSetting) CurrentValueText() string {
+	return opsSettingValueText(s.Type, s.CurrentValue)
+}
+
+// DefaultValueText 返回默认值的中文展示。
+func (s OpsSetting) DefaultValueText() string {
+	return opsSettingValueText(s.Type, s.DefaultValue)
+}
+
+// SettingHelp 返回数字设置的单位与特殊值说明，放在输入框下方。
+func (s OpsSetting) SettingHelp() string {
+	switch {
+	case s.Key == "pair.default_max_offline" && (s.InputValue() == "0" || s.InputValue() == ""):
+		return "0 = 不限制。填写其他值时，至少要写 1h。"
+	case s.Type == OpsSettingTypeDuration:
+		return "0 = 不限制；其他值至少要写 1h。"
+	case s.Type == OpsSettingTypePort:
+		return "范围 1–65535。"
+	default:
+		return ""
+	}
+}
+
+// opsSettingValueText 把设置值换成页面文字；空值表示自动推导。
+func opsSettingValueText(kind OpsSettingType, value string) string {
+	if value == "" {
+		return "自动推导"
+	}
+	if kind == OpsSettingTypeSwitch {
+		if value == "true" {
+			return "开"
+		}
+		if value == "false" {
+			return "关"
+		}
+	}
+	if kind == OpsSettingTypeDuration && value == "0" {
+		return "0（不限制）"
+	}
+	return value
+}
+
+// opsSettingNames 是设置项中文名表。
+var opsSettingNames = map[string]string{
+	"serve.pairing":            "允许新电脑加入",
+	"serve.discovery":          "允许局域网自动发现",
+	"serve.metadata_edit":      "允许电脑改服务器资料",
+	"serve.ui_listen":          "管理页面监听地址",
+	"serve.ui_port":            "管理页面端口",
+	"serve.discovery_name":     "中心机显示名字",
+	"serve.public_addresses":   "中心机对外地址",
+	"pair.default_profile":     "新电脑默认权限分组",
+	"pair.default_max_offline": "允许电脑离线时长",
+}
+
+// opsSettingDescriptions 是设置项说明表。
+var opsSettingDescriptions = map[string]string{
+	"serve.pairing":            "开启后，中心机可以等待新电脑加入。",
+	"serve.discovery":          "开启后，新电脑能在局域网里找到这台中心机。",
+	"serve.metadata_edit":      "开启后，已加入的电脑可以修改服务器备注等信息。",
+	"serve.ui_listen":          "指定中心机管理页面在哪些地址上可以打开。",
+	"serve.ui_port":            "指定中心机管理页面使用的网络端口。",
+	"serve.discovery_name":     "电脑加入时看到的名字，便于辨认这台中心机。",
+	"serve.public_addresses":   "写中心机在局域网里的地址，电脑加入时更容易连上。",
+	"pair.default_profile":     "电脑加入时默认使用的服务器范围。",
+	"pair.default_max_offline": "电脑超过这个时长没有同步，本地副本就失效。",
+}
+
 // SourceText 返回取值来源的中文显示。
 func (s OpsSetting) SourceText() string {
 	switch s.Source {
 	case OpsSettingSourceStore:
-		return "设置存储"
+		return "本页保存的值"
 	case OpsSettingSourceFlag:
-		return "命令行旗标"
+		return "启动命令指定"
 	case OpsSettingSourceEnvironment:
 		return "环境变量"
 	case OpsSettingSourceDefault:
-		return "默认值"
+		return "程序默认值"
 	default:
 		return string(s.Source)
 	}

@@ -490,7 +490,7 @@ func TestStandaloneDetailAssistantRowsAndAdvancedCollapse(t *testing.T) {
 		"权限分组 空分组", "没有 AI 助手在用",
 		`aria-label="给 AI 看的说明"`, "写在这里的内容 AI 都能看到，不要写密码",
 		`data-server-advanced-info`, "高级信息与设置",
-		"下一步：核对改动",
+		"看看改了什么",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("单机详情页缺少 %q：\n%s", want, page)
@@ -523,7 +523,7 @@ func TestStandaloneDetailNoAssistants(t *testing.T) {
 	}
 	for _, forbidden := range []string{
 		`action="/ui/servers/profile-authorization/preview"`,
-		"下一步：核对改动", "预览 AI 助手权限变更", "授权页",
+		"授权页",
 	} {
 		if strings.Contains(page, forbidden) {
 			t.Fatalf("没有 AI 助手时不应显示授权表单或授权页提示 %q：\n%s", forbidden, page)

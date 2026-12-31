@@ -53,6 +53,7 @@ func (e *CheckFailure) Unwrap() error { return e.Err }
 // RemoteSudoFailure 表示固定命令的 sudo 提权没有完成（密码错误、
 // sudoers 拒绝等）。它是进程内错误，不携带地址或机密。
 type RemoteSudoFailure struct {
+	Outcome    string
 	Diagnostic string
 }
 

@@ -217,6 +217,11 @@ func newMCPCmd() *cobra.Command {
 						"sshmgr: %v; using the default 5m snapshot poll interval\n", perr)
 					pollInterval = clientops.DefaultSnapshotPollInterval
 				}
+				// 读工具调用前的同步核对与后台轮询共用一个同步器：网络请求
+				// 串行执行，两个入口不会重复下载同一份快照。--cache-max-age=0
+				// 表示禁止读工具调用前的自动拉取；后台轮询仍按自身配置运行。
+				readSnapshotSyncer := clientops.NewSnapshotRevisionSyncerFor(
+					instance, cacheMaxAge > 0 && pollInterval > 0)
 				// Plan 48 §2.1: the pin forwarder is constructed HERE — the
 				// --instance resolver owns the CacheCred read; RunStdioCache never
 				// guesses an instance. A missing/unreadable cache.auth.json builds
@@ -254,13 +259,15 @@ func newMCPCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				err = mcpserver.RunStdioCacheWithRefresherAndDeliveryRecorder(token, snap, auditPath, rel.Check,
+				err = mcpserver.RunStdioCacheWithReadSyncerAndDeliveryRecorder(token, snap, auditPath, rel.Check,
 					clientops.ForwardingHostKeys(fwd), cacheForwardDeviceFor(instance), mfwd, mountSnapshotSyncer,
+					readSnapshotSyncer,
 					func(refresher mcpserver.CacheRefresher) func() {
 						return clientops.StartSnapshotPoller(clientops.SnapshotPollerConfig{
-							Instance:  instance,
-							Interval:  pollInterval,
-							Refresher: refresher,
+							Instance:       instance,
+							Interval:       pollInterval,
+							Refresher:      refresher,
+							RevisionSyncer: readSnapshotSyncer,
 							SoftwareInventoryCollect: func() {
 								_, err := clientops.CollectSoftwareInventoryForInstance(context.Background(), instance)
 								if err != nil && !errors.Is(err, clientops.ErrSoftwareInventoryCollectionBusy) {

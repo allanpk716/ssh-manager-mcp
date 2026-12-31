@@ -80,7 +80,7 @@ func newQueryTopologyLocationFixture(t *testing.T) *queryTopologyFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-query-location")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-query-location")
 	if err != nil {
 		t.Fatal(err)
 	}

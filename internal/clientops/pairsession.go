@@ -430,6 +430,8 @@ func (s *PairSession) Finish(ctx context.Context) error {
 				return errors.New(msg)
 			}
 			return errors.New("pairing finish: request not approved yet (409)")
+		case http.StatusUnprocessableEntity:
+			return errors.New("pairing finish: 中心机上有一个同名的手工项目，不能自动接管。请换一个电脑名，或请管理员先处理那个项目。 (422)")
 		case http.StatusGone:
 			return errors.New("pairing finish: approval window over (410) — start over with `sshmgr pair`")
 		case 419:

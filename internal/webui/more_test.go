@@ -35,9 +35,10 @@ func moreMenuAuthority(t *testing.T) http.Handler {
 				{ID: "net-2", Name: "虚拟网", Type: "virtual"},
 			},
 		}},
-		Auth:         &fakeAuthorityAuth{passwordSet: true, password: "correct-password"},
-		AllowedHosts: []string{"127.0.0.1"},
-		Port:         7879,
+		CommandPolicy: &stubCommandPolicySource{},
+		Auth:          &fakeAuthorityAuth{passwordSet: true, password: "correct-password"},
+		AllowedHosts:  []string{"127.0.0.1"},
+		Port:          7879,
 	})
 	if err != nil {
 		t.Fatalf("构造中心机 Web UI 失败：%v", err)
@@ -66,12 +67,12 @@ func TestMoreMenuShowsGroupsSummariesAndAccountActions(t *testing.T) {
 	for _, want := range []string{
 		"常用", "备份", "最近备份：2027-01-15", `/ui/ops/backup`, "检查更新", `/ui/ops/update`,
 		"操作记录", `/ui/ops/audit`, "修改管理密码", `/ui/password`,
-		"下面这些刚开始用不到，可以先忽略。",
-		"权限与资源", "权限分组（Profile）", `/ui/authorization/profiles`,
-		"网络与软件", "软件清单", `/ui/software-inventory/`,
+		"下面这些不设置也能正常使用。",
+		"更安全", "危险命令保护", `/ui/command-policy/`, "权限分组（Profile）", `/ui/authorization/profiles`,
+		"管理更多服务器", "软件清单", `/ui/software-inventory/`,
 		"地点与网络", `/ui/more/locations-networks/`,
 		"网络拓扑图", `/ui/topology/`,
-		"高级", "设置", `/ui/ops/settings`, "手动管理访问令牌", `/ui/ops/access-tokens`,
+		"给高级用户", "设置", `/ui/ops/settings`, "手动管理访问令牌", `/ui/ops/access-tokens`,
 		"手动添加电脑", `/ui/ops/clients/new`,
 		`action="/ui/logout"`, "退出登录",
 		`action="/ui/logout-all"`, "退出所有登录",
@@ -111,14 +112,15 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 	standaloneBody := standalone(RoleStandalone)
 	for _, want := range []string{
 		"常用", "备份", "把服务器资料存一份", "检查更新", "操作记录", "看 AI 助手执行过什么",
-		"高级功能", "一般用不到。下面每一项都可以忽略，不影响 AI 使用服务器",
-		"权限分组（Profile）", "地点与网络", "网络拓扑图", "手动管理访问令牌", "多机共用设置",
+		"下面这些不设置也能正常使用。",
+		"权限分组（Profile）", "更安全", "管理更多服务器", "地点与网络", "网络拓扑图",
+		"给高级用户", "手动管理访问令牌",
 	} {
 		if !strings.Contains(standaloneBody, want) {
 			t.Fatalf("单机“更多”菜单应显示 %q：\n%s", want, standaloneBody)
 		}
 	}
-	for _, hidden := range []string{"资产", "运维", "审计日志", "项需要处理", "手动添加电脑", "账号", "修改管理密码", "注销全部会话"} {
+	for _, hidden := range []string{"资产", "运维", "审计日志", "项需要处理", "手动添加电脑", "账号", "修改管理密码", "注销全部会话", "多机共用设置"} {
 		if strings.Contains(standaloneBody, hidden) {
 			t.Fatalf("单机“更多”菜单不应显示 %q：\n%s", hidden, standaloneBody)
 		}
@@ -134,5 +136,26 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 		if strings.Contains(clientBody, hidden) {
 			t.Fatalf("电脑“更多”菜单不应显示 %q：\n%s", hidden, clientBody)
 		}
+	}
+}
+
+func TestClientMoreShowsCommandPolicyReadOnlyEntry(t *testing.T) {
+	handler, startup, err := New(Config{
+		Role: RoleClient, Servers: &stubServerSource{},
+		CommandPolicy: &stubCommandPolicySource{rules: commandPolicyTestRules()},
+		Port:          18080,
+	})
+	if err != nil {
+		t.Fatalf("构造电脑 Web UI 失败：%v", err)
+	}
+	session := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := session.Cookies()[0]
+	session.Body.Close()
+	response := doGetWithCookie(t, handler, cookie, "/ui/more/")
+	body := readResponseBody(t, response)
+	if response.StatusCode != http.StatusOK ||
+		!strings.Contains(body, `href="/ui/command-policy/"`) ||
+		!strings.Contains(body, "危险命令保护") {
+		t.Fatalf("电脑“更多”菜单应显示危险命令保护只读入口，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 }

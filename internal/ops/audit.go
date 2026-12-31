@@ -10,16 +10,17 @@ import (
 // 字，也接受历史行里保留的标识符；名字解析不到时按原串过滤，已删实体仍可
 // 查到。
 type AuditQuery struct {
-	Since     int64
-	Servers   []string
-	Projects  []string
-	OwnerOnly bool
-	Actions   []string
-	Statuses  []string
-	Source    string
-	SourceIP  string
-	BeforeID  int64
-	Limit     int
+	Since          int64
+	Servers        []string
+	Projects       []string
+	OwnerOnly      bool
+	Actions        []string
+	ExcludeActions []string
+	Statuses       []string
+	Source         string
+	SourceIP       string
+	BeforeID       int64
+	Limit          int
 }
 
 // AuditRow 是运维模块返回给命令行与 Web UI 的审计行，带数据库编号和项目、
@@ -49,16 +50,17 @@ type AuditRow struct {
 // QueryAudit 查询权威 vault 审计表，按编号从新到旧返回。
 func (m *Manager) QueryAudit(query AuditQuery) ([]AuditRow, error) {
 	rows, err := m.st.QueryAudit(store.AuditFilter{
-		Since:      query.Since,
-		ServerIDs:  m.resolveServerIDs(query.Servers),
-		ProjectIDs: m.resolveProjectIDs(query.Projects),
-		OwnerOnly:  query.OwnerOnly,
-		Actions:    query.Actions,
-		Statuses:   query.Statuses,
-		Source:     query.Source,
-		SourceIP:   query.SourceIP,
-		BeforeID:   query.BeforeID,
-		Limit:      query.Limit,
+		Since:          query.Since,
+		ServerIDs:      m.resolveServerIDs(query.Servers),
+		ProjectIDs:     m.resolveProjectIDs(query.Projects),
+		OwnerOnly:      query.OwnerOnly,
+		Actions:        query.Actions,
+		ExcludeActions: query.ExcludeActions,
+		Statuses:       query.Statuses,
+		Source:         query.Source,
+		SourceIP:       query.SourceIP,
+		BeforeID:       query.BeforeID,
+		Limit:          query.Limit,
 	})
 	if err != nil {
 		return nil, err

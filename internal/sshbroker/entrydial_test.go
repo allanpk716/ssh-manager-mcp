@@ -133,7 +133,7 @@ func TestConnectServerEntryMismatchFailsWithoutSendingCredentials(t *testing.T) 
 	if !errors.Is(err, ErrHostKeyMismatch) {
 		t.Fatalf("mismatched host key must fail with ErrHostKeyMismatch, got %v", err)
 	}
-	want := "全部候选地址连接失败：\n兜底地址：主机密钥不同，已跳过"
+	want := "连不上 srv-a：主机密钥不同，已跳过。确认是自己重装过这台服务器，再到网页的服务器详情里重新确认它的身份；没有重装过就先别连。"
 	if err.Error() != want {
 		t.Fatalf("mismatch error text:\n got %q\nwant %q", err.Error(), want)
 	}
@@ -384,7 +384,7 @@ func TestConnectServerEntryFirstTrustWithoutCommonVirtualLanFails(t *testing.T) 
 	if err == nil {
 		t.Fatal("first trust without a common virtual LAN must fail")
 	}
-	want := "首次锚定只能经虚拟局域网；当前拨号设备与目标没有共同虚拟局域网。请用带外锚定，或先从虚拟局域网内的机器连接一次。"
+	want := "第一次连接这台服务器，要通过虚拟网进行，这样才能确认没有认错机器；但这台电脑不在它的虚拟网里。两个办法：在一台已接入该虚拟网的电脑上先连一次；或者先在网页里删掉这台服务器的虚拟网地址，连上一次后再加回来。"
 	if err.Error() != want {
 		t.Fatalf("error text:\n got %q\nwant %q", err.Error(), want)
 	}
@@ -462,7 +462,7 @@ func TestConnectServerEntryFirstTrustWithoutTopologyStillHonorsVirtualLan(t *tes
 	if err == nil {
 		t.Fatal("first trust without a reachable virtual LAN address must fail")
 	}
-	want := "首次锚定只能经虚拟局域网；当前拨号设备与目标没有共同虚拟局域网。请用带外锚定，或先从虚拟局域网内的机器连接一次。"
+	want := "第一次连接这台服务器，要通过虚拟网进行，这样才能确认没有认错机器；但这台电脑不在它的虚拟网里。两个办法：在一台已接入该虚拟网的电脑上先连一次；或者先在网页里删掉这台服务器的虚拟网地址，连上一次后再加回来。"
 	if err.Error() != want {
 		t.Fatalf("error text:\n got %q\nwant %q", err.Error(), want)
 	}
@@ -490,7 +490,7 @@ func TestConnectServerEntryWithResultCarriesActionableHint(t *testing.T) {
 		if err == nil {
 			t.Fatal("首次锚定没有共同虚拟局域网应失败")
 		}
-		want := "请用带外锚定，或先从虚拟局域网内的机器连接一次。"
+		want := "第一次连接这台服务器，要通过虚拟网进行，这样才能确认没有认错机器；但这台电脑不在它的虚拟网里。两个办法：在一台已接入该虚拟网的电脑上先连一次；或者先在网页里删掉这台服务器的虚拟网地址，连上一次后再加回来。"
 		if result.Hint != want {
 			t.Fatalf("结构化结果提示 = %q，应为 %q", result.Hint, want)
 		}
@@ -518,7 +518,7 @@ func TestConnectServerEntryWithResultCarriesActionableHint(t *testing.T) {
 		if err == nil {
 			t.Fatal("兜底地址失败应返回错误")
 		}
-		want := "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。"
+		want := "检查这台电脑能不能连到它、地址和端口对不对。"
 		if result.Hint != want {
 			t.Fatalf("结构化结果提示 = %q，应为 %q", result.Hint, want)
 		}
@@ -577,10 +577,9 @@ func TestConnectServerEntryWithResultClassifiesRealAuthenticationFailure(t *test
 	})
 }
 
-// TestConnectServerEntryFailureListsCandidatesWithoutAddresses: 全部候选失败时
-// 错误逐行列出网络名加序号或兜底地址；底层错误先经过既有地址打码，拓扑缺
-// 失时附补登记提示。
-func TestConnectServerEntryFailureListsCandidatesWithoutAddresses(t *testing.T) {
+// TestConnectServerEntryFailureUsesPlainLanguage: 全部候选失败时错误先给出
+// 服务器名称，再逐行列出每个地址的结果；底层错误仍先经过既有地址打码。
+func TestConnectServerEntryFailureUsesPlainLanguage(t *testing.T) {
 	srv := entryAt("srv-a", "192.0.2.10", 2202)
 	original := lowLevelDial
 	lowLevelDial = func(context.Context, string, int, string, ssh.AuthMethod, ssh.HostKeyCallback, keepAliveSpec, []string) (*Client, error) {
@@ -599,16 +598,15 @@ func TestConnectServerEntryFailureListsCandidatesWithoutAddresses(t *testing.T) 
 	if err == nil {
 		t.Fatal("all candidates failed: want an error")
 	}
-	want := "全部候选地址连接失败：\n兜底地址：ssh dial: dial [REDACTED]: connection refused\n" +
-		"请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。"
+	want := "连不上 srv-a：ssh dial: dial [REDACTED]: connection refused。" +
+		"检查这台电脑能不能连到它、地址和端口对不对。"
 	if err.Error() != want {
 		t.Fatalf("error text:\n got %q\nwant %q", err.Error(), want)
 	}
 }
 
 // TestConnectServerEntryFailureLabelsEveryPlannedCandidate: 多候选全部失败时，
-// 每一行都用「网络名 第N个地址」或「兜底地址」指称本次尝试，底层错误经
-// 地址打码后不泄露任何 IP 或域名。
+// 每一行都用网络名、序号和地址说明本次尝试；底层错误里的地址仍经过打码。
 func TestConnectServerEntryFailureLabelsEveryPlannedCandidate(t *testing.T) {
 	srv := entryAt("srv-a", "198.51.100.10", 2202)
 	errorsByAddress := map[string]error{
@@ -638,10 +636,11 @@ func TestConnectServerEntryFailureLabelsEveryPlannedCandidate(t *testing.T) {
 			},
 		},
 	})
-	want := "全部候选地址连接失败：\n" +
-		"家A局域网 第1个地址：ssh dial: dial [REDACTED]: refused\n" +
-		"虚拟局域网 第1个地址：连接超时\n" +
-		"兜底地址：ssh dial: ssh: handshake failed: EOF"
+	want := "连不上 srv-a。逐个试了这些地址：\n" +
+		"家A局域网 第1个地址：ssh dial: dial [REDACTED]: refused。\n" +
+		"虚拟局域网 第1个地址：连接超时。\n" +
+		"主地址：ssh dial: ssh: handshake failed: EOF。\n" +
+		"检查这台电脑能不能连到它、地址和端口对不对。"
 	if err.Error() != want {
 		t.Fatalf("error text:\n got %q\nwant %q", err.Error(), want)
 	}
@@ -681,7 +680,7 @@ func TestConnectServerEntryFailureLabelsSinglePlannedCandidate(t *testing.T) {
 	if !errors.As(err, &dialErr) || len(dialErr.Failures) != 1 {
 		t.Fatalf("单候选失败也应返回逐地址汇总：%v", err)
 	}
-	if !strings.Contains(err.Error(), "全部候选地址连接失败：\n虚拟局域网 第1个地址：") {
+	if !strings.Contains(err.Error(), "连不上 srv-a：") {
 		t.Fatalf("单候选失败说明应包含地址指称：%q", err.Error())
 	}
 }
@@ -697,7 +696,7 @@ func TestConnectServerEntryDeletedLocalDeviceHint(t *testing.T) {
 	}
 	t.Cleanup(func() { lowLevelDial = original })
 
-	_, _, err := ConnectServerEntry(context.Background(), ServerDialRequest{
+	_, result, err := ConnectServerEntryWithResult(context.Background(), ServerDialRequest{
 		Server: srv, Auth: PasswordAuth("pw"),
 		HostKeys: &fakeHostKeyStore{pins: map[string]*store.Pin{
 			srv.ID: {Blob: []byte("anchor"), Format: store.PinFormatBlob},
@@ -707,8 +706,8 @@ func TestConnectServerEntryDeletedLocalDeviceHint(t *testing.T) {
 	if err == nil {
 		t.Fatal("fallback dial failed: want an error")
 	}
-	if !strings.Contains(err.Error(), "本机设备设定指向的设备已不存在，请重新设定本机设备") {
-		t.Fatalf("error must explain the deleted local device setting: %q", err.Error())
+	if result.Hint != fallbackLocalDeviceDeletedHint {
+		t.Fatalf("结构化结果提示 = %q，应为 %q", result.Hint, fallbackLocalDeviceDeletedHint)
 	}
 }
 
@@ -743,9 +742,10 @@ func TestConnectServerEntryFailureLabelsSkippedHostKeyMismatch(t *testing.T) {
 	if !errors.Is(err, ErrHostKeyMismatch) {
 		t.Fatalf("error must remain identifiable as a host key mismatch, got %v", err)
 	}
-	want := "全部候选地址连接失败：\n" +
-		"家A局域网 第1个地址：主机密钥不同，已跳过\n" +
-		"兜底地址：主机密钥不同，已跳过"
+	want := "连不上 srv-a。逐个试了这些地址：\n" +
+		"家A局域网 第1个地址：主机密钥不同，已跳过。\n" +
+		"主地址：主机密钥不同，已跳过。\n" +
+		"确认是自己重装过这台服务器，再到网页的服务器详情里重新确认它的身份；没有重装过就先别连。"
 	if err.Error() != want {
 		t.Fatalf("error text:\n got %q\nwant %q", err.Error(), want)
 	}
@@ -754,7 +754,7 @@ func TestConnectServerEntryFailureLabelsSkippedHostKeyMismatch(t *testing.T) {
 	}
 	wantNotes := []string{
 		"家A局域网 第1个地址呈现了不同的主机密钥，已跳过",
-		"兜底地址呈现了不同的主机密钥，已跳过",
+		"主地址呈现了不同的主机密钥，已跳过",
 	}
 	if strings.Join(notes, "\n") != strings.Join(wantNotes, "\n") {
 		t.Fatalf("failure notes = %q, want %q", notes, wantNotes)

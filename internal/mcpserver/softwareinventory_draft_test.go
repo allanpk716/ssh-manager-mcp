@@ -67,7 +67,7 @@ func TestSoftwareInventoryAgentToolSurface(t *testing.T) {
 		}
 	}
 	st, profileID := softwareInventoryFaceFixture(t)
-	srv, tunnels, tasks, err := newLocalVaultServer(st, profileID, "project")
+	srv, tunnels, tasks, err := newLocalVaultServer(st, softwareInventoryLocalProject(t, st, profileID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestCollectSoftwareInventoryAuthorityFace(t *testing.T) {
 	}
 	t.Cleanup(func() { softwareInventoryCollectService = previous })
 
-	srv, tunnels, tasks, err := newLocalVaultServer(st, profileID, "project")
+	srv, tunnels, tasks, err := newLocalVaultServer(st, softwareInventoryLocalProject(t, st, profileID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestCollectSoftwareInventoryClientCollectorRegistersRequest(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	srv, tunnels, tasks, err := newLocalVaultServer(st, profileID, "project")
+	srv, tunnels, tasks, err := newLocalVaultServer(st, softwareInventoryLocalProject(t, st, profileID))
 	if err != nil {
 		t.Fatal(err)
 	}

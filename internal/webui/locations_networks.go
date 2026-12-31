@@ -13,12 +13,13 @@ const (
 	networkTypePhysical = "physical"
 	networkTypeVirtual  = "virtual"
 
-	locationCreatePath = "/ui/more/locations/new"
-	locationRenamePath = "/ui/more/locations/rename"
-	locationMovePath   = "/ui/more/locations/move"
-	locationDeletePath = "/ui/more/locations/delete"
-	networkCreatePath  = "/ui/more/networks/new"
-	networkEditPath    = "/ui/more/networks/edit"
+	locationCreatePath         = "/ui/more/locations/new"
+	locationRenamePath         = "/ui/more/locations/rename"
+	locationMovePath           = "/ui/more/locations/move"
+	locationDeletePath         = "/ui/more/locations/delete"
+	networkCreatePath          = "/ui/more/networks/new"
+	networkEditPath            = "/ui/more/networks/edit"
+	locationsNetworksQuickPath = "/ui/more/locations-networks/quick"
 )
 
 // locationNodeView 是地点树里的一个节点：机器与物理局域网只统计直接挂
@@ -38,6 +39,7 @@ type locationNodeView struct {
 type networkRowView struct {
 	Network      TopologyNetwork
 	MachineCount int
+	MachineNames []string
 	CanWrite     bool
 }
 
@@ -65,6 +67,23 @@ type locationsNetworksView struct {
 	SiteCount        int
 	NetworkCount     int
 	Notice           string
+	Quick            *quickNetworkView
+}
+
+// quickNetworkServerOption 是空页引导表单里可勾选的一台服务器。
+type quickNetworkServerOption struct {
+	DeviceName string
+	ServerID   string
+	ServerName string
+	Address    string
+}
+
+// quickNetworkView 是还没有网络时的一页式新建表单。
+type quickNetworkView struct {
+	Name         string
+	NetworkRange string
+	Servers      []quickNetworkServerOption
+	Error        string
 }
 
 // locationFormView 是新建、改名、移动与删除地点的表单数据。
@@ -108,6 +127,7 @@ func (h *handler) registerLocationsNetworksRoutes() {
 	h.mux.HandleFunc(locationDeletePath, h.requireSession(h.handleLocationDelete))
 	h.mux.HandleFunc(networkCreatePath, h.requireSession(h.handleNetworkCreate))
 	h.mux.HandleFunc(networkEditPath, h.requireSession(h.handleNetworkEdit))
+	h.mux.HandleFunc(locationsNetworksQuickPath, h.requireSession(h.handleLocationsNetworksQuickCreate))
 }
 
 // handleLocationsNetworksPage 渲染地点树与网络两组列表。
@@ -145,6 +165,8 @@ func locationsNetworksNotice(kind string) string {
 		return "已删除地点。"
 	case "network-saved":
 		return "已保存网络。"
+	case "quick-network-saved":
+		return "已建好网络。勾选的服务器也已放进去。"
 	default:
 		return ""
 	}
@@ -159,6 +181,9 @@ func (h *handler) buildLocationsNetworksView(r *http.Request, tab string) (*loca
 	view := &locationsNetworksView{
 		Tab: tab, CanWrite: h.cfg.TopologyWriter != nil,
 		SiteCount: len(data.Sites), NetworkCount: len(data.Networks),
+	}
+	if view.CanWrite && len(data.Networks) == 0 {
+		view.Quick = quickNetworkViewFromData(data)
 	}
 	children := map[string][]TopologySite{}
 	for _, site := range data.Sites {
@@ -198,11 +223,22 @@ func (h *handler) buildLocationsNetworksView(r *http.Request, tab string) (*loca
 		view.Roots = append(view.Roots, build(site, 0))
 	}
 	memberCount := map[string]int{}
+	deviceNameByID := make(map[string]string, len(data.Devices))
+	for _, device := range data.Devices {
+		deviceNameByID[device.ID] = device.Name
+	}
+	machineNamesByNetwork := map[string][]string{}
 	for _, membership := range data.Memberships {
 		memberCount[membership.NetworkID]++
+		if name := deviceNameByID[membership.DeviceID]; name != "" {
+			machineNamesByNetwork[membership.NetworkID] = append(machineNamesByNetwork[membership.NetworkID], name)
+		}
 	}
 	for _, network := range data.Networks {
-		row := networkRowView{Network: network, MachineCount: memberCount[network.ID], CanWrite: view.CanWrite}
+		row := networkRowView{
+			Network: network, MachineCount: memberCount[network.ID],
+			MachineNames: machineNamesByNetwork[network.ID], CanWrite: view.CanWrite,
+		}
 		if network.Type == networkTypeVirtual {
 			view.VirtualNetworks = append(view.VirtualNetworks, row)
 		} else {
@@ -210,6 +246,116 @@ func (h *handler) buildLocationsNetworksView(r *http.Request, tab string) (*loca
 		}
 	}
 	return view, nil
+}
+
+// quickNetworkViewFromData 把有空服务器条目的设备整理成可勾选列表。网络
+// 成员地址直接使用这台服务器原本连接的主机名或地址，保存后不改变原连接。
+func quickNetworkViewFromData(data *TopologyData) *quickNetworkView {
+	view := &quickNetworkView{Name: "默认局域网"}
+	for _, device := range data.Devices {
+		for _, server := range device.Servers {
+			if server.Host == "" {
+				continue
+			}
+			view.Servers = append(view.Servers, quickNetworkServerOption{
+				DeviceName: device.Name, ServerID: server.ID,
+				ServerName: server.Name, Address: server.Host,
+			})
+		}
+	}
+	return view
+}
+
+// handleLocationsNetworksQuickCreate 处理空页的一页式新建网络。先补「默
+// 认地点」，再建网络；勾选的服务器沿用原来的连接地址加入网络。
+func (h *handler) handleLocationsNetworksQuickCreate(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != locationsNetworksQuickPath {
+		h.renderError(w, r, http.StatusNotFound, "页面不存在", "请求的页面不存在。")
+		return
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		http.Redirect(w, r, "/ui/more/locations-networks/?tab=networks", http.StatusSeeOther)
+		return
+	}
+	if r.Method != http.MethodPost {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "快速新建网络只接受 POST 请求。")
+		return
+	}
+	if h.cfg.Role == RoleServer {
+		if !h.requireRecentReverify(w, r, locationsNetworksQuickPath+"?resume=1") {
+			return
+		}
+	}
+	data, err := h.topologyData(r)
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取网络失败", "读取网络失败，请稍后重试。")
+		return
+	}
+	quick := quickNetworkViewFromData(data)
+	quick.Name = strings.TrimSpace(r.PostFormValue("name"))
+	quick.NetworkRange = strings.TrimSpace(r.PostFormValue("range"))
+	if quick.Name == "" {
+		h.renderQuickNetworkError(w, r, http.StatusBadRequest, quick, "请填写网络名称。")
+		return
+	}
+	source := TopologyWriteSource{RemoteAddress: remoteIP(r)}
+	site := defaultLocationPath(data)
+	if site == "" {
+		if _, err := h.cfg.TopologyWriter.AddLocation("默认地点", "", "", source); err != nil {
+			h.renderQuickNetworkError(w, r, http.StatusBadRequest, quick, topologyWriteErrorText(err))
+			return
+		}
+		site = "默认地点"
+	}
+	if _, err := h.cfg.TopologyWriter.AddManagedNetwork(TopologyNetworkInput{
+		Name: quick.Name, Type: networkTypePhysical, Site: site,
+		NetworkRange: quick.NetworkRange,
+	}, source); err != nil {
+		h.renderQuickNetworkError(w, r, http.StatusBadRequest, quick, topologyWriteErrorText(err))
+		return
+	}
+	options := make(map[string]quickNetworkServerOption, len(quick.Servers))
+	for _, option := range quick.Servers {
+		options[option.ServerID] = option
+	}
+	for _, serverID := range r.PostForm["servers"] {
+		option, ok := options[strings.TrimSpace(serverID)]
+		if !ok {
+			h.renderQuickNetworkError(w, r, http.StatusBadRequest, quick, "选择的服务器不存在，请刷新页面后重试。")
+			return
+		}
+		if _, err := h.cfg.TopologyWriter.AddNetworkMembership(
+			option.DeviceName, quick.Name, option.Address, source,
+		); err != nil {
+			h.renderQuickNetworkError(w, r, http.StatusBadRequest, quick, topologyWriteErrorText(err))
+			return
+		}
+	}
+	h.redirectLocationsNetworksWithNotice(w, r, "quick-network-saved", "已建好网络。勾选的服务器也已放进去。")
+}
+
+func (h *handler) renderQuickNetworkError(
+	w http.ResponseWriter, r *http.Request, status int, quick *quickNetworkView, message string,
+) {
+	view, err := h.buildLocationsNetworksView(r, "networks")
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取地点与网络失败", "读取地点与网络失败，请稍后重试。")
+		return
+	}
+	quick.Error = message
+	view.Quick = quick
+	h.renderPage(w, r, status, "locations-networks.tmpl", pageData{
+		Title: "地点与网络", LocationsNetworks: view,
+	})
+}
+
+func defaultLocationPath(data *TopologyData) string {
+	for _, site := range data.Sites {
+		if site.Name == "默认地点" {
+			return site.LocationPath
+		}
+	}
+	return ""
 }
 
 // MachineCount 返回直接登记在本地点的机器数量。

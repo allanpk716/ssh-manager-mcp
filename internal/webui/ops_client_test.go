@@ -83,8 +83,9 @@ func (s *stubClientOpsStore) CheckUpdate(instance string) (OpsUpdateStatus, erro
 	return OpsUpdateStatus{}, nil
 }
 
-func (s *stubClientOpsStore) QueryClientAudit(instance string, limit int) ([]OpsAuditRow, error) {
+func (s *stubClientOpsStore) QueryClientAudit(instance string, query OpsAuditQuery) ([]OpsAuditRow, error) {
 	s.clientAuditInstances = append(s.clientAuditInstances, instance)
+	s.clientLimit = query.Limit
 	return s.clientAuditRows, nil
 }
 

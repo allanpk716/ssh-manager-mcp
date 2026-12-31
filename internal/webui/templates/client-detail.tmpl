@@ -15,7 +15,8 @@
 
 <section class="shared-card client-servers-card">
 <h2>能用的服务器</h2>
-<p class="section-note">保存后，正在用的 AI 助手大约 5 分钟内生效；想马上生效，在那台电脑的主页点「立即同步」。</p>
+<p class="client-profile-summary">权限分组：{{.Client.ProfileName}}{{if .ClientServers.SharedClientNames}}（和 {{joinTags .ClientServers.SharedClientNames}} 共用）{{end}}　<a class="secondary-link" href="/ui/clients/{{.Client.ID}}/profile">换一个分组</a></p>
+<p class="section-note">保存后，那台电脑上的 AI 下次查询时就会更新，最迟 5 分钟；想马上更新，在那台电脑的主页点「立即同步」。</p>
 {{if .ClientServers.SharedClientNames}}
 <div class="operation-refusal">
 <p>现在它和其他电脑共用同一组服务器：{{joinTags .ClientServers.SharedClientNames}}。直接保存会同时改变它们。</p>
@@ -42,31 +43,26 @@
 <details class="tech-details client-more-info">
 <summary>更多信息</summary>
 <div class="tech-details-body">
-<section class="shared-card client-profile-card">
-<h2>权限分组（Profile）</h2>
-<p>{{.Client.ProfileName}} · 它现在能用 {{.Client.ServerCount}} 台服务器</p>
-<a class="secondary-link" href="/ui/clients/{{.Client.ID}}/profile">更换权限分组</a>
-</section>
 <section class="shared-card client-machine-card">
-<h2>所在机器</h2>
+<h2>这台电脑是哪台设备</h2>
 {{with .Client.Machine}}
 <p><strong>{{.Name}}</strong>{{if .SitePath}} · {{.SitePath}}{{end}}</p>
-{{else}}<p>还不知道这台电脑运行在哪台机器上。</p><a class="secondary-link" href="/ui/clients/{{$.Client.ID}}/machine">选择机器</a>{{end}}
+{{else}}<p>还不知道这台电脑运行在哪台设备上。</p><a class="secondary-link" href="/ui/clients/{{$.Client.ID}}/machine">选择设备</a>{{end}}
 </section>
 <section class="shared-card client-resource-card">
-<h2>机密项与共享存储</h2>
+<h2>密码、密钥与共享存储</h2>
 <ul class="client-resource-list">
-{{range .Client.Secrets}}<li class="client-resource-row"><strong class="client-resource-name">{{.Name}}</strong><small class="client-resource-note">{{if .Note}}{{firstLine .Note}}{{else}}没有备注{{end}}</small><small class="client-resource-via">机密项 · 经过：{{joinTags .ViaServers}}</small></li>{{end}}
-{{range .Client.Shares}}<li class="client-resource-row"><strong class="client-resource-name">{{.Name}}</strong><small class="client-resource-note">{{if .Note}}{{firstLine .Note}}{{else}}没有备注{{end}}</small><small class="client-resource-via">共享存储 · 经过：{{joinTags .ViaServers}}</small></li>{{end}}
+{{range .Client.Secrets}}<li class="client-resource-row"><strong class="client-resource-name">{{.Name}}</strong><small class="client-resource-note">{{if .Note}}{{firstLine .Note}}{{else}}没有备注{{end}}</small><small class="client-resource-via">密码或密钥 · 因为它能用 {{joinTags .ViaServers}}</small></li>{{end}}
+{{range .Client.Shares}}<li class="client-resource-row"><strong class="client-resource-name">{{.Name}}</strong><small class="client-resource-note">{{if .Note}}{{firstLine .Note}}{{else}}没有备注{{end}}</small><small class="client-resource-via">共享存储 · 因为它能用 {{joinTags .ViaServers}}</small></li>{{end}}
 </ul>
-{{if not (or .Client.Secrets .Client.Shares)}}<p>这台电脑现在拿不到机密项或共享存储。</p>{{end}}
+{{if not (or .Client.Secrets .Client.Shares)}}<p>这台电脑现在拿不到密码、密钥或共享存储。</p>{{end}}
 </section>
 </div>
 </details>
 
 <section class="shared-card client-danger-card">
 <h2>移除这台电脑</h2>
-<p>移除后它不能再用这台中心机，已有的本地副本会在下次更新时失效。它的接入凭据和加入时生成的访问身份会一并作废。</p>
+<p>移除后它不能再用这台中心机。它开着时，上面的 AI 最迟约 5 分钟停用，本地副本同时作废。它的接入凭据和加入时生成的访问身份会一并作废。</p>
 <a class="danger-button" href="/ui/clients/{{.Client.ID}}/remove">移除这台电脑</a>
 </section>
 </section>

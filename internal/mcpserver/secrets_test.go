@@ -41,7 +41,7 @@ func TestListSecretsStandaloneTools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestListSecretsKeepsEachSecretOnOneLine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
