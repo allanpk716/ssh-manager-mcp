@@ -3,6 +3,12 @@
 > 几台电脑共用一份服务器清单：密码和私钥只存在一台机器上，其他电脑加入以后，上面的 AI 就能直接用。
 > 不需要任何基础，跟着做一遍大约 15 分钟。
 
+**喜欢看视频？** 6 分 18 秒，内容和这篇一样：
+
+https://github.com/user-attachments/assets/080730b9-ffdd-4b04-a5dc-a71f4e05d2b7
+
+看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.27.0/sshmgr-server-tutorial.mp4)（17 MB）。
+
 只有一台电脑？看[单机版新手教程](./quickstart-single-machine.md)，更简单。以后想多台一起用，再回来按这篇做，已经添加的服务器可以一起搬过来。
 
 ## 它是怎么工作的
