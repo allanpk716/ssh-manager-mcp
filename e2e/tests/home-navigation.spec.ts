@@ -21,6 +21,13 @@ test("中心机主页展示四项导航并可在主页与服务器页之间切�
     await expect(navigation.getByRole("link", { name: "更多" })).toBeVisible();
 
     await expect(navigation).toBeVisible();
+    const navigationBox = await navigation.boundingBox();
+    expect(navigationBox).not.toBeNull();
+    if (mobile) {
+      expect(navigationBox!.y + navigationBox!.height).toBeGreaterThan(820);
+    } else {
+      expect(navigationBox!.y).toBeLessThan(120);
+    }
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

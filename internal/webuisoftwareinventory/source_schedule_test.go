@@ -73,9 +73,9 @@ func TestSourceSavesDailyTimeAndStartsClientCollectionRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := waitRoundView(t, source, func(view *webui.SoftwareInventoryRoundView) bool {
-		return !view.Running && strings.Contains(view.SummaryText, "等待客户端实例 2 台")
+		return !view.Running && strings.Contains(view.SummaryText, "等待电脑 2 台")
 	})
-	if view.StatusText != "本机采集已完成，等待客户端实例回传结果" {
+	if view.StatusText != "本机采集已完成，等待电脑回传结果" {
 		t.Fatalf("整轮状态 = %q", view.StatusText)
 	}
 	statuses, err := softwareinventory.New(st).CollectionStatuses(
