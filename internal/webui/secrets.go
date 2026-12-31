@@ -132,7 +132,7 @@ type SecretWriter interface {
 	ApplyAuthorization(target []SecretAuthorizationCell, summary string, source SecretWriteSource) (SecretApplyResult, *SecretAuthorizationConflict, error)
 }
 
-// registerSecretRoutes 注册机密项页路由。客户端没有写来源，只注册列表等
+// registerSecretRoutes 注册机密项页路由。电脑没有写来源，只注册列表等
 // 只读页面。
 func (h *handler) registerSecretRoutes() {
 	if h.cfg.Secrets == nil {
@@ -537,7 +537,7 @@ func (h *handler) startAuthorizationUnmountTasks(
 	return taskIDs
 }
 
-// redirectSecretWriteToReverify 在权威端且最近未重新验证时，把机密项写操作
+// redirectSecretWriteToReverify 在中心机且最近未重新验证时，把机密项写操作
 // 跳到重新验证入口并保留 resumePath 描述的提交状态；其他角色直接放行。
 func (h *handler) redirectSecretWriteToReverify(w http.ResponseWriter, r *http.Request, resumePath string) bool {
 	if h.cfg.Role != RoleServer || h.recentlyVerified(h.currentSession(r)) {
@@ -619,7 +619,7 @@ func (h *handler) renderSecretPreviewPage(
 }
 
 // serverDetailSecretClientImpact 为服务器详情页发起的单机密项授权预览计算
-// 实际能拿到它的客户端如何变化；目标包含多个机密项时无法归因，不显示。
+// 实际能拿到它的电脑如何变化；目标包含多个机密项时无法归因，不显示。
 func (h *handler) serverDetailSecretClientImpact(
 	r *http.Request, target []SecretAuthorizationCell,
 ) *ServerSelectionConfirm {
@@ -865,14 +865,14 @@ func (h *handler) renderSecretDetailWithMetadataResume(
 		SecretDetailEnvironmentName: strings.TrimSpace(r.URL.Query().Get("environment_name")),
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
-		data.SecretDetailNotice = "修改机密项元数据前需要重新验证管理员口令；表单已保留上次提交内容。"
+		data.SecretDetailNotice = "修改机密项元数据前需要重新验证管理密码；表单已保留上次提交内容。"
 	}
 	data.Authorization = h.authorizationSecretDetail(detail)
 	h.renderPage(w, r, http.StatusOK, "secret-detail.tmpl", data)
 }
 
 // authorizationSecretDetail 把机密项详情组装成授权子页数据：授权服务器、
-// 实际能拿到它的客户端与基础信息卡。
+// 实际能拿到它的电脑与基础信息卡。
 func (h *handler) authorizationSecretDetail(detail *SecretDetailView) *authorizationPage {
 	servers := make([]AccessServerRef, 0, len(detail.Servers))
 	for _, choice := range detail.Servers {

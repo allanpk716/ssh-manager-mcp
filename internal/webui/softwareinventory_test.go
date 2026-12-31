@@ -12,7 +12,7 @@ import (
 )
 
 // TestSoftwareInventoryNavFollowsCapability 覆盖软件清单导航入口：只有可写
-// 角色配置了软件清单来源时显示；客户端即使误配置来源也不显示。
+// 角色配置了软件清单来源时显示；电脑即使误配置来源也不显示。
 func TestSoftwareInventoryNavFollowsCapability(t *testing.T) {
 	pageBody := func(role Role, enabled bool) string {
 		cfg := Config{
@@ -50,7 +50,7 @@ func TestSoftwareInventoryNavFollowsCapability(t *testing.T) {
 		t.Fatalf("未配置软件清单来源时不应显示导航入口：\n%s", body)
 	}
 	if body := pageBody(RoleClient, true); strings.Contains(body, `href="/ui/software-inventory/"`) {
-		t.Fatalf("客户端 Web UI 不应显示软件清单导航入口：\n%s", body)
+		t.Fatalf("电脑 Web UI 不应显示软件清单导航入口：\n%s", body)
 	}
 }
 
@@ -181,7 +181,7 @@ func TestSoftwareInventoryRootShowsDeviceCardsFiltersAndSearch(t *testing.T) {
 			KernelName: "Linux 内核", KernelVersion: "6.8.0-49-generic",
 			ImportantSoftwareCount: 4, AllSoftwareCount: 6, UnidentifiedProcessCount: 1,
 			Status: SoftwareInventoryStatus{
-				Managed: true, CollectorLabel: "权威端", LastSuccessAt: &collectedAt,
+				Managed: true, CollectorLabel: "中心机", LastSuccessAt: &collectedAt,
 			},
 			StatusLabels: []string{"正常"},
 		}},
@@ -499,7 +499,7 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
 		Name: "工作站",
 		Status: SoftwareInventoryStatus{
-			Managed: true, Collector: "", CollectorLabel: "权威端",
+			Managed: true, Collector: "", CollectorLabel: "中心机",
 			PreferredServerEntry: "web-1", ServerEntry: "web-1",
 			LastSuccessAt:               &collectedAt,
 			LastFailureAt:               &failedAt,
@@ -575,7 +575,7 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 		},
 		Advanced: SoftwareInventoryDeviceAdvanced{
 			ClientInstances: []SoftwareInventoryClientInstance{
-				{Name: "笔记本客户端", ProfileName: "运维"},
+				{Name: "笔记本电脑", ProfileName: "运维"},
 			},
 			ServerEntries: []SoftwareInventoryDeviceServerEntry{
 				{Name: "web-1", SudoEnabled: false},
@@ -610,8 +610,8 @@ func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) 
 		`<span class="missing-version-badge">缺版本</span>`,
 		"版本变化", "8.8.0-1", "8.9.1-1ubuntu2",
 		"立即采集",
-		`id="software-inventory-advanced"`, "高级采集设置", "权威端", "笔记本客户端",
-		"web-1", "db-1", "允许用 sudo 采集", "最近 5 分钟内重新验证管理员口令",
+		`id="software-inventory-advanced"`, "高级采集设置", "中心机", "笔记本电脑",
+		"web-1", "db-1", "允许用 sudo 采集", "最近 5 分钟内重新验证管理密码",
 	} {
 		if !strings.Contains(body, wanted) {
 			t.Fatalf("设备清单页缺少 %q：\n%s", wanted, body)
@@ -720,14 +720,14 @@ func TestSoftwareInventoryDeviceCollectorSettings(t *testing.T) {
 	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
 		Name: "工作站",
 		Status: SoftwareInventoryStatus{
-			Managed: true, CollectorLabel: "权威端", PreferredServerEntry: "web-1",
+			Managed: true, CollectorLabel: "中心机", PreferredServerEntry: "web-1",
 		},
 		Advanced: SoftwareInventoryDeviceAdvanced{
 			ClientInstances: []SoftwareInventoryClientInstance{{Name: "laptop-client", ProfileName: "运维"}},
 			ServerEntries:   []SoftwareInventoryDeviceServerEntry{{Name: "web-1"}},
 		},
 	}, collectorErr: &SoftwareInventoryFormError{
-		Message: "客户端实例 \"missing\" 不是有效的活动设备码",
+		Message: "电脑 \"missing\" 不是有效的活动设备码",
 	}}
 	handler, cookie := newSoftwareInventoryHandler(t, RoleStandalone, source)
 	page := doGetWithCookie(t, handler, cookie, "/ui/software-inventory/devices?device="+url.QueryEscape("工作站"))
@@ -773,7 +773,7 @@ func TestSoftwareInventoryDeviceCollectorSettings(t *testing.T) {
 	}
 	if source.collectorForm.Device != "工作站" || source.collectorForm.Collector != "" ||
 		source.collectorForm.ServerEntry != "web-1" || !source.collectorForm.Authority {
-		t.Fatalf("采集执行者登记表单应传回权威端与服务器条目：%+v", source.collectorForm)
+		t.Fatalf("采集执行者登记表单应传回中心机与服务器条目：%+v", source.collectorForm)
 	}
 }
 
@@ -782,7 +782,7 @@ func TestSoftwareInventoryDeviceCollectorSettings(t *testing.T) {
 func TestSoftwareInventoryDeviceSudoSettings(t *testing.T) {
 	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
 		Name:   "工作站",
-		Status: SoftwareInventoryStatus{Managed: true, CollectorLabel: "权威端"},
+		Status: SoftwareInventoryStatus{Managed: true, CollectorLabel: "中心机"},
 		Advanced: SoftwareInventoryDeviceAdvanced{
 			ServerEntries: []SoftwareInventoryDeviceServerEntry{{Name: "web-1"}},
 		},
@@ -837,7 +837,7 @@ func TestSoftwareInventoryDeviceSudoEnableRequiresReverify(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
 		Name:   "工作站",
-		Status: SoftwareInventoryStatus{Managed: true, CollectorLabel: "权威端"},
+		Status: SoftwareInventoryStatus{Managed: true, CollectorLabel: "中心机"},
 		Advanced: SoftwareInventoryDeviceAdvanced{
 			ServerEntries: []SoftwareInventoryDeviceServerEntry{{Name: "web-1"}},
 		},

@@ -60,14 +60,14 @@ func TestStandaloneWizardGeneratesNameFromAddress(t *testing.T) {
 	}
 }
 
-// TestServerWizardStartErrorsForRole 校验权威端保留合并错误；单机只要求
+// TestServerWizardStartErrorsForRole 校验中心机保留合并错误；单机只要求
 // 用户名，名称可用地址生成。
 func TestServerWizardStartErrorsForRole(t *testing.T) {
 	authority := serverWizardStartErrorsForRole(ServerAddForm{
 		User: "", Port: 22, Host: "192.0.2.10", CredentialAction: "none",
 	}, true)
 	if len(authority) != 1 || authority[0] != "名称与用户不能为空。" {
-		t.Fatalf("权威端名称或用户为空应保留原合并文案，实际 %v", authority)
+		t.Fatalf("中心机名称或用户为空应保留原合并文案，实际 %v", authority)
 	}
 	standalone := serverWizardStartErrorsForRole(ServerAddForm{
 		Name: "", User: "", Port: 22, Host: "192.0.2.10", CredentialAction: "none",

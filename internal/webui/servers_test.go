@@ -151,7 +151,7 @@ func TestServerDetailShowsReverseReadGroups(t *testing.T) {
 }
 
 // TestServerDetailShowsReadOnlyDeliveryRecords 校验详情页第四组展示记录列
-// 表与可展开详情，不提供任何编辑或删除入口；客户端页面整组隐藏。
+// 表与可展开详情，不提供任何编辑或删除入口；电脑页面整组隐藏。
 func TestServerDetailShowsReadOnlyDeliveryRecords(t *testing.T) {
 	store := newStubServerStore()
 	store.details["srv-fine"].ShowDeliveryRecords = true
@@ -200,7 +200,7 @@ func TestServerDetailShowsReadOnlyDeliveryRecords(t *testing.T) {
 	clientPage := serversGet(t, clientHandler, clientCookie, "/ui/servers/srv-fine")
 	for _, forbidden := range []string{"下发记录", "预览机密项授权变更"} {
 		if strings.Contains(clientPage, forbidden) {
-			t.Fatalf("客户端服务器详情不得显示 %q：\n%s", forbidden, clientPage)
+			t.Fatalf("电脑服务器详情不得显示 %q：\n%s", forbidden, clientPage)
 		}
 	}
 }
@@ -493,7 +493,7 @@ func TestServersListFilterAndDetail(t *testing.T) {
 	}
 }
 
-// TestServersClientRoleHasNoWriteRoutes 覆盖客户端角色：只有列表、过滤与详
+// TestServersClientRoleHasNoWriteRoutes 覆盖电脑角色：只有列表、过滤与详
 // 情，写路由不存在。
 func TestServersClientRoleHasNoWriteRoutes(t *testing.T) {
 	store := newStubServerStore()
@@ -509,25 +509,25 @@ func TestServersClientRoleHasNoWriteRoutes(t *testing.T) {
 
 	list := serversGet(t, h, cookie, "/ui/servers/?attention=1")
 	if !strings.Contains(list, "bare") || strings.Contains(list, "编辑") || strings.Contains(list, "删除") || strings.Contains(list, "导入") {
-		t.Fatalf("客户端列表不应出现写入口：\n%s", list)
+		t.Fatalf("电脑列表不应出现写入口：\n%s", list)
 	}
 	if strings.Contains(list, "server-test-line") || strings.Contains(list, "data-server-connection-status") ||
 		strings.Contains(list, "从未测试") || strings.Contains(list, "已连上") {
-		t.Fatalf("客户端列表卡片不应显示来自客户端快照的连接测试状态行：\n%s", list)
+		t.Fatalf("电脑列表卡片不应显示来自电脑快照的连接测试状态行：\n%s", list)
 	}
 	detail := serversGet(t, h, cookie, "/ui/servers/srv-fine")
 	if !strings.Contains(detail, "fine") {
-		t.Fatalf("客户端应能查看详情：\n%s", detail)
+		t.Fatalf("电脑应能查看详情：\n%s", detail)
 	}
 	if strings.Contains(detail, "编辑") || strings.Contains(detail, "删除") {
-		t.Fatalf("客户端详情不应出现写入口：\n%s", detail)
+		t.Fatalf("电脑详情不应出现写入口：\n%s", detail)
 	}
 	if strings.Contains(detail, `id="server-last-test"`) || strings.Contains(detail, "从未测试") {
-		t.Fatalf("客户端详情页头不应显示来自客户端快照的上次测试状态：\n%s", detail)
+		t.Fatalf("电脑详情页头不应显示来自电脑快照的上次测试状态：\n%s", detail)
 	}
 	for _, target := range []string{"/ui/servers/srv-fine/edit", "/ui/servers/srv-fine/delete", "/ui/servers/import", "/ui/servers/complete"} {
 		if body, status := serversGetStatus(t, h, cookie, target); status != http.StatusNotFound {
-			t.Fatalf("客户端写路由 %s 状态码 = %d，应为 404：%s", target, status, body)
+			t.Fatalf("电脑写路由 %s 状态码 = %d，应为 404：%s", target, status, body)
 		}
 	}
 }
@@ -697,7 +697,7 @@ func TestServersImportThreeStepsAndComplete(t *testing.T) {
 	}
 }
 
-// TestAuthorityServerCredentialWritesNeedRecentVerify 覆盖权威端守卫：未验
+// TestAuthorityServerCredentialWritesNeedRecentVerify 覆盖中心机守卫：未验
 // 证时凭据写入被拒且不回显；验证后通过；单机不要求重新验证；删除执行同
 // 样要求验证。
 func TestAuthorityServerCredentialWritesNeedRecentVerify(t *testing.T) {
@@ -851,7 +851,7 @@ func TestAccessPagesRequireSession(t *testing.T) {
 	}
 }
 
-// TestAuthorityPagesRequireSession 覆盖安全要求：权威端所有需要会话的页面
+// TestAuthorityPagesRequireSession 覆盖安全要求：中心机所有需要会话的页面
 // 未登录时跳转登录页，而不是显示页面内容。
 func TestAuthorityPagesRequireSession(t *testing.T) {
 	store := newStubServerStore()
@@ -898,7 +898,7 @@ func authorityGetNoSession(t *testing.T, handler http.Handler, target string) *h
 }
 
 // TestAuthorityImportWithProfileNeedsRecentVerify 授权 profile 属于扩大权
-// 限：权威端导入执行选了 profile 时，要求 5 分钟内重新验证过管理员口令。
+// 限：中心机导入执行选了 profile 时，要求 5 分钟内重新验证过管理密码。
 func TestAuthorityImportWithProfileNeedsRecentVerify(t *testing.T) {
 	store := newStubServerStore()
 	writer := &stubServerWriter{}
@@ -950,7 +950,7 @@ func TestAuthorityImportWithProfileNeedsRecentVerify(t *testing.T) {
 }
 
 // TestAuthorityClearCredentialNeedsRecentVerify 清除凭据同样是凭据写入：
-// 权威端未重新验证时被拒，验证后通过。
+// 中心机未重新验证时被拒，验证后通过。
 func TestAuthorityClearCredentialNeedsRecentVerify(t *testing.T) {
 	store := newStubServerStore()
 	writer := &stubServerWriter{}

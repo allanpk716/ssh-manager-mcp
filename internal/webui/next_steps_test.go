@@ -32,35 +32,35 @@ func TestStandaloneServersDoNotShowNextSteps(t *testing.T) {
 func TestClientAndAuthorityHomeDoNotShowNextSteps(t *testing.T) {
 	client, clientStartup, err := New(Config{
 		Role:    RoleClient,
-		Servers: &stubServerSource{rows: []ServerRow{{Name: "客户端服务器"}}},
+		Servers: &stubServerSource{rows: []ServerRow{{Name: "电脑服务器"}}},
 		Port:    18080,
 	})
 	if err != nil {
-		t.Fatalf("构造客户端 Web UI 失败：%v", err)
+		t.Fatalf("构造电脑 Web UI 失败：%v", err)
 	}
 	clientSession := exchangeStartupToken(t, client, clientStartup.URL("127.0.0.1:18080"))
 	clientCookie := clientSession.Cookies()[0]
 	clientSession.Body.Close()
 	clientHome := readResponseBody(t, doGetWithCookie(t, client, clientCookie, "/ui/"))
 	if strings.Contains(clientHome, "下一步引导") {
-		t.Fatalf("客户端首页不应显示下一步引导：\n%s", clientHome)
+		t.Fatalf("电脑首页不应显示下一步引导：\n%s", clientHome)
 	}
 
 	authority, _, err := NewAuthority(Config{
 		Role:         RoleServer,
-		Servers:      &stubServerSource{rows: []ServerRow{{Name: "权威端服务器"}}},
+		Servers:      &stubServerSource{rows: []ServerRow{{Name: "中心机服务器"}}},
 		Access:       &stubAccessStore{},
 		Auth:         &fakeAuthorityAuth{passwordSet: true, password: "correct-password"},
 		AllowedHosts: []string{"127.0.0.1"},
 		Port:         7879,
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	authorityCookie := authoritySuccessfulLogin(t, authority, "127.0.0.1:7879", "correct-password")
 	authorityHome := readResponseBody(t, authorityGet(t, authority, "127.0.0.1:7879", "/ui/", authorityCookie))
 	if strings.Contains(authorityHome, "下一步引导") {
-		t.Fatalf("权威端首页不应显示下一步引导：\n%s", authorityHome)
+		t.Fatalf("中心机首页不应显示下一步引导：\n%s", authorityHome)
 	}
 }
 

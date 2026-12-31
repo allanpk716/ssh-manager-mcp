@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"ssh-manager-mcp/internal/models"
 )
@@ -316,6 +317,177 @@ func (s *Store) ApprovePairing(id []byte, profile string) (bool, error) {
 // 个事务里提交。
 func (s *Store) ApprovePairingWithSource(id []byte, profile, source, sourceIP string) (bool, error) {
 	return s.approvePairing(id, profile, source, sourceIP)
+}
+
+// PairingNewProfileApproval 是按服务器清单批准后返回的新权限分组信息。
+type PairingNewProfileApproval struct {
+	ProfileID   string
+	ProfileName string
+}
+
+// ApprovePairingWithNewProfileAndServers 在一个事务里完成按服务器清单批准：
+// 新建与电脑同名的权限分组、写入服务器授权、更新配对请求状态，并写入
+// profile.add、profile.grant 与 pair.approve 审计行。任何一步失败都会整体
+// 回滚，不会留下半成品分组。
+func (s *Store) ApprovePairingWithNewProfileAndServers(
+	id []byte, profileBaseName string, serverIDs []string, source, sourceIP string,
+) (PairingNewProfileApproval, bool, error) {
+	if s.readOnly {
+		return PairingNewProfileApproval{}, false, ErrReadOnly
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	defer tx.Rollback()
+
+	var clientName, pairSourceIP string
+	var state string
+	var enrollDeadline int64
+	err = tx.QueryRow(
+		`SELECT name,source_ip,state,enroll_deadline FROM pairing_pending WHERE id=?`, id,
+	).Scan(&clientName, &pairSourceIP, &state, &enrollDeadline)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PairingNewProfileApproval{}, false, nil
+	}
+	if err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	if state != "pending" || enrollDeadline <= s.nowUnix() {
+		return PairingNewProfileApproval{}, false, nil
+	}
+
+	serverNames, err := pairingServerNamesTx(tx, serverIDs)
+	if err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	profileName, nameErr := uniqueProfileNameTx(tx, firstNonEmptyString(profileBaseName, clientName))
+	if nameErr != nil {
+		return PairingNewProfileApproval{}, false, nameErr
+	}
+	profileID := newID()
+	ts := s.nowTime().Unix()
+	if _, err := tx.Exec(
+		`INSERT INTO profiles (id,name,created_at,updated_at) VALUES (?,?,?,?)`,
+		profileID, profileName, ts, ts,
+	); err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	for _, serverID := range serverIDs {
+		if _, err := tx.Exec(
+			`INSERT INTO profile_servers (profile_id,server_id) VALUES (?,?)`,
+			profileID, serverID,
+		); err != nil {
+			return PairingNewProfileApproval{}, false, err
+		}
+	}
+	if len(serverIDs) > 0 {
+		if _, err := tx.Exec(`UPDATE profiles SET updated_at=? WHERE id=?`, ts, profileID); err != nil {
+			return PairingNewProfileApproval{}, false, err
+		}
+	}
+	res, err := tx.Exec(
+		`UPDATE pairing_pending SET state='approved', profile=?, approved_deadline=?
+		 WHERE id=? AND state='pending' AND enroll_deadline > ?`,
+		profileID, s.nowUnix()+pairApprovedWindowSec, id, s.nowUnix(),
+	)
+	if err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return PairingNewProfileApproval{}, false, nil
+	}
+	if err := writeAuditTx(tx, AuditRow{
+		TS: s.nowTime(), Action: "profile.add",
+		Command: pairAuditJSON(map[string]string{"name": profileName}), Status: "ok",
+		Source: source, SourceIP: sourceIP,
+	}); err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	if len(serverNames) > 0 {
+		if err := writeAuditTx(tx, AuditRow{
+			TS: s.nowTime(), Action: "profile.grant",
+			Command: profileGrantAuditJSON(profileName, serverNames), Status: "ok",
+			Source: source, SourceIP: sourceIP,
+		}); err != nil {
+			return PairingNewProfileApproval{}, false, err
+		}
+	}
+	if err := writeAuditTx(tx, AuditRow{
+		TS: s.nowTime(), Action: "pair.approve",
+		Command: pairAuditJSON(map[string]string{"ip": pairSourceIP, "name": clientName, "profile": profileID}),
+		Status:  "ok", Source: source, SourceIP: sourceIP,
+	}); err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	result := PairingNewProfileApproval{ProfileID: profileID, ProfileName: profileName}
+	if err := tx.Commit(); err != nil {
+		return PairingNewProfileApproval{}, false, err
+	}
+	return result, true, nil
+}
+
+func pairingServerNamesTx(tx *sql.Tx, serverIDs []string) ([]string, error) {
+	names := make([]string, 0, len(serverIDs))
+	for _, serverID := range serverIDs {
+		var name string
+		err := tx.QueryRow(`SELECT name FROM servers WHERE id=?`, serverID).Scan(&name)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("server %s not found", serverID)
+		}
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, nil
+}
+
+func uniqueProfileNameTx(tx *sql.Tx, base string) (string, error) {
+	rows, err := tx.Query(`SELECT name FROM profiles`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	used := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return "", err
+		}
+		used[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if base == "" {
+		base = "电脑"
+	}
+	if !used[base] {
+		return base, nil
+	}
+	for index := 2; ; index++ {
+		candidate := fmt.Sprintf("%s-%d", base, index)
+		if !used[candidate] {
+			return candidate, nil
+		}
+	}
+}
+
+func profileGrantAuditJSON(profileName string, serverNames []string) string {
+	return pairAuditJSON(map[string]string{
+		"profile": profileName,
+		"servers": fmt.Sprintf("%d台:%s", len(serverNames), strings.Join(serverNames, ",")),
+	})
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }
 
 func (s *Store) approvePairing(id []byte, profile, source, sourceIP string) (bool, error) {

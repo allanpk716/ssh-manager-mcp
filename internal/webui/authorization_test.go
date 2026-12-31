@@ -176,14 +176,14 @@ func TestAuthorizationSubpagesShowCardsAndClientCounts(t *testing.T) {
 	profilePage := doGetWithCookie(t, handler, cookie, "/ui/authorization/profiles")
 	profileBody := readResponseBody(t, profilePage)
 	if profilePage.StatusCode != http.StatusOK {
-		t.Fatalf("Profile 子页状态码=%d 页面：\n%s", profilePage.StatusCode, profileBody)
+		t.Fatalf("权限分组（Profile）子页状态码=%d 页面：\n%s", profilePage.StatusCode, profileBody)
 	}
 	for _, want := range []string{
 		`href="/ui/authorization/profiles"`, `href="/ui/authorization/secrets"`, `href="/ui/authorization/shares"`,
-		"运维", "1 台服务器", "1 个客户端", "新建", `href="/ui/authorization/profiles/profile-1"`,
+		"运维", "1 台服务器", "1 个电脑", "新建", `href="/ui/authorization/profiles/profile-1"`,
 	} {
 		if !strings.Contains(profileBody, want) {
-			t.Fatalf("Profile 子页应包含 %q：\n%s", want, profileBody)
+			t.Fatalf("权限分组（Profile）子页应包含 %q：\n%s", want, profileBody)
 		}
 	}
 
@@ -193,7 +193,7 @@ func TestAuthorizationSubpagesShowCardsAndClientCounts(t *testing.T) {
 		t.Fatalf("机密项子页状态码=%d 页面：\n%s", secretPage.StatusCode, secretBody)
 	}
 	for _, want := range []string{
-		"MATRIX_TOKEN", "浏览器测试机密项", "授权 1 台", "1 个客户端能拿到",
+		"MATRIX_TOKEN", "浏览器测试机密项", "授权 1 台", "1 个电脑能拿到",
 		"1 个机密项缺备注", "去补充", `href="/ui/authorization/secrets/secret-1"`,
 	} {
 		if !strings.Contains(secretBody, want) {
@@ -206,13 +206,13 @@ func TestAuthorizationSubpagesShowCardsAndClientCounts(t *testing.T) {
 	if sharePage.StatusCode != http.StatusOK {
 		t.Fatalf("共享存储子页状态码=%d 页面：\n%s", sharePage.StatusCode, shareBody)
 	}
-	for _, want := range []string{"datasets", "临时数据", "工作站 提供", "可挂载 1 台", "1 个客户端能拿到"} {
+	for _, want := range []string{"datasets", "临时数据", "工作站 提供", "可挂载 1 台", "1 个电脑能拿到"} {
 		if !strings.Contains(shareBody, want) {
 			t.Fatalf("共享存储子页应包含 %q：\n%s", want, shareBody)
 		}
 	}
 	for _, forbidden := range authorizationForbiddenWords() {
-		for name, body := range map[string]string{"Profile": profileBody, "机密项": secretBody, "共享存储": shareBody} {
+		for name, body := range map[string]string{"权限分组（Profile）": profileBody, "机密项": secretBody, "共享存储": shareBody} {
 			if strings.Contains(body, forbidden) {
 				t.Fatalf("%s 子页不应出现 %q：\n%s", name, forbidden, body)
 			}
@@ -229,7 +229,7 @@ func TestAuthorizationDetailPagesShowClientAccess(t *testing.T) {
 		t.Fatalf("机密项详情状态码=%d 页面：\n%s", secretPage.StatusCode, secretBody)
 	}
 	for _, want := range []string{
-		"浏览器测试机密项", "实际能拿到它的客户端", `href="/ui/clients/client-1"`, "笔记本",
+		"浏览器测试机密项", "实际能拿到它的电脑", `href="/ui/clients/client-1"`, "笔记本",
 		"经 web-1", `href="/ui/authorization/secrets/secret-1/servers"`, "调整服务器",
 	} {
 		if !strings.Contains(secretBody, want) {
@@ -243,7 +243,7 @@ func TestAuthorizationDetailPagesShowClientAccess(t *testing.T) {
 		t.Fatalf("共享存储详情状态码=%d 页面：\n%s", sharePage.StatusCode, shareBody)
 	}
 	for _, want := range []string{
-		"临时数据", "实际能拿到它的客户端", `href="/ui/clients/client-1"`, "笔记本", "经 web-1",
+		"临时数据", "实际能拿到它的电脑", `href="/ui/clients/client-1"`, "笔记本", "经 web-1",
 		`href="/ui/authorization/shares/share-1/servers"`, "调整服务器",
 	} {
 		if !strings.Contains(shareBody, want) {
@@ -266,7 +266,7 @@ func TestServerSelectionPageRendersReusableComponent(t *testing.T) {
 		t.Fatalf("服务器勾选页状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
-		"搜索服务器", "按地点筛选", "按网络筛选", "按 profile 筛选",
+		"搜索服务器", "按地点筛选", "按网络筛选", "按权限分组筛选",
 		"全选当前筛选结果", "新增 0 台、移除 0 台", "下一步",
 		`data-server-selection`, `data-server-site="site-home"`, `data-server-network="network-home"`,
 		`data-server-profile="profile-1"`, `name="server" value="server-web" checked`,
@@ -304,7 +304,7 @@ func TestServerSelectionConfirmReusesSecretAuthorizationPreview(t *testing.T) {
 	}
 	for _, want := range []string{
 		"机密项授权预览", "新增 1 个授权，移除 1 个授权。", "db-1", "web-1",
-		"实际能拿到它的客户端如何变化", "笔记本", "经 web-1", "提交后无法拿到",
+		"实际能拿到它的电脑如何变化", "笔记本", "经 web-1", "提交后无法拿到",
 		`action="/ui/secrets/authorization/confirm"`, `value="secret-1 server-db 1"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -323,7 +323,7 @@ func TestServerSelectionAddModeKeepsCurrentServers(t *testing.T) {
 		"/ui/authorization/profiles/profile-1/servers?server=server-db&mode=add&return_to=%2Fui%2Fservers%2F")
 	selectionBody := readResponseBody(t, selection)
 	if selection.StatusCode != http.StatusOK {
-		t.Fatalf("Profile 追加勾选页状态码=%d 页面：\n%s", selection.StatusCode, selectionBody)
+		t.Fatalf("权限分组（Profile）追加勾选页状态码=%d 页面：\n%s", selection.StatusCode, selectionBody)
 	}
 	for _, want := range []string{
 		"新增 1 台、移除 0 台",
@@ -348,11 +348,11 @@ func TestServerSelectionAddModeKeepsCurrentServers(t *testing.T) {
 	})
 	previewBody := readResponseBody(t, preview)
 	if preview.StatusCode != http.StatusOK {
-		t.Fatalf("Profile 追加确认页状态码=%d 页面：\n%s", preview.StatusCode, previewBody)
+		t.Fatalf("权限分组（Profile）追加确认页状态码=%d 页面：\n%s", preview.StatusCode, previewBody)
 	}
 	for _, want := range []string{"新增 1 台，移除 0 台", "db-1", `name="server" value="server-web"`, `name="server" value="server-db"`} {
 		if !strings.Contains(previewBody, want) {
-			t.Fatalf("Profile 追加确认页应包含 %q：\n%s", want, previewBody)
+			t.Fatalf("权限分组（Profile）追加确认页应包含 %q：\n%s", want, previewBody)
 		}
 	}
 	if strings.Contains(previewBody, "移除：web-1") {
@@ -468,7 +468,7 @@ func TestProfileServerSelectionConfirmAndApply(t *testing.T) {
 	selection := doGetWithCookie(t, handler, cookie, "/ui/authorization/profiles/profile-1/servers")
 	selectionBody := readResponseBody(t, selection)
 	if selection.StatusCode != http.StatusOK {
-		t.Fatalf("Profile 勾选页状态码=%d 页面：\n%s", selection.StatusCode, selectionBody)
+		t.Fatalf("权限分组（Profile）勾选页状态码=%d 页面：\n%s", selection.StatusCode, selectionBody)
 	}
 	csrf := hiddenInputValue(t, selectionBody, "csrf_token")
 
@@ -488,16 +488,16 @@ func TestProfileServerSelectionConfirmAndApply(t *testing.T) {
 	response := rec.Result()
 	body := readResponseBody(t, response)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("Profile 确认页状态码=%d 页面：\n%s", response.StatusCode, body)
+		t.Fatalf("权限分组（Profile）确认页状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
 		"确认授权", "新增 1 台", "移除 1 台", "db-1", "web-1",
-		"实际能拿到它的客户端如何变化", "笔记本", "现在经 web-1", "提交后无法拿到",
+		"实际能拿到它的电脑如何变化", "笔记本", "现在经 web-1", "提交后无法拿到",
 		`action="/ui/access/profiles/profile-1/grants"`,
 		`name="expected" value="server-web"`, `name="server" value="server-db"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("Profile 确认页应包含 %q：\n%s", want, body)
+			t.Fatalf("权限分组（Profile）确认页应包含 %q：\n%s", want, body)
 		}
 	}
 
@@ -508,7 +508,7 @@ func TestProfileServerSelectionConfirmAndApply(t *testing.T) {
 	})
 	confirmBody := readResponseBody(t, confirm)
 	if confirm.StatusCode != http.StatusSeeOther || confirm.Header.Get("Location") != "/ui/authorization/profiles" {
-		t.Fatalf("确认保存应跳回 Profile 子页，状态码=%d 跳转=%q 页面：\n%s",
+		t.Fatalf("确认保存应跳回 权限分组子页，状态码=%d 跳转=%q 页面：\n%s",
 			confirm.StatusCode, confirm.Header.Get("Location"), confirmBody)
 	}
 	if access.grantProfileID != "profile-1" {

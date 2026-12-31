@@ -66,13 +66,13 @@
 <div class="form-field">
 <label for="software-inventory-collector">采集执行者</label>
 <select id="software-inventory-collector" name="collector">
-{{with .SoftwareInventoryCollectorForm}}<option value=""{{if .Collector}} selected{{end}}>权威端</option>
-{{if .InvalidCollector}}<option value="{{.Collector}}" selected>{{.Collector}}（不是有效的客户端实例）</option>
+{{with .SoftwareInventoryCollectorForm}}<option value=""{{if .Collector}} selected{{end}}>中心机</option>
+{{if .InvalidCollector}}<option value="{{.Collector}}" selected>{{.Collector}}（不是有效的电脑）</option>
 {{end}}
-{{range $.SoftwareInventoryDevice.Advanced.ClientInstances}}<option value="{{.Name}}"{{if eq $.SoftwareInventoryCollectorForm.Collector .Name}} selected{{end}}>{{.Name}}（profile：{{.ProfileName}}）</option>
+{{range $.SoftwareInventoryDevice.Advanced.ClientInstances}}<option value="{{.Name}}"{{if eq $.SoftwareInventoryCollectorForm.Collector .Name}} selected{{end}}>{{.Name}}（权限分组：{{.ProfileName}}）</option>
 {{end}}{{end}}
 </select>
-<p class="form-help">权威端没有网络路径的设备可改为客户端实例采集；登记前校验设备码有效，且它绑定的 profile 包含采集用服务器条目。</p>
+<p class="form-help">中心机没有网络路径的设备可改为电脑采集；登记前校验设备码有效，且它的权限分组包含采集用服务器条目。</p>
 </div>
 <div class="form-field">
 <label for="software-inventory-server-entry">采集用服务器条目</label>
@@ -107,7 +107,7 @@
 <label for="software-inventory-sudo-enabled">允许用 sudo 采集</label>
 <input type="checkbox" id="software-inventory-sudo-enabled" name="sudo_enabled" value="1"{{if .SoftwareInventorySudoEnabled}} checked{{end}}>
 </div>
-<p class="form-help">打开需要最近 5 分钟内重新验证管理员口令；关闭不需要。打开后复用该条目已有的 sudo 凭据。</p>
+<p class="form-help">打开需要最近 5 分钟内重新验证管理密码；关闭不需要。打开后复用该条目已有的 sudo 凭据。</p>
 <button type="submit">保存 sudo 采集开关</button>
 </form>
 </details>

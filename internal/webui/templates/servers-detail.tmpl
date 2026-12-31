@@ -2,7 +2,7 @@
 <div class="info-row"><dt>标签</dt><dd>{{if .ServerDetail.Tags}}{{joinTags .ServerDetail.Tags}}{{else}}-{{end}}</dd></div>
 <div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}主机地址{{else}}主机可见性{{end}}</dt><dd>{{if .ServerDetailPage.Standalone}}{{if .ServerDetail.ExposeHost}}告诉 AI 助手真实地址{{else}}不告诉 AI 助手真实地址{{end}}{{else}}{{if .ServerDetail.ExposeHost}}向 agent 展示主机地址{{else}}对 agent 隐藏主机地址{{end}}{{end}}</dd></div>
 {{if .ServerDetail.ShowHostKeyAnchor}}
-{{if not .Caps.CanWrite}}<p class="readonly-notice">仅显示本地快照中的主机密钥锚，修改请到权威端。</p>{{end}}
+{{if not .Caps.CanWrite}}<p class="readonly-notice">仅显示本地资料中的主机密钥锚，修改请到中心机。</p>{{end}}
 <div class="info-row"><dt>主机密钥指纹</dt><dd class="mono">{{if .ServerDetail.HostKeyAnchor}}{{.ServerDetail.HostKeyAnchor.Fingerprint}}{{else}}尚未锚定。首次信任或锚定转发会记录这台服务器条目的主机密钥。{{end}}</dd></div>
 {{if .ServerDetail.HostKeyAnchor}}
 <div class="info-row"><dt>主机密钥算法</dt><dd>{{.ServerDetail.HostKeyAnchor.KeyAlgorithm}}</dd></div>
@@ -44,7 +44,7 @@
 </form>
 {{end}}
 </div>
-{{if not .Caps.CanWrite}}<p class="readonly-notice">仅显示本地快照，修改请到权威端。</p>{{end}}
+{{if not .Caps.CanWrite}}<p class="readonly-notice">仅显示本地资料，修改请到中心机。</p>{{end}}
 {{end}}
 
 {{define "serverDetailLocationAddressSections"}}
@@ -77,7 +77,7 @@
 <span class="address-network">{{.NetworkName}}</span>
 <span class="type-tag">{{.TypeLabel}}</span>
 <span class="address-value mono">{{.Address}}</span>
-{{range .RangeSuggestions}}<p class="address-range-hint">这个地址落在 {{.NetworkName}} 的登记网段 {{.NetworkRange}} 内。{{if $.ServerDetailPage.Topology.CanEditAddresses}}可在『编辑』里确认归属，不会自动归入。{{else}}到权威端确认归属，不会自动归入。{{end}}</p>{{end}}
+{{range .RangeSuggestions}}<p class="address-range-hint">这个地址落在 {{.NetworkName}} 的登记网段 {{.NetworkRange}} 内。{{if $.ServerDetailPage.Topology.CanEditAddresses}}可在『编辑』里确认归属，不会自动归入。{{else}}到中心机确认归属，不会自动归入。{{end}}</p>{{end}}
 </div>
 {{end}}
 {{if not .Addresses}}<p class="empty-inline">暂无可用地址。</p>{{end}}
@@ -148,12 +148,12 @@
 {{else}}
 {{range .ServerDetailPage.ProfileRows}}
 <div class="auth-row">
-<div class="auth-copy"><strong class="resource-name">{{.Name}}</strong><span class="resource-detail">{{if .ClientNames}}能看到这台服务器的客户端：{{joinTags .ClientNames}}{{else}}暂无绑定客户端{{end}}</span></div>
+<div class="auth-copy"><strong class="resource-name">{{.Name}}</strong><span class="resource-detail">{{if .ClientNames}}能看到这台服务器的电脑：{{joinTags .ClientNames}}{{else}}暂无绑定电脑{{end}}</span></div>
 <label class="switch-control"><input type="checkbox" name="profile" value="{{.ID}}"{{if .Checked}} checked{{end}}><span class="switch-track"></span><span class="switch-label">{{if .Checked}}已授权{{else}}未授权{{end}}</span></label>
 </div>
-{{else}}<p class="empty-inline">暂无可选 profile。</p>{{end}}
+{{else}}<p class="empty-inline">暂无可选权限分组。</p>{{end}}
 {{end}}
-<div class="form-actions"><button type="submit">{{if .ServerDetailPage.Standalone}}下一步：核对改动{{else}}预览 Profile 授权变更{{end}}</button></div>
+<div class="form-actions"><button type="submit">{{if .ServerDetailPage.Standalone}}下一步：核对改动{{else}}预览权限分组授权变更{{end}}</button></div>
 </form>
 {{end}}
 </article>
@@ -201,7 +201,7 @@
 <article class="shared-card">
 <h3>下发记录</h3>
 <table class="server-table">
-<thead><tr><th scope="col">路径</th><th scope="col">机密项</th><th scope="col">写入时间</th><th scope="col">发起设备</th><th scope="col">客户端实例</th><th scope="col">详情</th></tr></thead>
+<thead><tr><th scope="col">路径</th><th scope="col">机密项</th><th scope="col">写入时间</th><th scope="col">发起设备</th><th scope="col">电脑</th><th scope="col">详情</th></tr></thead>
 <tbody>
 {{range .ServerDetail.DeliveryRecords}}
 <tr><td>{{.Path}}</td><td>{{range .Secrets}}{{.Name}}{{if .Deleted}}（引用的机密项已删除）{{end}} {{end}}</td><td>{{formatTime .WrittenAt}}</td><td>{{.InitiatingDeviceName}}</td><td>{{.InitiatingInstanceName}}</td><td><details><summary>展开详情</summary><dl><dt>模板原文</dt><dd><pre>{{.Template}}</pre></dd><dt>文件 SHA-256 哈希</dt><dd>{{.FileSHA256}}</dd><dt>值版本号</dt><dd>{{range .Secrets}}{{.Name}}：{{.ValueVersion}} {{end}}</dd></dl></details></td></tr>
@@ -211,7 +211,7 @@
 </article>
 {{end}}
 {{else}}
-<article class="shared-card"><p class="readonly-notice">仅显示本客户端可用的部分，修改请到权威端。</p></article>
+<article class="shared-card"><p class="readonly-notice">仅显示本电脑可用的部分，修改请到中心机。</p></article>
 {{range .ServerDetailPage.SecretRows}}<article class="shared-card"><strong class="resource-name">{{.Name}}</strong><span class="resource-note">{{.NoteFirstLine}}</span><span class="resource-detail">环境变量 {{if .EnvironmentName}}${{.EnvironmentName}}{{else}}-{{end}}</span></article>{{end}}
 {{if .ServerDetail.SiblingSharedStorages}}
 <article class="shared-card"><h3>同一台机器上的其他账号带来的共享存储</h3><table class="server-table"><thead><tr><th scope="col">来源账号</th><th scope="col">共享名</th><th scope="col">提供方设备</th><th scope="col">挂载点</th></tr></thead><tbody>{{range .ServerDetail.SiblingSharedStorages}}<tr><td>{{.SourceServerName}}</td><td>{{.Name}}</td><td>{{or .ProviderDeviceName "-"}}</td><td>{{.MountPoint}}</td></tr>{{end}}</tbody></table></article>

@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"ssh-manager-mcp/internal/access"
+	"ssh-manager-mcp/internal/localaddr"
 	"ssh-manager-mcp/internal/models"
 	"ssh-manager-mcp/internal/ops"
 	"ssh-manager-mcp/internal/secretmanage"
@@ -100,6 +102,49 @@ func servePortFromAddr(addr string) int {
 	return port
 }
 
+// serveJoinAddresses 汇总已登记的对外地址与本机网卡地址，供网页拼「加入
+// 地址」。证书公钥指纹由调用方注入，页面层不读取证书文件。
+func serveJoinAddresses(st *store.Store) ([]string, error) {
+	value, ok, err := st.GetSetting(localaddr.PublicAddressesSettingKey)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, 8)
+	if ok {
+		registered, parseErr := localaddr.ParseRegisteredAddresses(value)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		for _, address := range registered {
+			out = appendServeAddressOnce(out, address.Host)
+		}
+	}
+	for _, address := range localaddr.NonLoopbackIPs() {
+		out = appendServeAddressOnce(out, address.String())
+	}
+	if len(out) == 0 {
+		out = append(out, "127.0.0.1")
+	}
+	return out, nil
+}
+
+func appendServeAddressOnce(addresses []string, address string) []string {
+	for _, existing := range addresses {
+		if strings.EqualFold(existing, address) {
+			return addresses
+		}
+	}
+	return append(addresses, address)
+}
+
+func serveListenLoopbackOnly(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	return host == "127.0.0.1" || strings.EqualFold(host, "localhost") || host == "::1"
+}
+
 // softwareCollectionDeviceLocks 是权威端进程内软件清单采集的每设备互斥，
 // 每日定时采集与 Web UI 立即采集轮次共享，避免同一台设备被并发重复采集。
 var softwareCollectionDeviceLocks = softwareinventory.NewDeviceCollectionLocks()
@@ -121,6 +166,10 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 	plan, planErr := webUIListenPlan(st, manualListen)
 	logStartup := func(format string, arguments ...any) {
 		fmt.Fprintf(os.Stderr, "sshmgr serve: "+format+"\n", arguments...)
+	}
+	serveAddresses, addressesErr := serveJoinAddresses(st)
+	if addressesErr != nil {
+		logStartup("读取加入地址失败：%v", addressesErr)
 	}
 	if planErr != nil {
 		logStartup("推导 Web UI 监听地址失败，先只监听 127.0.0.1：%v", planErr)
@@ -175,8 +224,10 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 		AllowedHosts:           plan.Addresses,
 		// 设备码拉取命令要指向权威端主监听（浏览器访问的是 Web UI 自己
 		// 的端口），这里把主监听端口交给页面。
-		ServePort:      servePortFromAddr(addr),
-		ReverifyWindow: endToEndReverifyWindow(),
+		ServePort:         servePortFromAddr(addr),
+		ServeAddresses:    serveAddresses,
+		ServeLoopbackOnly: serveListenLoopbackOnly(addr),
+		ReverifyWindow:    endToEndReverifyWindow(),
 	})
 	if err != nil {
 		return nil, err

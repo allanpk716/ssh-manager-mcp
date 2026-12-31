@@ -137,6 +137,110 @@ func TestPairingApprovalChecksComparisonAndAddressThenChangesState(t *testing.T)
 	assertAuditShape(t, rejectAudit[0], "pair.reject", "ok", `{"ip":"192.0.2.9","name":"tablet"}`, store.AuditSourceWebUI, "198.51.100.7")
 }
 
+func TestApprovePairingWithServersCreatesNamedProfileAndGrants(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	m, st := newTestManager(t)
+	st.NowFn = func() time.Time { return now }
+	db := mustServer(t, st, "db1")
+	web := mustServer(t, st, "web1")
+	approveID := seedPairingRequest(t, st, now, "laptop")
+
+	result, err := m.ApprovePairingWithServers(
+		approveID, []string{web.ID, db.ID}, "", true, true, WebUISource("198.51.100.7"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.CreatedProfile || result.ProfileName != "laptop" || result.ProfileID == "" {
+		t.Fatalf("批准结果不正确：%+v", result)
+	}
+	rows, err := m.ListPairingRequests()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].State != "approved" || rows[0].ProfileName != "laptop" {
+		t.Fatalf("批准后的请求不正确：%+v", rows)
+	}
+	granted, err := st.ServersForProfile(result.ProfileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(granted) != 2 {
+		t.Fatalf("新分组应授权两台服务器，实际 %v", granted)
+	}
+	for _, action := range []string{"profile.add", "profile.grant", "pair.approve"} {
+		if rows := ownerAuditRowsWithStatus(t, st, "ok", action); len(rows) != 1 {
+			t.Fatalf("%s 成功审计行数量 = %d，应为 1：%+v", action, len(rows), rows)
+		}
+	}
+}
+
+func TestApprovePairingWithServersRollsBackProfileWhenAuditFails(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	m, st := newTestManager(t)
+	st.NowFn = func() time.Time { return now }
+	web := mustServer(t, st, "web1")
+	approveID := seedPairingRequest(t, st, now, "laptop")
+	if err := st.ExecForTest(`CREATE TRIGGER pairing_profile_grant_unavailable
+BEFORE INSERT ON audit_log
+WHEN NEW.action = 'profile.grant'
+BEGIN
+  SELECT RAISE(ABORT, 'profile grant audit unavailable');
+END`); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := m.ApprovePairingWithServers(
+		approveID, []string{web.ID}, "", true, true, WebUISource("198.51.100.7"),
+	)
+	if err == nil || !strings.Contains(err.Error(), "profile grant audit unavailable") {
+		t.Fatalf("审计失败应返回错误，实际 %v", err)
+	}
+	profiles, listErr := st.ListProfiles()
+	if listErr != nil {
+		t.Fatal(listErr)
+	}
+	if len(profiles) != 0 {
+		t.Fatalf("失败后不应留下权限分组，实际 %+v", profiles)
+	}
+	rows, listErr := m.ListPairingRequests()
+	if listErr != nil {
+		t.Fatal(listErr)
+	}
+	if len(rows) != 1 || rows[0].State != "pending" {
+		t.Fatalf("失败后请求应保持待批准，实际 %+v", rows)
+	}
+}
+
+func TestApprovePairingWithServersCanReuseProfileAndIgnoreServerCheckboxes(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	m, st := newTestManager(t)
+	st.NowFn = func() time.Time { return now }
+	web := mustServer(t, st, "web1")
+	profileID, err := st.AddProfile("ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	approveID := seedPairingRequest(t, st, now, "laptop")
+
+	result, err := m.ApprovePairingWithServers(
+		approveID, []string{web.ID}, "ops", true, true, WebUISource("198.51.100.7"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CreatedProfile || result.ProfileID != profileID || result.ProfileName != "ops" {
+		t.Fatalf("沿用已有分组结果不正确：%+v", result)
+	}
+	granted, err := st.ServersForProfile(profileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(granted) != 0 {
+		t.Fatalf("沿用分组时不应改动服务器勾选，实际 %v", granted)
+	}
+}
+
 func TestPairingRequestTimeoutAndCompletedRows(t *testing.T) {
 	now := time.Unix(1800000000, 0)
 	m, st := newTestManager(t)

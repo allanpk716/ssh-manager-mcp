@@ -121,12 +121,12 @@ func TestClientInstanceSwitchChangesServerListOnlyForItsSession(t *testing.T) {
 	firstList.Body.Close()
 	clientPage := doGetWithCookie(t, webHandler, cookie, "/ui/ops/client")
 	pageBody := readResponseBody(t, clientPage)
-	if clientPage.StatusCode != http.StatusOK || !strings.Contains(pageBody, "客户端") {
-		t.Fatalf("客户端页状态码=%d，页面：\n%s", clientPage.StatusCode, pageBody)
+	if clientPage.StatusCode != http.StatusOK || !strings.Contains(pageBody, "电脑") {
+		t.Fatalf("电脑页状态码=%d，页面：\n%s", clientPage.StatusCode, pageBody)
 	}
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 	form := url.Values{"instance": {"laptop"}, "csrf_token": {match[1]}}
 	switchResponse := postAccessWrite(t, webHandler, cookie, "/ui/ops/client/instance", form,
@@ -188,7 +188,7 @@ func TestClientPagesUseSessionInstance(t *testing.T) {
 	pageBody := readResponseBody(t, clientPage)
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 	form := url.Values{"instance": {"laptop"}, "csrf_token": {match[1]}}
 	switchResponse := postAccessWrite(t, handler, cookie, "/ui/ops/client/instance", form,
@@ -206,7 +206,7 @@ func TestClientPagesUseSessionInstance(t *testing.T) {
 		}
 	}
 	if strings.Join(ops.statusInstances, ",") != "startup,laptop" {
-		t.Fatalf("客户端页读取实例 = %v，应为 [laptop]", ops.statusInstances)
+		t.Fatalf("电脑页读取实例 = %v，应为 [laptop]", ops.statusInstances)
 	}
 	if strings.Join(ops.updateInstances, ",") != "laptop" {
 		t.Fatalf("升级页读取实例 = %v，应为 [laptop]", ops.updateInstances)
@@ -232,7 +232,7 @@ func TestClientInstanceSwitchRejectsIncompleteAndUnsafeRequests(t *testing.T) {
 	pageBody := readResponseBody(t, clientPage)
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 
 	incomplete := postAccessWrite(t, handler, cookie, "/ui/ops/client/instance",
@@ -285,7 +285,7 @@ func TestClientSyncUsesSessionInstanceAndShowsResult(t *testing.T) {
 	pageBody := readResponseBody(t, clientPage)
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 	form := url.Values{"instance": {"laptop"}, "csrf_token": {match[1]}}
 	switchResponse := postAccessWrite(t, handler, cookie, "/ui/ops/client/instance", form,
@@ -340,7 +340,7 @@ func TestClientPageShowsStatusAndInstanceMaterials(t *testing.T) {
 		pulledAt.Format("2006-01-02 15:04:05"), "1m30s", "快照、数据加密密钥", "不能切换",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("客户端页缺少 %q：\n%s", want, body)
+			t.Fatalf("电脑页缺少 %q：\n%s", want, body)
 		}
 	}
 }

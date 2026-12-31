@@ -355,7 +355,7 @@ func TestProjectRoutesFollowRole(t *testing.T) {
 		Port:    18080,
 	})
 	if err != nil {
-		t.Fatalf("构造客户端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造电脑 Web UI Handler 失败：%v", err)
 	}
 	clientSession := exchangeStartupToken(t, client, clientStartup.URL("127.0.0.1:18080"))
 	clientCookie := clientSession.Cookies()[0]
@@ -370,12 +370,12 @@ func TestProjectRoutesFollowRole(t *testing.T) {
 		resp := doGetWithCookie(t, client, clientCookie, target)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("客户端不应有项目数据或写路由 %s，状态码=%d", target, resp.StatusCode)
+			t.Fatalf("电脑不应有项目数据或写路由 %s，状态码=%d", target, resp.StatusCode)
 		}
 		resp = postAccessWrite(t, client, clientCookie, target, url.Values{}, "http://127.0.0.1:18080", clientCSRF)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("客户端项目写路由 %s 应返回 404，状态码=%d", target, resp.StatusCode)
+			t.Fatalf("电脑项目写路由 %s 应返回 404，状态码=%d", target, resp.StatusCode)
 		}
 	}
 
@@ -388,13 +388,13 @@ func TestProjectRoutesFollowRole(t *testing.T) {
 		AllowedHosts: []string{"127.0.0.1"}, Port: 7879,
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, server, "127.0.0.1:7879", "correct-password")
 	page := authorityGet(t, server, "127.0.0.1:7879", "/ui/ops/access-tokens", cookie)
 	pageBody := readResponseBody(t, page)
 	if page.StatusCode != http.StatusOK || !strings.Contains(pageBody, "MCP 访问令牌") {
-		t.Fatalf("权威端应打开MCP 访问令牌页，状态码=%d 页面：\n%s", page.StatusCode, pageBody)
+		t.Fatalf("中心机应打开MCP 访问令牌页，状态码=%d 页面：\n%s", page.StatusCode, pageBody)
 	}
 }
 
@@ -408,7 +408,7 @@ func TestProjectNavigationFollowsRoleCapabilities(t *testing.T) {
 	}
 	clientPage := loginAndGetList(t, RoleClient, []ServerRow{{Name: "web-1"}}, "")
 	if strings.Contains(clientPage, `<a href="/ui/ops/access-tokens">MCP 访问令牌</a>`) {
-		t.Fatalf("客户端一级导航不应显示MCP 访问令牌数据入口：\n%s", clientPage)
+		t.Fatalf("电脑一级导航不应显示MCP 访问令牌数据入口：\n%s", clientPage)
 	}
 }
 
@@ -459,7 +459,7 @@ func TestAuthorityProjectSensitiveActionsRequireReverify(t *testing.T) {
 		Now: func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	auth.now = auth.now.Add(6 * time.Minute)
@@ -535,7 +535,7 @@ func TestAuthorityProjectSensitiveActionsRequireReverify(t *testing.T) {
 	}
 	resumed := authorityGet(t, handler, "127.0.0.1:7879", addResume, cookie)
 	resumedBody := readResponseBody(t, resumed)
-	if !strings.Contains(resumedBody, "签发 MCP 访问令牌前需要重新验证管理员口令") ||
+	if !strings.Contains(resumedBody, "签发 MCP 访问令牌前需要重新验证管理密码") ||
 		!strings.Contains(resumedBody, `value="agent"`) ||
 		!strings.Contains(resumedBody, `<option value="profile-1" selected>`) {
 		t.Fatalf("重新验证返回页应提示并保留签发表单内容：\n%s", resumedBody)

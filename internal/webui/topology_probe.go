@@ -53,7 +53,7 @@ type TopologyProbeDevice struct {
 }
 
 // TopologyProbeOverlay 是拓扑图页面按所选起点读取到的本地探测结果叠加。
-// 结果只来自发起实例本地的探测结果文件，不回传权威端。
+// 结果只来自发起实例本地的探测结果文件，不回传中心机。
 type TopologyProbeOverlay struct {
 	Origin  TopologyProbeOrigin   `json:"origin"`
 	Notice  string                `json:"notice,omitempty"`
@@ -71,7 +71,7 @@ type TopologyProbeTaskStatus struct {
 }
 
 // TopologyProbe 是拓扑图页面按需触发连通探测与读取本地探测结果叠加的唯一
-// 入口。三种角色都提供；客户端适配层会拒绝服务器起点。触发与读取复用仓
+// 入口。三种角色都提供；电脑适配层会拒绝服务器起点。触发与读取复用仓
 // 库既有的连通探测服务与本地探测结果文件，不另写一套。
 type TopologyProbe interface {
 	// Overlay 返回指定起点的本地探测结果叠加；起点无法解析时通过 Notice
@@ -102,7 +102,7 @@ func (h *handler) handleTopologyProbeOverlay(w http.ResponseWriter, r *http.Requ
 		from = TopologyProbeOriginSelf
 	}
 	if h.cfg.Role == RoleClient && from != TopologyProbeOriginSelf {
-		h.writeTopologyJSONError(w, http.StatusBadRequest, "客户端只能以本机为起点查看探测结果。")
+		h.writeTopologyJSONError(w, http.StatusBadRequest, "电脑只能以本机为起点查看探测结果。")
 		return
 	}
 	overlay, err := h.cfg.TopologyProbe.Overlay(h.requestClientInstance(r), from)
@@ -138,7 +138,7 @@ func (h *handler) handleTopologyProbeStart(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	if h.cfg.Role == RoleClient && from != TopologyProbeOriginSelf {
-		h.writeTopologyJSONError(w, http.StatusBadRequest, "客户端只能以本机为起点触发探测。")
+		h.writeTopologyJSONError(w, http.StatusBadRequest, "电脑只能以本机为起点触发探测。")
 		return
 	}
 	if len(targets) == 0 {

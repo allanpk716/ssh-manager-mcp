@@ -1,6 +1,6 @@
 // 网络拓扑页面脚本：读取内部 JSON 接口，用 Cytoscape.js 呈现物理视图、
 // 虚拟视图与叠加视图。可编辑角色可拖动归类、编辑网络地址，并在拖动后保存
-// 该视图的布局；写操作全部走 /ui/api/topology/ 下的内部接口。客户端与手
+// 该视图的布局；写操作全部走 /ui/api/topology/ 下的内部接口。电脑与手
 // 机只读查看，不提供保存入口。
 (function () {
   "use strict";
@@ -87,7 +87,7 @@
       return "关联服务器条目";
     }
     if (kind === "client") {
-      return "关联客户端实例";
+      return "关联电脑";
     }
     return "不受管设备";
   }
@@ -96,7 +96,7 @@
     return type === "physical" ? "物理局域网" : "虚拟局域网";
   }
 
-  // canEditLayout 判断当前角色与指针类型是否允许改布局：客户端只读，手机
+  // canEditLayout 判断当前角色与指针类型是否允许改布局：电脑只读，手机
   // 不能拖动；重置按钮同样遵循这两个限制。
   function canEditLayout() {
     return canEdit && !phoneInput.matches && !state.transitioning;
@@ -1800,7 +1800,7 @@
       html += "<dt>备注</dt><dd>" + escapeHTML(device.note) + "</dd>";
     }
     if (device.client_name !== "") {
-      html += "<dt>客户端实例</dt><dd>" + escapeHTML(device.client_name) + "</dd>";
+      html += "<dt>电脑</dt><dd>" + escapeHTML(device.client_name) + "</dd>";
     }
     if (device.location_path !== "") {
       html += "<dt>地点</dt><dd>" + escapeHTML(device.location_path) + "</dd>";

@@ -23,9 +23,9 @@
 <option value="">全部网络</option>
 {{range .Authorization.Selection.Networks}}<option value="{{.Value}}"{{if eq $.Authorization.Selection.NetworkFilter .Value}} selected{{end}}>{{.Label}}</option>{{end}}
 </select></div>
-<div class="form-field"><label for="server-selection-profile">按 profile 筛选</label>
+<div class="form-field"><label for="server-selection-profile">按权限分组筛选</label>
 <select id="server-selection-profile" name="profile" data-selection-profile>
-<option value="">全部 profile</option>
+<option value="">全部权限分组</option>
 {{range .Authorization.Selection.Profiles}}<option value="{{.Value}}"{{if eq $.Authorization.Selection.ProfileFilter .Value}} selected{{end}}>{{.Label}}</option>{{end}}
 </select></div>
 </div>
@@ -41,7 +41,7 @@
 <input type="checkbox" name="server" value="{{.ID}}"{{if .Checked}} checked{{end}}>
 <span class="selection-copy">
 <strong>{{.Name}}</strong>
-<small>{{.SitePath}}{{if .NetworkNames}} · {{joinTags .NetworkNames}}{{end}}{{if .ProfileNames}} · profile {{joinTags .ProfileNames}}{{end}}</small>
+<small>{{.SitePath}}{{if .NetworkNames}} · {{joinTags .NetworkNames}}{{end}}{{if .ProfileNames}} · 权限分组 {{joinTags .ProfileNames}}{{end}}</small>
 {{if and (eq $.Authorization.Selection.Resource.Kind "share") .SharesDeviceWithOtherEntries}}<small class="selection-warning">同一台机器上的其他条目可能也能读到挂载内容。</small>{{end}}
 </span>
 </label>

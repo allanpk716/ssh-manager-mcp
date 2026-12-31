@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const homePairingsPath = "/ui/home/pairings"
+
 // HomeTask 是主页「待你处理」里的一张卡片。
 type HomeTask struct {
 	Title    string
@@ -38,8 +40,8 @@ type homeView struct {
 	Tasks         []HomeTask
 	ServerCount   int
 	AttentionText string
-	// ClientsKnown 表示本机角色能否统计客户端实例；客户端角色看不到
-	// 权威端的设备码，不能显示误导性的零。
+	// ClientsKnown 表示本机角色能否统计电脑；电脑角色看不到
+	// 中心机的设备码，不能显示误导性的零。
 	ClientsKnown  bool
 	ClientCount   int
 	ProfileCount  int
@@ -48,9 +50,15 @@ type homeView struct {
 	StandaloneSteps []HomeStandaloneStep
 	StandaloneDone  bool
 	AssistantCount  int
+	// ServerSteps 只在中心机还没完成两步主线时渲染。
+	ServerSteps []HomeStandaloneStep
+	// ServerSetupDone 表示中心机已有服务器且至少一台电脑加入。
+	ServerSetupDone bool
+	// PendingPairings 是主页顶部需要批准的电脑请求。
+	PendingPairings []AccessPairingSummary
 }
 
-// handleHomePage 渲染权威端与回环模式共用的主页状态总览。
+// handleHomePage 渲染中心机与回环模式共用的主页状态总览。
 func (h *handler) handleHomePage(w http.ResponseWriter, r *http.Request) {
 	view, err := h.buildHomeView(r)
 	if err != nil {
@@ -58,10 +66,39 @@ func (h *handler) handleHomePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title := "状态总览"
-	if h.cfg.Role == RoleStandalone {
+	if h.cfg.Role == RoleStandalone || h.cfg.Role == RoleServer {
 		title = "主页"
 	}
 	h.renderPage(w, r, http.StatusOK, "home.tmpl", pageData{Title: title, Home: view})
+}
+
+func (h *handler) handleHomePairings(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != homePairingsPath {
+		h.renderError(w, r, http.StatusNotFound, "页面不存在", "请求的页面不存在。")
+		return
+	}
+	if !isFragmentRequest(r) {
+		http.Redirect(w, r, listPath, http.StatusSeeOther)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "待批准请求片段只接受 GET 与 HEAD 请求。")
+		return
+	}
+	view := &homeView{}
+	if h.cfg.Role == RoleServer && h.cfg.Access != nil {
+		pairings, err := h.cfg.Access.ListPairingRequests()
+		if err != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "读取待批准请求失败", "读取待批准请求失败，请稍后重试。")
+			return
+		}
+		for _, pairing := range pairings {
+			if pairing.State == "pending" {
+				view.PendingPairings = append(view.PendingPairings, pairing)
+			}
+		}
+	}
+	h.renderPage(w, r, http.StatusOK, "home-pairings.tmpl", pageData{Title: "待批准请求", Home: view})
 }
 
 func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
@@ -108,9 +145,14 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 			}
 		}
 		if len(pendingNames) > 0 {
+			for _, pairing := range pairings {
+				if pairing.State == "pending" {
+					view.PendingPairings = append(view.PendingPairings, pairing)
+				}
+			}
 			view.Tasks = append([]HomeTask{{
-				Title:    homeCountText(len(pendingNames), "个配对请求待审批"),
-				Detail:   pendingNames[0] + " 请求接入，等待你确认",
+				Title:    homeCountText(len(pendingNames), "台电脑等你批准"),
+				Detail:   pendingNames[0] + " 想加入，等你批准",
 				Href:     "/ui/clients/pairing",
 				Priority: true,
 			}}, view.Tasks...)
@@ -123,6 +165,10 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 			if !client.Revoked {
 				view.ClientCount++
 			}
+		}
+		view.ServerSetupDone = view.ServerCount > 0 && view.ClientCount > 0
+		if !view.ServerSetupDone {
+			view.ServerSteps = h.serverHomeSteps(view.ServerCount > 0, view.ClientCount > 0)
 		}
 	}
 	var profiles []AccessProfileSummary
@@ -291,22 +337,22 @@ var homeAuditActionNames = map[string]string{
 	"server.rm":           "删除服务器条目",
 	"server.import":       "导入服务器条目",
 	"server.connect-test": "测试服务器连接",
-	"profile.add":         "新增 Profile",
-	"profile.grant":       "调整 Profile 授权",
-	"profile.revoke":      "调整 Profile 授权",
-	"profile.rm":          "删除 Profile",
+	"profile.add":         "新增权限分组",
+	"profile.grant":       "调整权限分组授权",
+	"profile.revoke":      "调整权限分组授权",
+	"profile.rm":          "删除权限分组",
 	"secret.grant":        "调整机密项授权",
 	"secret.allow":        "调整机密项授权",
 	"secret-disallow":     "调整机密项授权",
 	"share-revoke":        "撤销共享存储",
 	"pair.approve":        "批准配对",
 	"pair.reject":         "拒绝配对",
-	"client.remove":       "移除客户端实例",
-	"client.sync":         "客户端同步",
-	"cache-token.add":     "添加客户端实例",
-	"cache-token.revoke":  "吊销客户端拉取凭据",
-	"cache-token.bind":    "绑定客户端实例",
-	"admin.password_set":  "设置管理员口令",
+	"client.remove":       "移除电脑",
+	"client.sync":         "电脑同步",
+	"cache-token.add":     "添加电脑",
+	"cache-token.revoke":  "吊销电脑拉取凭据",
+	"cache-token.bind":    "绑定电脑",
+	"admin.password_set":  "设置管理密码",
 	"backup.create":       "创建备份",
 	"backup.verify":       "校验备份",
 	"backup.config":       "修改备份设置",
@@ -342,14 +388,14 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 
 // homeAuditLimit 单机多取一些，过滤掉自动建的权限分组后仍能凑满 5 条。
 func (h *handler) homeAuditLimit() int {
-	if h.cfg.Role == RoleStandalone {
+	if h.cfg.Role == RoleStandalone || h.cfg.Role == RoleServer {
 		return 20
 	}
 	return 5
 }
 
 func homeRecentChangesForRole(role Role, rows []OpsAuditRow) []HomeRecentChange {
-	if role == RoleStandalone {
+	if role == RoleStandalone || role == RoleServer {
 		return standaloneHomeRecentChanges(rows)
 	}
 	return homeRecentChanges(rows)
@@ -445,6 +491,18 @@ func standaloneAuditSummary(row OpsAuditRow) string {
 		return objectPhrase(assistant+" 挂载共享存储", summaryName)
 	case "probe-connectivity":
 		return assistant + " 测试了服务器之间的连通性"
+	case "pair.approve":
+		return objectPhrase("批准了电脑", summaryName) + " 加入"
+	case "pair.reject":
+		return objectPhrase("拒绝了电脑", summaryName) + " 加入"
+	case "client.remove", "cache-token.revoke":
+		return objectPhrase("移除了电脑", summaryName)
+	case "cache-token.add":
+		return objectPhrase("添加了电脑", summaryName)
+	case "cache-token.bind":
+		return objectPhrase("调整了电脑", summaryName) + " 的可用服务器"
+	case "admin.password_set":
+		return "修改了管理密码"
 	default:
 		return "其他操作"
 	}
@@ -518,4 +576,34 @@ func truncateHomeText(value string, limit int) string {
 
 func homeCountText(count int, noun string) string {
 	return strconv.Itoa(count) + " " + noun
+}
+
+func (h *handler) serverHomeSteps(serverDone, clientDone bool) []HomeStandaloneStep {
+	steps := []HomeStandaloneStep{
+		{
+			Number: "1", Title: "添加服务器",
+			Description: "先录入一台服务器。之后勾选哪台，加入的电脑才能用哪台。",
+			Href:        "/ui/servers/new",
+		},
+		{
+			Number: "2", Title: "让一台电脑加入",
+			Description: "在另一台电脑上运行 sshmgr，选择加入这台中心机。",
+			Href:        "/ui/clients/join",
+		},
+	}
+	done := []bool{serverDone, clientDone}
+	currentFound := false
+	for index, step := range steps {
+		switch {
+		case done[index]:
+			step.Status = "done"
+		case !currentFound:
+			step.Status = "current"
+			currentFound = true
+		default:
+			step.Status = "not-started"
+		}
+		steps[index] = step
+	}
+	return steps
 }

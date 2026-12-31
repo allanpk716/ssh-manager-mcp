@@ -3,24 +3,33 @@
 <h1>{{.Detail.Name}} 已添加</h1>
 {{if .ConnectionTest}}
 {{if eq .ConnectionTest.State "succeeded"}}
-<p class="wizard-intro">连接测试已通过，这台服务器可以用了。</p>
+<p class="wizard-intro">{{if .ServerEdition}}从这台中心机测试连接已通过。真正使用它时，命令会从加入的电脑连出去。{{else}}连接测试已通过，这台服务器可以用了。{{end}}</p>
 {{template "serverConnectionTestResult" .ConnectionTestResultView}}
 {{else if eq .ConnectionTest.State "running"}}
 <p class="wizard-intro">连接测试还在进行，一般几秒内就有结果。</p>
 {{template "serverConnectionTestResult" .ConnectionTestResultView}}
 {{else}}
 <div class="notice notice-error connection-test-error">
-<p>连接测试没有通过。这台服务器已保存，可以稍后从详情页再测。</p>
+<p>{{if .ServerEdition}}这台中心机连不上它，但服务器已保存。只要使用它的电脑能直接连上，就可以继续用。{{else}}连接测试没有通过。这台服务器已保存，可以稍后从详情页再测。{{end}}</p>
 </div>
 {{end}}
 {{end}}
 <div class="inline-form">
+{{if .ServerEdition}}
+{{if .HasClients}}
+<a class="primary-button" href="/ui/servers/">返回服务器列表</a>
+{{else}}
+<a class="primary-button" href="/ui/clients/join">下一步：让一台电脑加入</a>
+<a class="button-link" href="/ui/servers/">返回服务器列表</a>
+{{end}}
+{{else}}
 {{if .HasAssistants}}
 <a class="primary-button" href="/ui/servers/">返回服务器列表</a>
 <a class="button-link" href="/ui/servers/new">再加一台</a>
 {{else}}
 <a class="primary-button" href="/ui/assistants/new">下一步：连接 AI 助手</a>
 <a class="button-link" href="/ui/servers/">返回服务器列表</a>
+{{end}}
 {{end}}
 </div>
 <details class="tech-details">

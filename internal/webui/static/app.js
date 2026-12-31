@@ -871,7 +871,7 @@
           });
         });
         if (summary !== null) {
-          summary.textContent = "当前勾选将对 " + Object.keys(clients).length + " 个客户端可见";
+          summary.textContent = "当前勾选将对 " + Object.keys(clients).length + " 台电脑可用";
         }
       }
       profileStep.querySelectorAll('input[name="profile_id"]').forEach(function (box) {
@@ -1200,6 +1200,17 @@
     window.prompt("请手动复制：", text);
   });
   document.body.addEventListener("change", function (event) {
+    var pairingForm = event.target.closest("[data-pairing-form]");
+    if (pairingForm !== null && event.target.hasAttribute("data-pairing-select-all")) {
+      pairingForm.querySelectorAll("[data-pairing-server]").forEach(function (checkbox) {
+        checkbox.checked = event.target.checked;
+      });
+    }
+    if (pairingForm !== null && event.target.hasAttribute("data-pairing-use-profile")) {
+      pairingForm.querySelectorAll("[data-pairing-server], [data-pairing-select-all]").forEach(function (checkbox) {
+        checkbox.disabled = event.target.checked;
+      });
+    }
     var autoSubmitForm = event.target.closest("[data-auto-submit]");
     if (autoSubmitForm !== null && event.target.matches("input[type=checkbox], input[type=radio]")) {
       autoSubmitForm.submit();

@@ -92,8 +92,8 @@ func TestServerWizardTestGateAndFollowingSteps(t *testing.T) {
 	}
 
 	profilePage := serversGet(t, h, cookie, "/ui/servers/new/profile?server=srv-new&task=task-1&site_action=new&new_site_name=机房")
-	if !strings.Contains(profilePage, "将对 0 个客户端可见") || !strings.Contains(profilePage, "完成新增") {
-		t.Fatalf("Profile 步骤应显示实时可见数并可跳过：\n%s", profilePage)
+	if !strings.Contains(profilePage, "将对 0 台电脑可用") || !strings.Contains(profilePage, "完成新增") {
+		t.Fatalf("权限分组（Profile）步骤应显示实时可见数并可跳过：\n%s", profilePage)
 	}
 	finish := serversPost(t, h, cookie, "/ui/servers/new/profile", url.Values{
 		"csrf_token": {hiddenInputValue(t, profilePage, "csrf_token")},

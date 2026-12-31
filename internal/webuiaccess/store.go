@@ -50,10 +50,14 @@ func (s openerStore) ListProfiles() ([]webui.AccessProfileSummary, error) {
 	return profiles, err
 }
 
-func (s openerStore) AddProfile(name string, source webui.AccessWriteSource) error {
-	return s.withManager(func(manager *access.Manager) error {
-		return managerStore{manager: manager}.AddProfile(name, source)
+func (s openerStore) AddProfile(name string, source webui.AccessWriteSource) (string, error) {
+	var profileID string
+	err := s.withManager(func(manager *access.Manager) error {
+		id, err := managerStore{manager: manager}.AddProfile(name, source)
+		profileID = id
+		return err
 	})
+	return profileID, err
 }
 
 func (s openerStore) DeleteProfile(id string, source webui.AccessWriteSource) (*webui.AccessProfileInUse, error) {
@@ -251,6 +255,12 @@ func (s openerStore) ApprovePairing(id, profile string, compared bool, allowFore
 	})
 }
 
+func (s openerStore) ApprovePairingWithServers(id string, servers []string, profile string, compared bool, allowForeignTarget bool, source webui.AccessWriteSource) error {
+	return s.withManager(func(manager *access.Manager) error {
+		return managerStore{manager: manager}.ApprovePairingWithServers(id, servers, profile, compared, allowForeignTarget, source)
+	})
+}
+
 func (s openerStore) RejectPairing(id string, source webui.AccessWriteSource) error {
 	return s.withManager(func(manager *access.Manager) error {
 		return managerStore{manager: manager}.RejectPairing(id, source)
@@ -275,9 +285,8 @@ func (s managerStore) ListProfiles() ([]webui.AccessProfileSummary, error) {
 	return out, nil
 }
 
-func (s managerStore) AddProfile(name string, source webui.AccessWriteSource) error {
-	_, err := s.manager.AddProfile(name, access.WebUISource(source.RemoteAddress))
-	return err
+func (s managerStore) AddProfile(name string, source webui.AccessWriteSource) (string, error) {
+	return s.manager.AddProfile(name, access.WebUISource(source.RemoteAddress))
 }
 
 func (s managerStore) DeleteProfile(id string, source webui.AccessWriteSource) (*webui.AccessProfileInUse, error) {
@@ -530,6 +539,11 @@ func (s managerStore) ListPairingRequests() ([]webui.AccessPairingSummary, error
 
 func (s managerStore) ApprovePairing(id, profile string, compared bool, allowForeignTarget bool, source webui.AccessWriteSource) error {
 	return s.manager.ApprovePairing(id, profile, compared, allowForeignTarget, access.WebUISource(source.RemoteAddress))
+}
+
+func (s managerStore) ApprovePairingWithServers(id string, servers []string, profile string, compared bool, allowForeignTarget bool, source webui.AccessWriteSource) error {
+	_, err := s.manager.ApprovePairingWithServers(id, servers, profile, compared, allowForeignTarget, access.WebUISource(source.RemoteAddress))
+	return err
 }
 
 func (s managerStore) RejectPairing(id string, source webui.AccessWriteSource) error {

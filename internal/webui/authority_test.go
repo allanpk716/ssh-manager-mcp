@@ -112,7 +112,7 @@ func TestAuthorityWithoutPasswordShowsOnlySetupGuidance(t *testing.T) {
 		Now:                    func() time.Time { return time.Unix(1800000000, 0) },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/ui/login", nil)
@@ -128,7 +128,7 @@ func TestAuthorityWithoutPasswordShowsOnlySetupGuidance(t *testing.T) {
 		t.Fatalf("未设口令的登录页状态码 = %d，应为 200，页面：\n%s", resp.StatusCode, page)
 	}
 	for _, want := range []string{
-		"在权威端主机上运行", "sshmgr serve admin set", "设置管理员口令", "sha256:0123456789abcdef",
+		"登录中心机", "在这台中心机上运行", "sshmgr serve admin set", "设置管理密码", "sha256:0123456789abcdef", "技术细节",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("未设口令页面应包含 %q：\n%s", want, page)
@@ -162,7 +162,7 @@ func TestAuthorityLoginExchangesPasswordForSecureSession(t *testing.T) {
 		Now:                    func() time.Time { return time.Unix(1800000000, 0) },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 
 	loginPage := httptest.NewRequest(http.MethodGet, "/ui/login", nil)
@@ -208,12 +208,12 @@ func TestAuthorityLoginExchangesPasswordForSecureSession(t *testing.T) {
 	}
 	cookies := loginResponse.Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "__Host-sshmgr_ui" {
-		t.Fatalf("登录应只签发权威端会话 cookie，实际：%v", cookies)
+		t.Fatalf("登录应只签发中心机会话 cookie，实际：%v", cookies)
 	}
 	sessionCookie := cookies[0]
 	if !sessionCookie.Secure || !sessionCookie.HttpOnly || sessionCookie.Path != "/" ||
 		sessionCookie.SameSite != http.SameSiteStrictMode || sessionCookie.Domain != "" {
-		t.Fatalf("权威端会话 cookie 属性不正确：%+v", sessionCookie)
+		t.Fatalf("中心机会话 cookie 属性不正确：%+v", sessionCookie)
 	}
 	if len(auth.audits) != 1 || auth.audits[0].Action != "admin.login" ||
 		auth.audits[0].SourceIP != "198.51.100.9" {
@@ -228,8 +228,8 @@ func TestAuthorityLoginExchangesPasswordForSecureSession(t *testing.T) {
 	listResponse := listRecorder.Result()
 	listBody, _ := io.ReadAll(listResponse.Body)
 	listResponse.Body.Close()
-	if listResponse.StatusCode != http.StatusOK || !strings.Contains(string(listBody), "状态总览") {
-		t.Fatalf("登录后应看到主页状态总览，状态码 = %d，页面：\n%s", listResponse.StatusCode, listBody)
+	if listResponse.StatusCode != http.StatusOK || !strings.Contains(string(listBody), "<h1>主页</h1>") {
+		t.Fatalf("登录后应看到中心机主页，状态码 = %d，页面：\n%s", listResponse.StatusCode, listBody)
 	}
 }
 
@@ -308,7 +308,7 @@ func TestAuthoritySessionSlidesAndGenerationInvalidates(t *testing.T) {
 		Now: func() time.Time { return now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 
@@ -349,7 +349,7 @@ func TestAuthorityConcurrentRequestsUseOneSessionSafely(t *testing.T) {
 		Now: func() time.Time { return time.Unix(1800000000, 0) },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 
@@ -376,7 +376,7 @@ func TestAuthorityConcurrentFailuresCannotBypassLoginLimit(t *testing.T) {
 		Sleep: func(time.Duration) {},
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	page := authorityLoginPage(t, handler, "127.0.0.1:7879")
 	var csrfCookie *http.Cookie
@@ -439,7 +439,7 @@ func TestAuthorityLoginCleanupDropsExpiredSessionsOnNewLogin(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	oldCookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	base := time.Unix(1800000000, 0)
@@ -473,22 +473,22 @@ func TestAuthorityHeaderAndLogoutActions(t *testing.T) {
 		Now: func() time.Time { return now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 
 	home := authorityGet(t, handler, "127.0.0.1:7879", "/ui/", cookie)
 	homeBody, _ := io.ReadAll(home.Body)
 	home.Body.Close()
-	if strings.Contains(string(homeBody), "注销全部会话") || strings.Contains(string(homeBody), "修改口令") {
+	if strings.Contains(string(homeBody), "退出所有登录") || strings.Contains(string(homeBody), "修改管理密码") {
 		t.Fatalf("账号操作应移入“更多”菜单，顶部条不应显示：\n%s", homeBody)
 	}
 	page := authorityGet(t, handler, "127.0.0.1:7879", "/ui/more/", cookie)
 	pageBody, _ := io.ReadAll(page.Body)
 	page.Body.Close()
-	for _, want := range []string{"权威端", "注销全部会话", "修改管理员口令", "注销"} {
+	for _, want := range []string{"中心机", "退出所有登录", "修改管理密码", "退出登录"} {
 		if !strings.Contains(string(pageBody), want) {
-			t.Fatalf("权威端“更多”菜单应包含 %q：\n%s", want, pageBody)
+			t.Fatalf("中心机“更多”菜单应包含 %q：\n%s", want, pageBody)
 		}
 	}
 	match := regexp.MustCompile(`<meta name="csrf-token" content="([^"]+)"`).FindStringSubmatch(string(pageBody))
@@ -572,7 +572,7 @@ func TestAuthorityHostOriginAndCSRFGuards(t *testing.T) {
 		Sleep: func(time.Duration) {},
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 
 	allowed := authorityLoginPage(t, handler, "127.0.0.1:7879")
@@ -649,14 +649,14 @@ func TestAuthorityPasswordChangeRequiresRecentReverification(t *testing.T) {
 		Now: func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "old-password")
 
 	direct := authorityGet(t, handler, "127.0.0.1:7879", "/ui/password", cookie)
 	directBody, _ := io.ReadAll(direct.Body)
 	direct.Body.Close()
-	if direct.StatusCode != http.StatusOK || !strings.Contains(string(directBody), "新管理员口令") {
+	if direct.StatusCode != http.StatusOK || !strings.Contains(string(directBody), "新管理密码") {
 		t.Fatalf("登录后 5 分钟内应直接显示修改口令表单，状态码=%d 页面：\n%s", direct.StatusCode, directBody)
 	}
 
@@ -740,7 +740,7 @@ func TestAuthorityLoginFailuresLockIPAndDelayAllRequests(t *testing.T) {
 		Sleep:                  func(delay time.Duration) { sleeps = append(sleeps, delay) },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 
 	for i := 0; i < 4; i++ {
@@ -814,7 +814,7 @@ func TestAuthorityLoginGlobalDelayIsCappedAtTenSeconds(t *testing.T) {
 		Sleep: func(delay time.Duration) { slept = delay },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	page := authorityLoginPage(t, handler, "127.0.0.1:7879")
 	cookies := page.Cookies()

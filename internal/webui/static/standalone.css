@@ -598,3 +598,108 @@
   background: var(--color-accent);
   color: #fff;
 }
+
+/* 中心机新手主线：电脑加入与批准卡片。 */
+.pairing-comparison {
+  display: grid;
+  gap: 12px;
+}
+
+.pairing-comparison h2,
+.pairing-comparison p {
+  margin: 0;
+}
+
+.pairing-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pairing-comparison-grid > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 10px;
+  background: var(--color-panel);
+}
+
+.pairing-comparison-grid span {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.pairing-comparison-grid strong {
+  min-width: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.pairing-short-code {
+  font-size: 22px;
+  letter-spacing: 3px;
+}
+
+.pairing-form fieldset,
+.pairing-form .form-actions,
+.pairing-compare {
+  display: grid;
+  gap: 10px;
+}
+
+.pairing-form .form-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pairing-select-all {
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.pairing-detail-link,
+.pairing-list-actions a {
+  margin-top: 12px;
+}
+
+.client-join-page,
+.client-join-steps,
+.join-address-card,
+.server-home-page {
+  display: grid;
+  gap: var(--space-medium);
+}
+
+.join-address-card {
+  padding: var(--space-medium);
+}
+
+.join-address-card h2,
+.join-address-card p {
+  margin: 0 0 10px;
+}
+
+#client-join-requests {
+  display: grid;
+  gap: 12px;
+}
+
+.server-pending-pairing {
+  margin: 0;
+}
+
+.client-more-info .shared-card {
+  margin-top: 12px;
+}
+
+@media (max-width: 520px) {
+  .pairing-comparison-grid,
+  .pairing-form .form-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .pairing-short-code {
+    font-size: 19px;
+    letter-spacing: 2px;
+  }
+}

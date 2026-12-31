@@ -171,7 +171,7 @@ func (h *handler) renderAddForm(
 	if !deviceOnly && h.cfg.Access != nil {
 		profiles, err := h.cfg.Access.ListProfiles()
 		if err != nil {
-			h.renderError(w, r, http.StatusInternalServerError, "读取 profile 失败", "读取 profile 授权选项失败，请稍后重试。")
+			h.renderError(w, r, http.StatusInternalServerError, "读取权限分组失败", "读取权限分组授权选项失败，请稍后重试。")
 			return
 		}
 		view.Profiles = profiles
@@ -502,8 +502,8 @@ func (h *handler) handleServerAddResult(w http.ResponseWriter, r *http.Request) 
 	} else {
 		profiles, err := h.cfg.Access.ListProfiles()
 		if err != nil {
-			h.logError(r, "读取新增结果 profile 授权", err)
-			h.renderError(w, r, http.StatusInternalServerError, "读取 profile 授权失败", "读取 profile 授权失败，请稍后重试。")
+			h.logError(r, "读取新增结果权限分组授权", err)
+			h.renderError(w, r, http.StatusInternalServerError, "读取权限分组授权失败", "读取权限分组授权失败，请稍后重试。")
 			return
 		}
 		view.ProfileNames = profileNamesForServer(profiles, detail.ID)
@@ -533,6 +533,15 @@ func (h *handler) handleServerAddResult(w http.ResponseWriter, r *http.Request) 
 		view.ConnectionTest.Result.PlainSuccessSummary = true
 	}
 	view.ConnectionNetwork, view.ConnectionAddress = h.serverConnectionRoute(r, detail, view.ConnectionTest)
+	var topology *TopologyData
+	if h.cfg.Topology != nil {
+		var topologyErr error
+		if topology, topologyErr = h.cfg.Topology.Topology(h.requestClientInstance(r), ""); topologyErr != nil {
+			h.logError(r, "读取新增结果地点网络", topologyErr)
+			h.renderError(w, r, http.StatusInternalServerError, "读取新增结果失败", "读取地点与网络失败，请稍后重试。")
+			return
+		}
+	}
 	if h.cfg.Role == RoleStandalone && view.ReturnTo == "" {
 		view.Standalone = true
 		rows, err := h.standaloneAssistantRows()
@@ -542,6 +551,16 @@ func (h *handler) handleServerAddResult(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		view.HasAssistants = len(assistantRowsWithAssistants(rows)) > 0
+	}
+	if h.cfg.Role == RoleServer && h.serverWizardUsesSimpleForm(r, view.ReturnTo, topology) {
+		view.ServerEdition = true
+		rows, err := h.serverClientRows()
+		if err != nil {
+			h.logError(r, "读取中心机电脑", err)
+			h.renderError(w, r, http.StatusInternalServerError, "读取电脑失败", "读取电脑或权限分组失败，请稍后重试。")
+			return
+		}
+		view.HasClients = len(rows) > 0
 	}
 	title := "新增结果 · " + detail.Name
 	if view.FromServerDetail {

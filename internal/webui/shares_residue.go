@@ -62,8 +62,8 @@ type ShareResidueTaskStatus struct {
 	FailureMessage string
 }
 
-// ShareResidueRunner 启动并读取共享存储残留检查任务。单机与权威端提
-// 供；客户端不提供，残留检查路由不存在。实现必须立即返回任务标识，
+// ShareResidueRunner 启动并读取共享存储残留检查任务。单机与中心机提
+// 供；电脑不提供，残留检查路由不存在。实现必须立即返回任务标识，
 // 远端操作在后台执行。
 type ShareResidueRunner interface {
 	StartShareResidue(request ShareResidueRequest) (string, error)
@@ -298,7 +298,7 @@ func (h *handler) handleShareResidueCleanup(w http.ResponseWriter, r *http.Reque
 func shareResidueStatusLabel(status string) string {
 	switch status {
 	case "residue":
-		return "发现残留"
+		return "检查出残留"
 	case "marker-only":
 		return "仅有撤销标记"
 	case "no-residue":

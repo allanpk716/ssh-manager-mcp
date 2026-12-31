@@ -1,110 +1,107 @@
 {{define "content"}}
-<section class="home-page">
-<header class="home-greeting{{if .Caps.IsStandalone}} standalone-home-greeting{{end}}">
-<div>
-{{if not .Caps.IsStandalone}}<p class="home-kicker">sshmgr {{.Home.RoleLabel}}</p>{{end}}
-<h1>{{if .Caps.IsStandalone}}主页{{else}}状态总览{{end}}</h1>
-</div>
-{{if and .Caps.CanWrite (not .Caps.IsStandalone)}}<span class="owner-badge" aria-label="管理员">owner</span>{{end}}
+{{if .Caps.IsServer}}
+<section class="home-page server-home-page">
+<header class="home-greeting">
+<div><p class="home-kicker">sshmgr 中心机</p><h1>主页</h1></div>
 </header>
-{{if and .Caps.CanWrite (or (not .Caps.IsStandalone) .Home.StandaloneDone)}}<a class="primary-action" href="/ui/servers/new">＋ 添加服务器</a>{{end}}
-
-{{if .Home.StandaloneSteps}}
-<section class="home-section standalone-steps-section" aria-labelledby="home-standalone-steps-title">
-<div class="home-section-heading">
-<h2 id="home-standalone-steps-title">三步开始用</h2>
+<div id="home-pairings" hx-get="/ui/home/pairings" hx-trigger="every 3s" hx-swap="innerHTML">
+{{template "homePairings" .}}
 </div>
+{{if not .Home.ServerSetupDone}}
+<section class="home-section standalone-steps-section" aria-labelledby="server-home-steps-title">
+<div class="home-section-heading"><h2 id="server-home-steps-title">两步开始用</h2></div>
 <div class="standalone-steps">
-{{range .Home.StandaloneSteps}}
+{{range .Home.ServerSteps}}
 <article class="standalone-step {{.Status}}">
 <div class="standalone-step-heading">
 <span class="standalone-step-number" aria-hidden="true">{{if eq .Status "done"}}✓{{else}}{{.Number}}{{end}}</span>
-<div>
-<h3>{{.Title}}</h3>
-<p>{{.Description}}</p>
+<div><h3>{{.Title}}</h3><p>{{.Description}}</p></div>
 </div>
-</div>
-{{if eq .Status "current"}}
-{{if .Href}}<a class="primary-button standalone-step-action" href="{{.Href}}">{{if eq .Number "1"}}添加服务器{{else}}连接 AI 助手{{end}}</a>{{end}}
-{{else if eq .Status "done"}}
-<p class="standalone-step-status">已完成</p>
-{{else}}
-<p class="standalone-step-status">未开始</p>
-{{end}}
-{{if and (eq .Status "current") (eq .Number "3") .Example1}}
-<div class="standalone-examples">
-<p>可以这样说：</p>
-<div class="standalone-example"><code id="home-example-1">{{.Example1}}</code><button type="button" class="copy-button" data-copy-target="home-example-1">复制</button></div>
-<div class="standalone-example"><code id="home-example-2">{{.Example2}}</code><button type="button" class="copy-button" data-copy-target="home-example-2">复制</button></div>
-</div>
-{{end}}
+{{if eq .Status "current"}}{{if .Href}}<a class="primary-button standalone-step-action" href="{{.Href}}">{{if eq .Number "1"}}添加服务器{{else}}让一台电脑加入{{end}}</a>{{end}}{{else if eq .Status "done"}}<p class="standalone-step-status">已完成</p>{{else}}<p class="standalone-step-status">未开始</p>{{end}}
 </article>{{end}}
 </div>
 </section>
-{{end}}
-
-{{if or (not .Caps.IsStandalone) (and .Home.StandaloneDone .Home.Tasks)}}
+{{else}}
+{{if and .Home.ServerSetupDone .Home.Tasks}}
 <section class="home-section" aria-labelledby="home-tasks-title">
-<div class="home-section-heading">
-<h2 id="home-tasks-title">待你处理</h2>
-<span class="home-section-count">{{len .Home.Tasks}} 项</span>
-</div>
-{{if .Home.Tasks}}
+<div class="home-section-heading"><h2 id="home-tasks-title">待你处理</h2><span class="home-section-count">{{len .Home.Tasks}} 项</span></div>
 <div class="home-card-list">
 {{range .Home.Tasks}}<a class="home-task{{if .Priority}} priority{{end}}" href="{{.Href}}">
 <span class="home-task-copy"><strong>{{.Title}}</strong><small>{{.Detail}}</small></span>
 <span class="home-task-action">处理<svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
 </a>{{end}}
 </div>
-{{else}}<div class="home-empty-card">一切正常，没有等待处理的事项。</div>{{end}}
 </section>
 {{end}}
-
-{{if or (not .Caps.IsStandalone) .Home.StandaloneDone}}
-
 <section class="home-section" aria-labelledby="home-stats-title">
 <div class="home-section-heading"><h2 id="home-stats-title">概况</h2></div>
 <div class="home-stats">
-<a class="home-stat" href="/ui/servers/">
-<span class="home-stat-label">服务器</span>
-<strong>{{.Home.ServerCount}}<small>台</small></strong>
-{{if .Home.AttentionText}}<small class="warning">{{.Home.AttentionText}}</small>{{end}}
-</a>
-{{if .Home.ClientsKnown}}
-<a class="home-stat" href="{{.Caps.ClientsTabPath}}">
-<span class="home-stat-label">客户端</span>
-<strong>{{.Home.ClientCount}}<small>个</small></strong>
-<small>进入客户端列表</small>
-</a>
-{{end}}
-{{if and .Caps.CanManageProfiles (not .Caps.IsStandalone)}}
-<a class="home-stat" href="{{.Caps.AuthorizationTabPath}}">
-<span class="home-stat-label">profile</span>
-<strong>{{.Home.ProfileCount}}<small>个</small></strong>
-<small>进入授权管理</small>
-</a>
-{{end}}
-{{if .Caps.IsStandalone}}
-<a class="home-stat" href="/ui/assistants/">
-<span class="home-stat-label">AI 助手</span>
-<strong>{{.Home.AssistantCount}}<small>个</small></strong>
-<small>进入 AI 助手列表</small>
-</a>
-{{end}}
+<a class="home-stat" href="/ui/servers/"><span class="home-stat-label">服务器</span><strong>{{.Home.ServerCount}}<small>台</small></strong>{{if .Home.AttentionText}}<small class="warning">{{.Home.AttentionText}}</small>{{end}}</a>
+<a class="home-stat" href="/ui/clients/"><span class="home-stat-label">电脑</span><strong>{{.Home.ClientCount}}<small>台</small></strong><small>进入电脑列表</small></a>
 </div>
 </section>
-
 <section class="home-section" aria-labelledby="home-recent-title">
-<div class="home-section-heading"><h2 id="home-recent-title">{{if .Caps.IsStandalone}}最近活动{{else}}最近变化{{end}}</h2></div>
-{{if .Home.RecentChanges}}
-<div class="home-recent-card">
-{{range .Home.RecentChanges}}<div class="home-timeline-item">
-<span class="home-timeline-dot" aria-hidden="true"></span>
-<div><time>{{.TimeText}}</time>{{.Summary}}</div>
-</div>{{end}}
-</div>
-{{else}}<div class="home-empty-card">还没有审计记录。</div>{{end}}
+<div class="home-section-heading"><h2 id="home-recent-title">最近变化</h2></div>
+{{if .Home.RecentChanges}}<div class="home-recent-card">
+{{range .Home.RecentChanges}}<div class="home-timeline-item"><span class="home-timeline-dot" aria-hidden="true"></span><div><time>{{.TimeText}}</time>{{.Summary}}</div></div>{{end}}
+</div>{{else}}<div class="home-empty-card">还没有操作记录。</div>{{end}}
 </section>
 {{end}}
 </section>
+{{else if .Caps.IsStandalone}}
+<section class="home-page">
+<header class="home-greeting standalone-home-greeting">
+<div><h1>主页</h1></div>
+</header>
+{{if and .Caps.CanWrite .Home.StandaloneDone}}<a class="primary-action" href="/ui/servers/new">＋ 添加服务器</a>{{end}}
+{{if .Home.StandaloneSteps}}
+<section class="home-section standalone-steps-section" aria-labelledby="home-standalone-steps-title">
+<div class="home-section-heading"><h2 id="home-standalone-steps-title">三步开始用</h2></div>
+<div class="standalone-steps">
+{{range .Home.StandaloneSteps}}
+<article class="standalone-step {{.Status}}">
+<div class="standalone-step-heading"><span class="standalone-step-number" aria-hidden="true">{{if eq .Status "done"}}✓{{else}}{{.Number}}{{end}}</span><div><h3>{{.Title}}</h3><p>{{.Description}}</p></div></div>
+{{if eq .Status "current"}}{{if .Href}}<a class="primary-button standalone-step-action" href="{{.Href}}">{{if eq .Number "1"}}添加服务器{{else}}连接 AI 助手{{end}}</a>{{end}}{{else if eq .Status "done"}}<p class="standalone-step-status">已完成</p>{{else}}<p class="standalone-step-status">未开始</p>{{end}}
+{{if and (eq .Status "current") (eq .Number "3") .Example1}}
+<div class="standalone-examples"><p>可以这样说：</p><div class="standalone-example"><code id="home-example-1">{{.Example1}}</code><button type="button" class="copy-button" data-copy-target="home-example-1">复制</button></div><div class="standalone-example"><code id="home-example-2">{{.Example2}}</code><button type="button" class="copy-button" data-copy-target="home-example-2">复制</button></div></div>
+{{end}}
+</article>{{end}}
+</div>
+</section>
+{{end}}
+{{if and .Home.StandaloneDone .Home.Tasks}}
+<section class="home-section" aria-labelledby="home-tasks-title">
+<div class="home-section-heading"><h2 id="home-tasks-title">待你处理</h2><span class="home-section-count">{{len .Home.Tasks}} 项</span></div>
+{{if .Home.Tasks}}<div class="home-card-list">
+{{range .Home.Tasks}}<a class="home-task{{if .Priority}} priority{{end}}" href="{{.Href}}"><span class="home-task-copy"><strong>{{.Title}}</strong><small>{{.Detail}}</small></span><span class="home-task-action">处理<svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></a>{{end}}
+</div>{{else}}<div class="home-empty-card">一切正常，没有等待处理的事项。</div>{{end}}
+</section>
+{{end}}
+{{if .Home.StandaloneDone}}
+<section class="home-section" aria-labelledby="home-stats-title"><div class="home-section-heading"><h2 id="home-stats-title">概况</h2></div><div class="home-stats">
+<a class="home-stat" href="/ui/servers/"><span class="home-stat-label">服务器</span><strong>{{.Home.ServerCount}}<small>台</small></strong>{{if .Home.AttentionText}}<small class="warning">{{.Home.AttentionText}}</small>{{end}}</a>
+<a class="home-stat" href="/ui/assistants/"><span class="home-stat-label">AI 助手</span><strong>{{.Home.AssistantCount}}<small>个</small></strong><small>进入 AI 助手列表</small></a>
+</div></section>
+<section class="home-section" aria-labelledby="home-recent-title"><div class="home-section-heading"><h2 id="home-recent-title">最近活动</h2></div>
+{{if .Home.RecentChanges}}<div class="home-recent-card">{{range .Home.RecentChanges}}<div class="home-timeline-item"><span class="home-timeline-dot" aria-hidden="true"></span><div><time>{{.TimeText}}</time>{{.Summary}}</div></div>{{end}}</div>{{else}}<div class="home-empty-card">还没有操作记录。</div>{{end}}
+</section>
+{{end}}
+</section>
+{{else}}
+<section class="home-page">
+<header class="home-greeting"><div><p class="home-kicker">sshmgr {{.Home.RoleLabel}}</p><h1>状态总览</h1></div>{{if .Caps.CanWrite}}<span class="owner-badge" aria-label="管理员">管理员</span>{{end}}</header>
+{{if .Caps.CanWrite}}<a class="primary-action" href="/ui/servers/new">＋ 添加服务器</a>{{end}}
+<section class="home-section" aria-labelledby="home-tasks-title"><div class="home-section-heading"><h2 id="home-tasks-title">待你处理</h2><span class="home-section-count">{{len .Home.Tasks}} 项</span></div>
+{{if .Home.Tasks}}<div class="home-card-list">{{range .Home.Tasks}}<a class="home-task{{if .Priority}} priority{{end}}" href="{{.Href}}"><span class="home-task-copy"><strong>{{.Title}}</strong><small>{{.Detail}}</small></span><span class="home-task-action">处理<svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></a>{{end}}</div>{{else}}<div class="home-empty-card">一切正常，没有等待处理的事项。</div>{{end}}
+</section>
+<section class="home-section" aria-labelledby="home-stats-title"><div class="home-section-heading"><h2 id="home-stats-title">概况</h2></div><div class="home-stats">
+<a class="home-stat" href="/ui/servers/"><span class="home-stat-label">服务器</span><strong>{{.Home.ServerCount}}<small>台</small></strong>{{if .Home.AttentionText}}<small class="warning">{{.Home.AttentionText}}</small>{{end}}</a>
+{{if .Home.ClientsKnown}}<a class="home-stat" href="{{.Caps.ClientsTabPath}}"><span class="home-stat-label">电脑</span><strong>{{.Home.ClientCount}}<small>个</small></strong><small>进入电脑列表</small></a>{{end}}
+{{if .Caps.CanManageProfiles}}<a class="home-stat" href="{{.Caps.AuthorizationTabPath}}"><span class="home-stat-label">权限分组</span><strong>{{.Home.ProfileCount}}<small>个</small></strong><small>进入授权管理</small></a>{{end}}
+</div></section>
+<section class="home-section" aria-labelledby="home-recent-title"><div class="home-section-heading"><h2 id="home-recent-title">最近变化</h2></div>
+{{if .Home.RecentChanges}}<div class="home-recent-card">{{range .Home.RecentChanges}}<div class="home-timeline-item"><span class="home-timeline-dot" aria-hidden="true"></span><div><time>{{.TimeText}}</time>{{.Summary}}</div></div>{{end}}</div>{{else}}<div class="home-empty-card">还没有审计记录。</div>{{end}}
+</section>
+</section>
+{{end}}
 {{end}}

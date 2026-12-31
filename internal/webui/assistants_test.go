@@ -31,13 +31,14 @@ func (s *assistantAccessStore) ListProfiles() ([]AccessProfileSummary, error) {
 	return append([]AccessProfileSummary(nil), s.profiles...), nil
 }
 
-func (s *assistantAccessStore) AddProfile(name string, source AccessWriteSource) error {
+func (s *assistantAccessStore) AddProfile(name string, source AccessWriteSource) (string, error) {
 	s.addProfileNames = append(s.addProfileNames, name)
 	s.nextProfileID++
+	profileID := fmt.Sprintf("profile-%d", s.nextProfileID)
 	s.profiles = append(s.profiles, AccessProfileSummary{
-		ID: fmt.Sprintf("profile-%d", s.nextProfileID), Name: name,
+		ID: profileID, Name: name,
 	})
-	return nil
+	return profileID, nil
 }
 
 func (s *assistantAccessStore) DeleteProfile(id string, source AccessWriteSource) (*AccessProfileInUse, error) {

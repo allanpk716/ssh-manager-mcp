@@ -17,7 +17,7 @@ func newAuthorityForManualClientTest(t *testing.T, auth *fakeAuthorityAuth, stor
 		Now:                    func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	return handler
 }
@@ -37,16 +37,16 @@ func TestAuthorityManualClientPageAndIssue(t *testing.T) {
 	page := authorityGet(t, handler, "192.0.2.50:7879", "/ui/ops/clients/new", cookie)
 	body := readResponseBody(t, page)
 	if page.StatusCode != http.StatusOK {
-		t.Fatalf("手动添加客户端状态码=%d 页面：\n%s", page.StatusCode, body)
+		t.Fatalf("手动添加电脑状态码=%d 页面：\n%s", page.StatusCode, body)
 	}
-	for _, want := range []string{"<h1>手动添加客户端</h1>", `name="name"`, `name="profile"`, "高级操作"} {
+	for _, want := range []string{"<h1>手动添加电脑</h1>", `name="name"`, `name="profile"`, "高级操作"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("手动添加客户端页应包含 %q：\n%s", want, body)
+			t.Fatalf("手动添加电脑页应包含 %q：\n%s", want, body)
 		}
 	}
 	for _, forbidden := range []string{"设备码", "项目令牌", "站点", "网络成员", "登录条目", "兜底主机", "cache token"} {
 		if strings.Contains(body, forbidden) {
-			t.Fatalf("手动添加客户端页不应出现 %q：\n%s", forbidden, body)
+			t.Fatalf("手动添加电脑页不应出现 %q：\n%s", forbidden, body)
 		}
 	}
 	csrfToken := hiddenInputValue(t, body, "csrf_token")
@@ -56,8 +56,8 @@ func TestAuthorityManualClientPageAndIssue(t *testing.T) {
 	}, cookie)
 	issuedBody := readResponseBody(t, issued)
 	if issued.StatusCode != http.StatusOK || issued.Header.Get("Cache-Control") != "no-store" ||
-		!strings.Contains(issuedBody, "客户端接入凭据已生成") {
-		t.Fatalf("手动添加客户端结果状态码=%d 缓存=%q 页面：\n%s",
+		!strings.Contains(issuedBody, "电脑接入凭据已生成") {
+		t.Fatalf("手动添加电脑结果状态码=%d 缓存=%q 页面：\n%s",
 			issued.StatusCode, issued.Header.Get("Cache-Control"), issuedBody)
 	}
 	if store.addDeviceName != "笔记本" || store.addDeviceProfile != "profile-1" {
@@ -86,7 +86,7 @@ func TestAuthorityManualClientOldRevokeRouteRedirects(t *testing.T) {
 	response := authorityGet(t, handler, "192.0.2.50:7879", "/ui/access/device-codes/client-1/revoke?return_to=x", cookie)
 	response.Body.Close()
 	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/ui/clients/client-1/remove?return_to=x" {
-		t.Fatalf("旧撤销路由应跳转移除客户端页，状态码=%d Location=%q",
+		t.Fatalf("旧撤销路由应跳转移除电脑页，状态码=%d Location=%q",
 			response.StatusCode, response.Header.Get("Location"))
 	}
 }

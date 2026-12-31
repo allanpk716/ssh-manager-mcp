@@ -262,7 +262,7 @@ func TestServerBatchLocationRequiresWriter(t *testing.T) {
 	clientHandler, clientCookie := newBatchLocationTestHandler(t, RoleClient, &stubTopologyWriter{})
 	page, status := serversGetStatus(t, clientHandler, clientCookie, "/ui/servers/batch/location?server=srv-a1&site=公司")
 	if status != http.StatusNotFound || strings.Contains(page, "确认批量设置地点") {
-		t.Fatalf("客户端只读角色不应访问批量设置地点：%d\n%s", status, page)
+		t.Fatalf("电脑只读角色不应访问批量设置地点：%d\n%s", status, page)
 	}
 
 	noWriterHandler, noWriterCookie := newBatchLocationTestHandler(t, RoleStandalone, nil)

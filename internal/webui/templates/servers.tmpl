@@ -95,7 +95,7 @@
 {{else}}
 <p class="server-card-context">{{if .SitePath}}{{.SitePath}}{{else}}地点未登记{{end}}{{if .NetworkNames}} · {{joinTags .NetworkNames}}{{end}}{{if gt .SameMachineCount 1}}<span class="same-machine-chip">同机 {{.SameMachineCount}} 个账号</span>{{end}}</p>
 {{if .AttentionReasons}}<div class="server-attention-tags" aria-label="需要注意的原因">{{range .AttentionReasons}}<span class="attention-reason-tag">{{reasonLabel .}}</span>{{end}}</div>{{end}}
-<p class="server-card-stats"><span>能看见 <strong>{{.ClientCount}}</strong> 个客户端</span><span><strong>{{.SecretCount}}</strong> 个机密项</span><span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span></p>
+{{if $.Caps.IsServer}}<p class="server-card-stats"><span><strong>{{.ClientCount}}</strong> 台电脑可用</span></p>{{else}}<p class="server-card-stats"><span>能看见 <strong>{{.ClientCount}}</strong> 个电脑</span><span><strong>{{.SecretCount}}</strong> 个机密项</span><span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span></p>{{end}}
 {{end}}
 {{if $.Caps.CanWrite}}{{if .ConnectionTest}}
 <p class="server-test-line {{if .ConnectionTest.Succeeded}}is-succeeded{{else}}is-failed{{end}}" data-server-connection-status>
@@ -179,7 +179,7 @@
 <h2 id="server-more-title">更多批量操作</h2>
 <p class="section-note">以下操作仍按已选服务器条目执行。</p>
 <div class="server-more-list">
-<button class="resource-card" type="button" data-batch-button="profiles"><span class="resource-copy"><strong>加入 profile</strong><small>把这批服务器加入指定的客户端 profile</small></span></button>
+<button class="resource-card" type="button" data-batch-button="profiles"><span class="resource-copy"><strong>加入权限分组</strong><small>把这批服务器加入指定的电脑权限分组</small></span></button>
 <button class="resource-card" type="button" data-batch-button="secrets"><span class="resource-copy"><strong>授权机密项</strong><small>选择要写入这些服务器的机密项</small></span></button>
 <button class="resource-card" type="button" data-batch-button="shares"><span class="resource-copy"><strong>授权共享存储</strong><small>让这些服务器可以挂载指定共享存储</small></span></button>
 </div>
@@ -193,7 +193,7 @@
 <p>已选服务器会带入下一页的共用勾选组件，确认后才写入授权。</p>
 {{if .ServerBatch.Profiles}}
 <section data-batch-panel="profiles">
-<h3>Profile</h3>
+<h3>权限分组</h3>
 <div class="row-list">
 {{range .ServerBatch.Profiles}}<a class="resource-card" href="{{.Path}}" data-batch-resource><span class="resource-copy"><strong>{{.Name}}</strong><small>加入选中的服务器</small></span></a>{{end}}
 </div>

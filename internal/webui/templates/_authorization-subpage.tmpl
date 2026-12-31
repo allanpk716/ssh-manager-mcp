@@ -1,6 +1,6 @@
 {{define "authorization-subpage"}}
 <nav class="segmented authorization-subpages" aria-label="授权子页">
-<a class="segment" href="/ui/authorization/profiles"{{if eq .Authorization.Subpage "profiles"}} aria-current="page"{{end}}>Profile</a>
+<a class="segment" href="/ui/authorization/profiles"{{if eq .Authorization.Subpage "profiles"}} aria-current="page"{{end}}>权限分组（Profile）</a>
 <a class="segment" href="/ui/authorization/secrets"{{if eq .Authorization.Subpage "secrets"}} aria-current="page"{{end}}>机密项</a>
 <a class="segment" href="/ui/authorization/shares"{{if eq .Authorization.Subpage "shares"}} aria-current="page"{{end}}>共享存储</a>
 </nav>

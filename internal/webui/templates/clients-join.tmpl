@@ -1,0 +1,51 @@
+{{define "content"}}
+<section class="client-join-page">
+<header class="assistant-header">
+<p class="assistant-kicker">电脑加入</p>
+<h1>让一台电脑加入</h1>
+<p>按下面三步做。电脑发出请求后，这里会自动显示批准卡片。</p>
+</header>
+
+<div class="standalone-steps client-join-steps">
+<article class="standalone-step current">
+<div class="standalone-step-heading"><span class="standalone-step-number">1</span><div><h3>下载 sshmgr</h3><p>在那台电脑上打开发布页，下载并运行它。</p></div></div>
+<a class="{{if .AccessPairings}}button-link{{else}}primary-button standalone-step-action{{end}}" href="https://github.com/allanpk716/ssh-manager-mcp/releases/latest" target="_blank" rel="noopener">打开下载页</a>
+</article>
+<article class="standalone-step">
+<div class="standalone-step-heading"><span class="standalone-step-number">2</span><div><h3>选择「加入已有的中心机」</h3><p>在那台电脑上运行 sshmgr，然后选这一项。</p></div></div>
+</article>
+<article class="standalone-step">
+<div class="standalone-step-heading"><span class="standalone-step-number">3</span><div><h3>回到这里批准</h3><p>看到电脑名、地址和 6 位数字都一样，再批准。</p></div></div>
+</article>
+</div>
+
+<div id="client-join-requests" hx-get="/ui/clients/join/requests" hx-trigger="every 2s" hx-swap="innerHTML">
+{{template "pairingRows" .}}
+</div>
+
+<section class="shared-card join-address-card">
+<h2>它自动找不到中心机时，复制这个加入地址给它</h2>
+{{with .ClientJoinAddress}}
+{{if .Unavailable}}
+<div class="operation-refusal"><p>{{.Unavailable}}</p></div>
+{{else}}
+<div class="standalone-example">
+<code id="join-address">{{.URL}}</code>
+<button type="button" class="copy-button" data-copy-target="join-address">复制</button>
+</div>
+{{if gt (len .OtherURLs) 0}}
+<details class="tech-details">
+<summary>其他地址</summary>
+<div class="tech-details-body">
+{{range .OtherURLs}}<div class="standalone-example"><code>{{.}}</code></div>{{end}}
+</div>
+</details>
+{{end}}
+{{if .LoopbackOnly}}
+<div class="operation-refusal"><p>这台中心机现在只允许本机连接，其他电脑连不上。请在中心机上重新运行 <code>sshmgr serve setup</code>，到询问是否允许局域网访问时选择允许。</p></div>
+{{end}}
+{{end}}
+{{end}}
+</section>
+</section>
+{{end}}

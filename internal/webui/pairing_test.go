@@ -24,17 +24,17 @@ func pairingTestStore() *stubAccessStore {
 				RemainingSeconds: 570, HasShortCode: true,
 			},
 			{
-				ID: "pair-foreign", Name: "陌生地址客户端", TargetURL: "https://203.0.113.9:7878",
+				ID: "pair-foreign", Name: "陌生地址电脑", TargetURL: "https://203.0.113.9:7878",
 				ShortCode: "271828", SourceAddress: "192.0.2.12", State: "pending",
 				ForeignTarget: true, RemainingSeconds: 540, HasShortCode: true,
 			},
 			{
-				ID: "pair-2", Name: "旧客户端", TargetURL: "https://192.0.2.20:7878",
+				ID: "pair-2", Name: "旧电脑", TargetURL: "https://192.0.2.20:7878",
 				SourceAddress: "192.0.2.10", State: "pending", ForeignTarget: true,
 				RemainingSeconds: 540,
 			},
 			{
-				ID: "pair-3", Name: "已批准客户端", TargetURL: "https://192.0.2.20:7878",
+				ID: "pair-3", Name: "已批准电脑", TargetURL: "https://192.0.2.20:7878",
 				ShortCode: "654321", SourceAddress: "192.0.2.11", ProfileName: "运维",
 				State: "approved", RemainingSeconds: 96, HasShortCode: true,
 			},
@@ -51,7 +51,7 @@ func newAuthorityForPairingTest(t *testing.T, store *stubAccessStore) (http.Hand
 		Now: func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	return handler, auth
 }
@@ -67,12 +67,12 @@ func TestAuthorityPairingListApprovesOnOneScreen(t *testing.T) {
 		t.Fatalf("配对页状态码=%d 页面：\n%s", page.StatusCode, body)
 	}
 	for _, want := range []string{
-		`<h2 class="pairing-instance">笔记本</h2>`,
-		`<span class="pairing-target">https://192.0.2.50:7878</span>`,
-		`<code class="pairing-short-code">314159</code>`,
+		`<h2 class="pairing-instance">笔记本 想加入</h2>`,
+		`<strong class="pairing-target">https://192.0.2.50:7878</strong>`,
+		`<code class="pairing-short-code">314 159</code>`,
 		`action="/ui/clients/pairing/pair-1/approve"`,
 		`name="profile"`, `name="compared"`,
-		"我已逐位比对三项一致", "剩余 570 秒",
+		"我已核对，三项都一样", "还剩 10 分钟",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("配对列表应包含 %q：\n%s", want, body)
@@ -83,7 +83,7 @@ func TestAuthorityPairingListApprovesOnOneScreen(t *testing.T) {
 	}
 
 	foreignArticle := body[strings.Index(body, "pair-foreign"):]
-	if !strings.Contains(foreignArticle, "这条请求连接的地址不是本机，也不在已登记的对外地址里") ||
+	if !strings.Contains(foreignArticle, "它连接的地址不是这台中心机") ||
 		!strings.Contains(foreignArticle, "serve.public_addresses") ||
 		strings.Contains(foreignArticle, "pair-foreign/approve") {
 		t.Fatalf("异常地址请求应只给拒绝并提示登记设置项：\n%s", foreignArticle)
@@ -137,14 +137,14 @@ func TestAuthorityPairingOldRoutesRedirectToClientArea(t *testing.T) {
 
 func TestAuthorityPairingListErrorKeepsProfileOnSamePage(t *testing.T) {
 	store := pairingTestStore()
-	store.approveErr = errors.New("必须先与客户端屏幕上的短认证码逐位比对一致，才能批准配对")
+	store.approveErr = errors.New("必须先与电脑屏幕上的短认证码逐位比对一致，才能批准配对")
 	handler, _ := newAuthorityForPairingTest(t, store)
 	cookie := authoritySuccessfulLogin(t, handler, "192.0.2.50:7879", "correct-password")
 	page := authorityGet(t, handler, "192.0.2.50:7879", "/ui/clients/pairing", cookie)
 	csrfToken := hiddenInputValue(t, readResponseBody(t, page), "csrf_token")
 
 	response := authorityPostForm(t, handler, "192.0.2.50:7879", "/ui/clients/pairing/pair-1/approve", url.Values{
-		"csrf_token": {csrfToken}, "profile": {"profile-dev"},
+		"csrf_token": {csrfToken}, "use_profile": {"1"}, "profile": {"profile-dev"},
 	}, cookie)
 	responseBody := readResponseBody(t, response)
 	if response.StatusCode != http.StatusConflict {
@@ -152,7 +152,7 @@ func TestAuthorityPairingListErrorKeepsProfileOnSamePage(t *testing.T) {
 	}
 	if !strings.Contains(responseBody, `value="profile-dev" selected`) ||
 		strings.Contains(responseBody, `name="compared" value="1" checked`) ||
-		!strings.Contains(responseBody, "必须先与客户端屏幕上的短认证码逐位比对一致") {
+		!strings.Contains(responseBody, "必须先与电脑屏幕上的短认证码逐位比对一致") {
 		t.Fatalf("失败后的配对列表应保留 profile 并显示错误：\n%s", responseBody)
 	}
 }
@@ -166,22 +166,22 @@ func TestAuthorityPairingApprovalAfterReverifyTimeoutSucceeds(t *testing.T) {
 	auth.now = auth.now.Add(6 * time.Minute)
 
 	approved := authorityPostForm(t, handler, "192.0.2.50:7879", "/ui/clients/pairing/pair-1/approve", url.Values{
-		"csrf_token": {csrfToken}, "profile": {"profile-dev"}, "compared": {"1"},
+		"csrf_token": {csrfToken}, "use_profile": {"1"}, "profile": {"profile-dev"}, "compared": {"1"},
 	}, cookie)
 	approvedBody := readResponseBody(t, approved)
-	if approved.StatusCode != http.StatusSeeOther || approved.Header.Get("Location") != "/ui/clients/pairing?done=approve" {
+	if approved.StatusCode != http.StatusSeeOther || approved.Header.Get("Location") != "/ui/clients/pairing/pair-1?done=approve" {
 		t.Fatalf("超过重新验证窗口仍应批准，状态码=%d 跳转=%q 页面：\n%s",
 			approved.StatusCode, approved.Header.Get("Location"), approvedBody)
 	}
-	if store.approvePairingID != "pair-1" || store.approveProfile != "profile-dev" || !store.approveCompared ||
+	if store.approveWithServerID != "pair-1" || store.approveProfile != "profile-dev" || !store.approveCompared ||
 		store.approveAllowForeign || store.approveSrc.RemoteAddress != "198.51.100.9" {
 		t.Fatalf("批准参数不正确：id=%q profile=%q compared=%v 命令行显式放行=%v source=%+v",
 			store.approvePairingID, store.approveProfile, store.approveCompared, store.approveAllowForeign, store.approveSrc)
 	}
 	result := authorityGet(t, handler, "192.0.2.50:7879", approved.Header.Get("Location"), cookie)
 	resultBody := readResponseBody(t, result)
-	if result.StatusCode != http.StatusOK || !strings.Contains(resultBody, "已批准配对请求") {
-		t.Fatalf("批准后列表应显示成功提示，状态码=%d 页面：\n%s", result.StatusCode, resultBody)
+	if result.StatusCode != http.StatusOK || !strings.Contains(resultBody, "已批准。等那台电脑完成后，这里会自动变成已加入。") {
+		t.Fatalf("批准后详情应显示等待提示，状态码=%d 页面：\n%s", result.StatusCode, resultBody)
 	}
 
 	rejected := authorityPostForm(t, handler, "192.0.2.50:7879", "/ui/clients/pairing/pair-2/reject", url.Values{
@@ -195,6 +195,19 @@ func TestAuthorityPairingApprovalAfterReverifyTimeoutSucceeds(t *testing.T) {
 	}
 }
 
+func TestAuthorityPairingDetailPollsApprovedRequest(t *testing.T) {
+	store := pairingTestStore()
+	handler, _ := newAuthorityForPairingTest(t, store)
+	cookie := authoritySuccessfulLogin(t, handler, "192.0.2.50:7879", "correct-password")
+
+	page := authorityGet(t, handler, "192.0.2.50:7879", "/ui/clients/pairing/pair-3", cookie)
+	body := readResponseBody(t, page)
+	if page.StatusCode != http.StatusOK || !strings.Contains(body, `hx-get="/ui/clients/pairing/pair-3"`) ||
+		!strings.Contains(body, `hx-trigger="every 2s"`) || !strings.Contains(body, "正在等 已批准电脑 完成…") {
+		t.Fatalf("批准后的详情页应每 2 秒检查完成状态，状态码=%d 页面：\n%s", page.StatusCode, body)
+	}
+}
+
 func TestAuthorityPairingForeignApprovalIsRefusedByBackend(t *testing.T) {
 	store := pairingTestStore()
 	store.approveErr = errors.New("配对声明目标不属于本机地址，Web UI 只能拒绝；建议拒绝")
@@ -204,14 +217,14 @@ func TestAuthorityPairingForeignApprovalIsRefusedByBackend(t *testing.T) {
 	csrfToken := hiddenInputValue(t, readResponseBody(t, page), "csrf_token")
 
 	response := authorityPostForm(t, handler, "192.0.2.50:7879", "/ui/clients/pairing/pair-foreign/approve", url.Values{
-		"csrf_token": {csrfToken}, "profile": {"profile-ops"}, "compared": {"1"}, "override": {"OVERRIDE"},
+		"csrf_token": {csrfToken}, "use_profile": {"1"}, "profile": {"profile-ops"}, "compared": {"1"}, "override": {"OVERRIDE"},
 	}, cookie)
 	responseBody := readResponseBody(t, response)
 	if response.StatusCode != http.StatusConflict || !strings.Contains(responseBody, "建议拒绝") {
 		t.Fatalf("异常地址批准应被后端拒绝，状态码=%d 页面：\n%s", response.StatusCode, responseBody)
 	}
-	if store.approvePairingID != "pair-foreign" || store.approveAllowForeign {
-		t.Fatalf("Web UI 后端不得显式放行异常地址：id=%q 显式放行=%v", store.approvePairingID, store.approveAllowForeign)
+	if store.approveWithServerID != "pair-foreign" || store.approveAllowForeign {
+		t.Fatalf("Web UI 后端不得显式放行异常地址：id=%q 显式放行=%v", store.approveWithServerID, store.approveAllowForeign)
 	}
 }
 

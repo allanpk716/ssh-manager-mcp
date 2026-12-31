@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// moreMenuAuthority 构造带各区域数据的权威端处理器，供“更多”菜单测试使用。
+// moreMenuAuthority 构造带各区域数据的中心机处理器，供“更多”菜单测试使用。
 func moreMenuAuthority(t *testing.T) http.Handler {
 	t.Helper()
 	handler, _, err := NewAuthority(Config{
@@ -40,7 +40,7 @@ func moreMenuAuthority(t *testing.T) http.Handler {
 		Port:         7879,
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	return handler
 }
@@ -61,18 +61,20 @@ func TestMoreMenuShowsGroupsSummariesAndAccountActions(t *testing.T) {
 	response := authorityGet(t, handler, "127.0.0.1:7879", "/ui/more/", cookie)
 	body := readResponseBody(t, response)
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>更多</h1>") {
-		t.Fatalf("权威端应打开“更多”菜单，状态码=%d 页面：\n%s", response.StatusCode, body)
+		t.Fatalf("中心机应打开“更多”菜单，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
-		"资产", "软件清单", "2 项需要处理", `/ui/software-inventory/`,
-		"地点与网络", "3 个地点 · 2 个网络", `/ui/more/locations-networks/`,
+		"常用", "备份", "最近备份：2027-01-15", `/ui/ops/backup`, "检查更新", `/ui/ops/update`,
+		"操作记录", `/ui/ops/audit`, "修改管理密码", `/ui/password`,
+		"下面这些刚开始用不到，可以先忽略。",
+		"权限与资源", "权限分组（Profile）", `/ui/authorization/profiles`,
+		"网络与软件", "软件清单", `/ui/software-inventory/`,
+		"地点与网络", `/ui/more/locations-networks/`,
 		"网络拓扑图", `/ui/topology/`,
-		"运维", "备份", "最近备份：2027-01-15", `/ui/ops/backup`,
-		"升级", `/ui/ops/update`, "设置", `/ui/ops/settings`, "审计日志", `/ui/ops/audit`,
-		"高级", "MCP 访问令牌", `/ui/ops/access-tokens`, "手动添加客户端", `/ui/ops/clients/new`,
-		"账号", "修改管理员口令", `/ui/password`,
-		`action="/ui/logout"`, "注销",
-		`action="/ui/logout-all"`, "注销全部会话",
+		"高级", "设置", `/ui/ops/settings`, "手动管理访问令牌", `/ui/ops/access-tokens`,
+		"手动添加电脑", `/ui/ops/clients/new`,
+		`action="/ui/logout"`, "退出登录",
+		`action="/ui/logout-all"`, "退出所有登录",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("“更多”菜单缺少 %q：\n%s", want, body)
@@ -116,7 +118,7 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 			t.Fatalf("单机“更多”菜单应显示 %q：\n%s", want, standaloneBody)
 		}
 	}
-	for _, hidden := range []string{"资产", "运维", "审计日志", "项需要处理", "手动添加客户端", "账号", "修改管理员口令", "注销全部会话"} {
+	for _, hidden := range []string{"资产", "运维", "审计日志", "项需要处理", "手动添加电脑", "账号", "修改管理密码", "注销全部会话"} {
 		if strings.Contains(standaloneBody, hidden) {
 			t.Fatalf("单机“更多”菜单不应显示 %q：\n%s", hidden, standaloneBody)
 		}
@@ -125,12 +127,12 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 	clientBody := standalone(RoleClient)
 	for _, want := range []string{"网络拓扑图", "仅查看", "客户端本机审计"} {
 		if !strings.Contains(clientBody, want) {
-			t.Fatalf("客户端“更多”菜单应显示 %q：\n%s", want, clientBody)
+			t.Fatalf("电脑“更多”菜单应显示 %q：\n%s", want, clientBody)
 		}
 	}
-	for _, hidden := range []string{"软件清单", "备份", "设置", "MCP 访问令牌", "修改管理员口令"} {
+	for _, hidden := range []string{"软件清单", "备份", "设置", "MCP 访问令牌", "修改管理密码"} {
 		if strings.Contains(clientBody, hidden) {
-			t.Fatalf("客户端“更多”菜单不应显示 %q：\n%s", hidden, clientBody)
+			t.Fatalf("电脑“更多”菜单不应显示 %q：\n%s", hidden, clientBody)
 		}
 	}
 }

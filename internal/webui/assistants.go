@@ -119,7 +119,7 @@ type AssistantResultView struct {
 	Rotated       bool
 }
 
-// registerAssistantRoutes 只在单机注册「AI 助手」页面；权威端与客户端的
+// registerAssistantRoutes 只在单机注册「AI 助手」页面；中心机与电脑的
 // 路由和导航保持不变。
 func (h *handler) registerAssistantRoutes() {
 	h.mux.HandleFunc("/ui/assistants", func(w http.ResponseWriter, r *http.Request) {
@@ -350,25 +350,8 @@ func (h *handler) handleAssistantCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	profileName := uniqueNameWithPrefix("AI 助手 · ", name, existingProfileNames)
 	source := AccessWriteSource{RemoteAddress: remoteIP(r)}
-	if err := h.cfg.Access.AddProfile(profileName, source); err != nil {
-		h.cleanupCreatedAssistantProfileByName(profileName, source)
-		h.renderAssistantCreateStoreError(w, r)
-		return
-	}
-	createdProfiles, err := h.cfg.Access.ListProfiles()
+	profileID, err := h.cfg.Access.AddProfile(profileName, source)
 	if err != nil {
-		h.cleanupCreatedAssistantProfileByName(profileName, source)
-		h.renderAssistantCreateStoreError(w, r)
-		return
-	}
-	var profileID string
-	for _, profile := range createdProfiles {
-		if profile.Name == profileName {
-			profileID = profile.ID
-			break
-		}
-	}
-	if profileID == "" {
 		h.cleanupCreatedAssistantProfileByName(profileName, source)
 		h.renderAssistantCreateStoreError(w, r)
 		return
