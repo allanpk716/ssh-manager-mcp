@@ -234,6 +234,12 @@ func TestJoinStatusStopsPollingAfterTerminalStates(t *testing.T) {
 		t.Fatalf("等待状态应显示标题并继续轮询：\n%s", waiting)
 	}
 
+	reopened := wizardGet(t, handler, cookie, joinPath)
+	if reopened.StatusCode != http.StatusSeeOther || reopened.Header.Get("Location") != joinWaitingPath {
+		t.Fatalf("等待时重新打开加入页应回到等待页：%d %s", reopened.StatusCode, reopened.Header.Get("Location"))
+	}
+	reopened.Body.Close()
+
 	joiner.status = JoinStatus{Phase: JoinPhaseApproved, SAS: "482913"}
 	approved := wizardPage(t, handler, cookie, joinStatusPath)
 	if !strings.Contains(approved, "核对数字") || strings.Contains(approved, `hx-get="/ui/join/status"`) {

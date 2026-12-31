@@ -182,6 +182,12 @@ func (h *handler) handleJoinPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := h.cfg.Joiner.JoinStatus()
+	switch status.Phase {
+	case JoinPhaseStarting, JoinPhaseWaiting, JoinPhaseApproved, JoinPhaseConfirming:
+		// 等批准时关掉页面再打开，要回到显示 6 位数字的页面。
+		http.Redirect(w, r, joinWaitingPath, http.StatusSeeOther)
+		return
+	}
 	if status.Phase == JoinPhaseNeedsReplace {
 		address := status.JoinAddress
 		if address == "" {
