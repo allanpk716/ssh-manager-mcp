@@ -3,7 +3,11 @@
 > 每个功能都先说它解决什么问题，再带你做一遍。**全都不设置，sshmgr 也能正常用**，遇到对应的麻烦再来看那一节。
 > 开始之前，先照着[单机版新手教程](./quickstart-single-machine.md)添加好服务器、连接好 AI 助手。
 
-<!-- 视频：单机版 -->
+也可以看视频，5 分 8 秒：
+
+https://github.com/user-attachments/assets/437f7b97-f650-40c5-941e-ff950abbb32a
+
+看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-tutorial.mp4)（16 MB）。
 
 有几台电脑共用一台中心机？看[高级功能教程 · 多台电脑共用版](./advanced-multi-machine.md)。
 

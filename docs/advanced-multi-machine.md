@@ -3,7 +3,11 @@
 > 规则、密钥、共享文件夹都只在中心机上设一次，每台电脑自动生效。
 > 开始之前，先照着[多台电脑共用新手教程](./quickstart-multi-machine.md)装好中心机，并让至少一台电脑加入。
 
-<!-- 视频：多台电脑共用版 -->
+也可以看视频，4 分 34 秒：
+
+https://github.com/user-attachments/assets/6975b073-422d-40c1-b955-8babb0302bea
+
+看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-server-tutorial.mp4)（15 MB）。
 
 只有一台电脑？看[高级功能教程 · 单机版](./advanced-single-machine.md)。
 

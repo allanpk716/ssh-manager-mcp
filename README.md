@@ -108,13 +108,13 @@ https://github.com/user-attachments/assets/080730b9-ffdd-4b04-a5dc-a71f4e05d2b7
 
 **只有一台电脑**，看[单机版高级教程](docs/advanced-single-machine.md)，或者看视频，5 分 8 秒：
 
-@@SOLO@@
+https://github.com/user-attachments/assets/437f7b97-f650-40c5-941e-ff950abbb32a
 
-**几台电脑共用中心机**，看[多台电脑共用高级教程](docs/advanced-multi-machine.md)，或者看视频，@@DUR@@：
+**几台电脑共用中心机**，看[多台电脑共用高级教程](docs/advanced-multi-machine.md)，或者看视频，4 分 34 秒：
 
-@@SERVER@@
+https://github.com/user-attachments/assets/6975b073-422d-40c1-b955-8babb0302bea
 
-看不清或打不开，可以下载 1080p 版：[单机版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-tutorial.mp4)（16 MB）、[多台电脑共用版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-server-tutorial.mp4)（@@MB@@ MB）。
+看不清或打不开，可以下载 1080p 版：[单机版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-tutorial.mp4)（16 MB）、[多台电脑共用版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-server-tutorial.mp4)（15 MB）。
 
 ## 使用前要知道的三件事
 
