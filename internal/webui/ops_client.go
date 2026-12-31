@@ -248,6 +248,12 @@ func plainClientErrorText(value string) string {
 	return value
 }
 
+// clientTechnicalDetailText keeps the original error text for the folded
+// technical-details area. The main prompt keeps using plainClientErrorText.
+func clientTechnicalDetailText(value string) string {
+	return strings.TrimSpace(value)
+}
+
 func clientSyncNeedsRejoin(err error) bool {
 	message := strings.ToLower(err.Error())
 	return strings.Contains(message, "quarantined") || strings.Contains(message, "revoked") ||

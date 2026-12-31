@@ -555,6 +555,33 @@ func TestJoinWaitingPageCoversClassifiedFailures(t *testing.T) {
 	}
 }
 
+func TestJoinNameUsedFailureExplainsTwoCases(t *testing.T) {
+	text := joinFailureTextForKind(JoinFailureNameUsed)
+	for _, want := range []string{
+		"如果就是这台电脑以前加入过",
+		"请管理员在中心机的「电脑」页移除旧的那台，再重新申请",
+		"如果是另一台电脑：换一个名字再申请",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("名字被用的提示缺少 %q：%q", want, text)
+		}
+	}
+}
+
+func TestJoinTechnicalDetailKeepsOriginalErrorText(t *testing.T) {
+	message := "pairing enroll: device name in use (419) — owner 在 broker 侧处理"
+	failure := JoinFailureForError(errors.New(message))
+	if failure.Kind != JoinFailureNameUsed {
+		t.Fatalf("同名错误应归类为名字被用，实际 %q", failure.Kind)
+	}
+	if failure.TechnicalDetail != message {
+		t.Fatalf("技术细节应保留原文：%q", failure.TechnicalDetail)
+	}
+	if detail := joinTechnicalDetail(nil); detail != "" {
+		t.Fatalf("空错误的技术细节应为空串，实际 %q", detail)
+	}
+}
+
 func readBody(t *testing.T, response *http.Response) string {
 	t.Helper()
 	body, err := io.ReadAll(response.Body)

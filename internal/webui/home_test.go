@@ -280,6 +280,32 @@ func TestServerHomeRecentChangesOmitUnmappedActions(t *testing.T) {
 	}
 }
 
+func TestServerHomeRecentChangesSkipNoiseAndFillLimit(t *testing.T) {
+	at := time.Date(2026, 12, 30, 17, 30, 0, 0, time.UTC)
+	rows := []OpsAuditRow{
+		{TS: at, Action: "device.add", Command: `{"name":"工作站"}`, Status: "ok"},
+		{TS: at.Add(-time.Second), Action: "pin-tofu", Command: `{"name":"web-1"}`, Status: "ok"},
+		{TS: at.Add(-2 * time.Second), Action: "server.add", Command: `{"name":"web-1"}`, Status: "ok"},
+		{TS: at.Add(-3 * time.Second), Action: "admin.login", Status: "ok"},
+		{TS: at.Add(-4 * time.Second), Action: "backup.create", Status: "ok"},
+		{TS: at.Add(-5 * time.Second), Action: "server.edit", Command: `{"name":"web-1"}`, Status: "ok"},
+		{TS: at.Add(-6 * time.Second), Action: "project.add", Command: `{"name":"Claude Code"}`, Status: "ok"},
+	}
+
+	changes := serverHomeRecentChanges(rows)
+	if len(changes) != 5 {
+		t.Fatalf("过滤背景记录后仍应显示 5 条，实际 %#v", changes)
+	}
+	for _, row := range changes {
+		if strings.Contains(row.Summary, "添加了机器") || strings.Contains(row.Summary, "首次记录了主机密钥指纹") {
+			t.Fatalf("中心机主页不应显示背景记录，实际 %#v", changes)
+		}
+	}
+	if changes[0].Summary != "添加了服务器 web-1" {
+		t.Fatalf("第一条最近变化应为 %q，实际 %#v", "添加了服务器 web-1", changes)
+	}
+}
+
 func TestClientHomePageIsReadOnlyAndUsesClientAudit(t *testing.T) {
 	handler, startup, err := New(Config{
 		Role:    RoleClient,

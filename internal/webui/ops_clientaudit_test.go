@@ -51,6 +51,11 @@ func TestOpsClientAuditPageReadsStartupInstance(t *testing.T) {
 	if !strings.Contains(body, `aria-label="一级导航"`) || !strings.Contains(body, `href="/ui/more/"`) {
 		t.Fatalf("电脑导航应显示更多标签：\n%s", body)
 	}
+	if !strings.Contains(body, `class="audit-table-scroll server-audit"`) ||
+		!strings.Contains(body, `<span class="audit-action-label">执行了命令</span>`) ||
+		!strings.Contains(body, `<small class="audit-action-code">exec</small>`) {
+		t.Fatalf("电脑本机审计页应有滚动容器与动作说明：\n%s", body)
+	}
 	if !strings.Contains(body, "laptop") {
 		t.Fatalf("本机审计页应显示当前实例名：\n%s", body)
 	}

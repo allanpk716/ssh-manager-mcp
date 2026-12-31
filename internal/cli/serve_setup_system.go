@@ -147,7 +147,7 @@ func defaultServeSetupConfigureWindowsFirewall(servePort, webUIPort int) (string
 		}
 	}
 	if windowsFirewallProfileIsPublic(currentProfile) {
-		return "当前网络是「公用」。Windows 防火墙规则只覆盖专用网络和家庭网络；如果需要在外部网络使用，请先把网络改为专用。", nil
+		return "注意：Windows 把现在的网络标成了「公用」，其他电脑会连不上这台中心机。请打开 Windows 的「设置 → 网络和 Internet」，点当前的连接，把网络类型改成「专用」。改完马上生效，不用重新安装。", nil
 	}
 	return "", nil
 }

@@ -747,7 +747,13 @@
 }
 
 .pairing-server-fieldset .assistant-server-choice {
+  min-width: 0;
   width: 100%;
+}
+
+.pairing-server-fieldset .assistant-server-choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pairing-form .primary-button {

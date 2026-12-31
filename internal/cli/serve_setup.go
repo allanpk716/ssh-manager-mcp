@@ -323,8 +323,8 @@ func runServeSetupMigration(output io.Writer, questions *serveSetupQuestions, op
 	}
 	migrate := opts.MigrateFromUser == "yes"
 	if opts.MigrateFromUser == "" {
-		if opts.Yes {
-			migrate = true
+		if opts.Yes || serverCount == 0 {
+			migrate = true // 一台服务器都没有时没什么可选的，直接沿用，不多问一句
 		} else {
 			migrate, err = questions.askYesNo(
 				fmt.Sprintf("发现这台电脑上已有 %d 台服务器的数据，搬到中心机继续用吗？[Y/n]", serverCount),
@@ -343,7 +343,11 @@ func runServeSetupMigration(output io.Writer, questions *serveSetupQuestions, op
 	if err != nil {
 		return 0, false, NewExitCodeError(1, fmt.Errorf("搬入单机数据失败，原数据已保留：%w", err))
 	}
-	writeServeSetupStep(output, 2, fmt.Sprintf("已把 %d 台服务器搬入中心机。", migrated))
+	if migrated == 0 {
+		writeServeSetupStep(output, 2, "已沿用这台电脑上原来的 sshmgr 数据（里面还没有服务器）。")
+	} else {
+		writeServeSetupStep(output, 2, fmt.Sprintf("已把 %d 台服务器搬入中心机。", migrated))
+	}
 	if fileReadableForSetup(userStore) || fileReadableForSetup(userMasterKey) {
 		fmt.Fprintln(output, "提示：新数据已校验通过，但旧文件没能全部删除。请稍后手动删除它们，避免继续使用旧的一份。")
 	}

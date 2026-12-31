@@ -274,8 +274,9 @@ func (j *clientUIJoiner) ConfirmJoin() (webui.JoinStatus, error) {
 	j.running = false
 	j.session = nil
 	j.endRequestLocked(requestID)
+	finished := j.state
 	j.mutex.Unlock()
-	return j.state, nil
+	return finished, nil
 }
 
 // CancelJoin stops the in-flight request. The old local authorization is not

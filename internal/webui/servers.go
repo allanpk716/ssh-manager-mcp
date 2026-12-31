@@ -95,6 +95,13 @@ func standaloneAttentionReasons(reasons []string) []string {
 	return out
 }
 
+// isNoRoleAttentionReason 同时识别注意原因代号和页面文案。电脑的本地数据
+// 来源会提前把代号换成文案；这里两种都认，避免只读页面提示只有中心机能
+// 补全的信息。
+func isNoRoleAttentionReason(reason string) bool {
+	return reason == models.ReasonNoRole || reason == attentionReasonLabel(models.ReasonNoRole)
+}
+
 // standaloneListEntryAttentionReasons 在过滤「未填用途」之外，把最近一次
 // 连接测试失败也计入单机列表的注意原因。
 func standaloneListEntryAttentionReasons(
@@ -115,7 +122,7 @@ func serverEditionListEntryAttentionReasons(
 ) []string {
 	out := make([]string, 0, len(reasons)+1)
 	for _, reason := range reasons {
-		if !hasTopology && reason == models.ReasonNoRole {
+		if !hasTopology && isNoRoleAttentionReason(reason) {
 			continue
 		}
 		out = append(out, reason)

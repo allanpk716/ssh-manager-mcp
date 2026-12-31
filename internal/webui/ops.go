@@ -102,6 +102,28 @@ func (r OpsAuditRow) CommandDisplay() string {
 	return r.Command
 }
 
+// auditActionText 返回操作记录页的中文动作说明。权限分组说明不带括号里的
+// 英文名，避免主表格出现额外术语。
+func auditActionText(action string) (string, bool) {
+	label, ok := homeAuditActionText[action]
+	if !ok {
+		return "", false
+	}
+	return strings.TrimSuffix(label, "（Profile）"), true
+}
+
+// ActionLabel 返回操作记录页的中文动作说明；没有说明时模板直接显示原动作名。
+func (r OpsAuditRow) ActionLabel() string {
+	label, _ := auditActionText(r.Action)
+	return label
+}
+
+// HasActionLabel 报告这个动作是否有中文说明。
+func (r OpsAuditRow) HasActionLabel() bool {
+	_, ok := auditActionText(r.Action)
+	return ok
+}
+
 // OpsStore 是 Web UI 读取页面运维能力的唯一入口。单机与中心机由运维模块
 // 适配实现；处理器测试用桩，本包不接触数据库结构和文件布局。中心机重启
 // 服务是单独的响应结束调度能力，通过 Config.ServiceRestart 显式注入。

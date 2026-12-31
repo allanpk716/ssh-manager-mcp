@@ -146,7 +146,7 @@ func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) 
 		view.NeedsRejoin = true
 		view.RejoinTitle, view.RejoinDetail = title, detail
 		if view.TechnicalDetail == "" {
-			view.TechnicalDetail = plainClientErrorText(status.ReadError)
+			view.TechnicalDetail = clientTechnicalDetailText(status.ReadError)
 		}
 	}
 	agentTried := false
@@ -740,6 +740,9 @@ func serverHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 	drafts := make([]homeRecentDraft, 0, len(rows))
 	groupsByName := make(map[string]*homeJoinAuditGroup)
 	for _, row := range rows {
+		if serverHomeNoiseAuditAction(row.Action) {
+			continue
+		}
 		// 连接 AI 助手时自动建的权限分组不单独列出，已有「连接了 AI 助手」一条。
 		if strings.HasPrefix(row.Action, "profile.") && strings.HasPrefix(auditSummaryName(row.Command), "AI 助手 · ") {
 			continue
@@ -786,9 +789,22 @@ func serverHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 		}
 		if len(changes) < 5 {
 			changes = append(changes, change)
+		} else {
+			break
 		}
 	}
 	return changes
+}
+
+// serverHomeNoiseAuditAction 判断中心机主页不需要展示的背景记录。操作记
+// 录页不受这个过滤影响，仍显示完整记录。
+func serverHomeNoiseAuditAction(action string) bool {
+	switch action {
+	case "device.add", "pin-tofu":
+		return true
+	default:
+		return false
+	}
 }
 
 func standaloneHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {

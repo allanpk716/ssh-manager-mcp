@@ -172,6 +172,14 @@ func TestClientInstanceSwitchChangesServerListOnlyForItsSession(t *testing.T) {
 	}
 }
 
+func TestPlainClientErrorTextStillUsesPlainWords(t *testing.T) {
+	got := plainClientErrorText("客户端实例的权威端快照配对失败")
+	want := "这台电脑的中心机本地数据加入失败"
+	if got != want {
+		t.Fatalf("主提示应继续使用普通话，实际 %q，应为 %q", got, want)
+	}
+}
+
 func TestClientPagesUseSessionInstance(t *testing.T) {
 	ops := &stubClientOpsStore{stubOpsStore: &stubOpsStore{}}
 	handler, startup, err := New(Config{
