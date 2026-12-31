@@ -43,7 +43,7 @@ func TestClientHomeShowsConnectionServersAndAssistantStep(t *testing.T) {
 	page := getWithCookie(t, handler, cookie, "/ui/")
 
 	for _, want := range []string{
-		"已加入中心机", "192.0.2.10:7878", "laptop", "5 分钟前", "立即更新",
+		"已加入中心机", "192.0.2.10:7878", "laptop", "5 分钟前", "立即同步",
 		"还差一步：连接 AI 助手", "能用的服务器", "web",
 		">AI 助手<", ">更多<",
 	} {

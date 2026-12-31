@@ -484,7 +484,7 @@ func joinFailureTextForKind(kind JoinFailureKind) string {
 	case JoinFailureBusy:
 		return "中心机现在太忙。请等一分钟，然后点「重新申请加入」。"
 	case JoinFailureWriteInterrupted:
-		return "加入的最后一步中断了。凭据可能已经保存。请重新运行 sshmgr ui，打开主页后点「立即更新」。"
+		return "加入的最后一步中断了。凭据可能已经保存。请重新运行 sshmgr ui，打开主页后点「立即同步」。"
 	case JoinFailureCanceled:
 		return "这次申请已经取消。需要加入时请重新申请。"
 	default:

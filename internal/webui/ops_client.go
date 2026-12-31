@@ -161,7 +161,7 @@ func (h *handler) handleOpsClientInstance(w http.ResponseWriter, r *http.Request
 	http.Redirect(w, r, opsClientPath, http.StatusSeeOther)
 }
 
-// handleOpsClientSync 处理立即更新，并回到来源页面。
+// handleOpsClientSync 处理立即同步，并回到来源页面。
 func (h *handler) handleOpsClientSync(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != opsClientSyncPath || h.cfg.Role != RoleClient || h.cfg.Ops == nil ||
 		!h.caps.CanUseClientOps {
@@ -169,13 +169,13 @@ func (h *handler) handleOpsClientSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "立即更新只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "立即同步只接受 POST 请求。")
 		return
 	}
 	instance := h.requestClientInstance(r)
 	status, err := h.cfg.Ops.SyncClient(instance, remoteIP(r))
 	if err != nil {
-		message := "立即更新失败，请稍后重试。"
+		message := "立即同步失败，请稍后重试。"
 		var syncErr *OpsClientSyncError
 		if asOpsClientSyncError(err, &syncErr) {
 			message = plainClientErrorText(syncErr.Text())
