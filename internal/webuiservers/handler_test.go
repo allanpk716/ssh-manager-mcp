@@ -734,8 +734,8 @@ func TestHandlerCompleteValidationErrorUsesPageText(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("补全校验失败状态码 = %d，应为 400：\n%s", resp.StatusCode, body)
 	}
-	// 随机令牌按 base64url 编码，可能恰好含「--」；检查命令行参数名前先去掉它。
-	if !strings.Contains(body, "已有登录凭据") || strings.Contains(strings.ReplaceAll(body, token, ""), "--") {
+	// 随机令牌和服务器编号按 base64url 编码，可能恰好含「--」；检查命令行参数名前先去掉它们。
+	if !strings.Contains(body, "已有登录凭据") || strings.Contains(strings.NewReplacer(token, "", id, "").Replace(body), "--") {
 		t.Fatalf("补全提示应面向页面：\n%s", body)
 	}
 	if !strings.Contains(body, `value="页面说明"`) {

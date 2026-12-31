@@ -230,6 +230,10 @@ func TestMaskingBackgroundUsesNewValueOnlyForLaterWrites(t *testing.T) {
 	<-firstWritten
 	first := readBackgroundOutput(t, env.client, start.TaskID, 0, 0, "text")
 	placeholder := "{{sshmgr-secret:" + secretName + "}}"
+	// 远端写出后，输出要稍后才到达；等到收全再比较。
+	for deadline := time.Now().Add(5 * time.Second); first.Stdout != prefix+placeholder && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		first = readBackgroundOutput(t, env.client, start.TaskID, 0, 0, "text")
+	}
 	if first.Stdout != prefix+placeholder {
 		t.Fatalf("first read = %q, want %q", first.Stdout, prefix+placeholder)
 	}

@@ -95,6 +95,7 @@ func TestSchedulerExecuteRoundDueDevices(t *testing.T) {
 	scheduler, st := newScheduleFixture(t, now, "工作站", "备用机", "新机器")
 	collectSuccessAtTime(t, st, "工作站", now.Add(-25*time.Hour))
 	collectSuccessAtTime(t, st, "新机器", now.Add(-time.Hour))
+	scheduler.Concurrency = 1 // 并行采集时先后不定，逐台执行才能断言顺序
 	fake := &fakeCollect{}
 	scheduler.Collect = fake.fn()
 
