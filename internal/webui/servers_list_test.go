@@ -534,3 +534,48 @@ func TestServerListClientRoleWithoutTopologyHidesEmptyMetadata(t *testing.T) {
 		}
 	}
 }
+
+// 电脑本地数据来源会把注意原因提前换成页面文案。这里按真实输入形状渲
+// 染整页，确认「未设角色」不会漏到只读列表。
+func TestServerListClientRoleFiltersNoRoleDisplayLabel(t *testing.T) {
+	store := newStubServerStore()
+	store.rows = []ServerListEntry{
+		{
+			ID: "srv-local", Name: "local-data", User: "root", Host: "192.0.2.12", Port: 22,
+			AttentionReasons: []string{"未挂凭据", "未设角色"},
+		},
+		{ID: "srv-role-only", Name: "role-only", User: "root", Host: "192.0.2.13", Port: 22,
+			AttentionReasons: []string{"未设角色"}},
+	}
+	handler, startup, err := New(Config{
+		Role: RoleClient, Servers: store, Topology: &stubTopologySource{data: &TopologyData{}},
+		Access: &stubAccessStore{}, VersionHint: func() string { return "" }, Port: 18080,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := exchangeStartupTokenForCookie(t, handler, startup)
+	page := serversGet(t, handler, cookie, "/ui/servers/")
+	if !strings.Contains(page, "未挂凭据") || !strings.Contains(page, "local-data") {
+		t.Fatalf("电脑服务器列表应显示服务器与仍需中心机处理的凭据提示：\n%s", page)
+	}
+	if strings.Contains(page, "未设角色") || strings.Contains(page, `>local-data 未设角色<`) {
+		t.Fatalf("电脑服务器列表不应显示只有中心机能补全的「未设角色」：\n%s", page)
+	}
+
+	fragmentRequest := httptest.NewRequest(http.MethodGet, "/ui/servers/", nil)
+	fragmentRequest.Host = "127.0.0.1:18080"
+	fragmentRequest.Header.Set("HX-Request", "true")
+	fragmentRequest.AddCookie(cookie)
+	fragmentRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(fragmentRecorder, fragmentRequest)
+	fragment := readResponseBody(t, fragmentRecorder.Result())
+	if strings.Contains(fragment, "未设角色") {
+		t.Fatalf("电脑服务器列表片段不应显示「未设角色」：\n%s", fragment)
+	}
+
+	attention := serversGet(t, handler, cookie, "/ui/servers/?attention=1")
+	if !strings.Contains(attention, "local-data") || strings.Contains(attention, "role-only") {
+		t.Fatalf("只看需要注意时不应把仅缺用途的服务器计入：\n%s", attention)
+	}
+}

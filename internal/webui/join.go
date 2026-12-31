@@ -533,7 +533,7 @@ func joinFailureTextForKind(kind JoinFailureKind) string {
 	case JoinFailureConnection:
 		return "连不上中心机。请检查地址有没有抄错、防火墙有没有放行，然后点「重新申请加入」。"
 	case JoinFailureNameUsed:
-		return "这个名字已经被另一台电脑用了。请点「换个名字再申请」，先改名字；或者请管理员在中心机的「电脑」页移除旧的那台。"
+		return "这个名字已经被用了。如果就是这台电脑以前加入过：请管理员在中心机的「电脑」页移除旧的那台，再重新申请。如果是另一台电脑：换一个名字再申请。"
 	case JoinFailureEnded:
 		return "这次申请被拒绝或已经过期。请回到上一页重新申请。"
 	case JoinFailureTimeout:
@@ -565,16 +565,5 @@ func joinTechnicalDetail(err error) string {
 	if err == nil {
 		return ""
 	}
-	detail := strings.TrimSpace(err.Error())
-	replacements := [][2]string{
-		{"SAS", "6 位数字"},
-		{"broker", "中心机"},
-		{"TOFU", "未验证连接"},
-		{"instance", "电脑名"},
-		{"快照", "本地数据"},
-	}
-	for _, replacement := range replacements {
-		detail = strings.ReplaceAll(detail, replacement[0], replacement[1])
-	}
-	return detail
+	return strings.TrimSpace(err.Error())
 }

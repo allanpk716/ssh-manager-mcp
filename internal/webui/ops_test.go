@@ -204,8 +204,8 @@ func TestOpsAuditPageFiltersAndOlderLink(t *testing.T) {
 		t.Fatalf("审计页传给窄接口的过滤条件不符：%+v", got)
 	}
 
-	if strings.Count(body, "<tr class=\"audit-row\">") != 100 {
-		t.Fatalf("审计页每页应显示 100 行，页面行数不符：\n%s", body)
+	if rowCount := strings.Count(body, "<tr class=\"audit-row\">"); rowCount != 100 {
+		t.Fatalf("审计页每页应显示 100 行，实际 %d 行：\n%s", rowCount, body)
 	}
 	match := regexp.MustCompile(`<a class="older-audit" href="([^"]+)"`).FindStringSubmatch(body)
 	if match == nil {
@@ -253,6 +253,9 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 		{ID: 3, TS: auditTime, Action: "admin.login", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
 		{ID: 2, Action: "admin.login_fail", Status: "error", Source: "web_ui", SourceIP: "198.51.100.9"},
 		{ID: 1, Action: "admin.lockout", Status: "blocked", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 5, Action: "device.add", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 4, Action: "pin-tofu", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 0, Action: "future.action", Status: "ok", Source: "web_ui"},
 	}
 	authority, _, err := NewAuthority(Config{
 		Role: RoleServer, Servers: &stubServerSource{}, Access: &stubAccessStore{}, Ops: &stubOpsStore{rows: opsRows},
@@ -267,7 +270,7 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 	if authorityPage.StatusCode != http.StatusOK || !strings.Contains(authorityBody, "<h1>操作记录</h1>") {
 		t.Fatalf("中心机应打开审计页，状态码=%d 页面：\n%s", authorityPage.StatusCode, authorityBody)
 	}
-	if !strings.Contains(authorityBody, `class="audit-table-scroll"`) {
+	if !strings.Contains(authorityBody, `class="audit-table-scroll server-audit"`) {
 		t.Fatalf("操作记录表格应有自己的横向滚动容器：\n%s", authorityBody)
 	}
 	if !strings.Contains(authorityBody, auditTime.Local().Format("2006-01-02 15:04:05")) {
@@ -276,9 +279,21 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 	if !strings.Contains(authorityBody, `aria-label="一级导航"`) || !strings.Contains(authorityBody, `>更多<`) {
 		t.Fatalf("中心机导航应显示更多标签：\n%s", authorityBody)
 	}
-	for _, action := range []string{"admin.login", "admin.login_fail", "admin.lockout"} {
+	for _, action := range []string{
+		"admin.login", "admin.login_fail", "admin.lockout", "device.add", "pin-tofu", "future.action",
+	} {
 		if !strings.Contains(authorityBody, action) || !strings.Contains(authorityBody, "198.51.100.9") {
 			t.Fatalf("中心机审计页应显示 %s 与来源地址：\n%s", action, authorityBody)
+		}
+	}
+	for _, want := range []string{
+		`<span class="audit-action-label">管理登录失败</span>`,
+		`<small class="audit-action-code">admin.login_fail</small>`,
+		`<td class="audit-action">future.action</td>`,
+		`<td class="audit-summary">—</td>`,
+	} {
+		if !strings.Contains(authorityBody, want) {
+			t.Fatalf("操作记录动作列缺少 %q：\n%s", want, authorityBody)
 		}
 	}
 

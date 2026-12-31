@@ -14,7 +14,7 @@ func (failingClientServerSource) Servers(string) ([]ServerRow, error) {
 }
 
 func (failingClientServerSource) ServerList(string, bool) ([]ServerListEntry, error) {
-	return nil, errors.New("cache quarantined by server rejection")
+	return nil, errors.New("cache quarantined by server rejection; owner 在 broker 侧处理")
 }
 
 func (failingClientServerSource) ServerDetail(string, string) (*ServerDetailView, error) {
@@ -69,7 +69,7 @@ func TestClientHomeShowsConnectionServersAndAssistantStep(t *testing.T) {
 func TestClientHomeQuarantineShowsRejoinInsteadOfErrorPage(t *testing.T) {
 	ops := &stubClientOpsStore{stubOpsStore: &stubOpsStore{}}
 	ops.statusFunc = func(string) (OpsClientStatus, error) {
-		return OpsClientStatus{}, errors.New("cache quarantined by server rejection")
+		return OpsClientStatus{}, errors.New("cache quarantined by server rejection; owner 在 broker 侧处理")
 	}
 	handler, startup, err := New(Config{
 		Role: RoleClient, Port: 18080, Servers: failingClientServerSource{}, Ops: ops,
@@ -82,7 +82,7 @@ func TestClientHomeQuarantineShowsRejoinInsteadOfErrorPage(t *testing.T) {
 	response.Body.Close()
 	page := getWithCookie(t, handler, cookie, "/ui/")
 	for _, want := range []string{
-		"中心机已经不承认这台电脑了。", "重新加入", "技术细节",
+		"中心机已经不承认这台电脑了。", "重新加入", "技术细节", "owner 在 broker 侧处理",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("隔离后的主页应包含 %q：\n%s", want, page)
@@ -92,6 +92,9 @@ func TestClientHomeQuarantineShowsRejoinInsteadOfErrorPage(t *testing.T) {
 		if strings.Contains(page, banned) {
 			t.Fatalf("需要重新加入时主页不应显示 %q：\n%s", banned, page)
 		}
+	}
+	if strings.Contains(page, "owner 在 中心机 侧") {
+		t.Fatalf("技术细节应保留原文，不应做词语替换：\n%s", page)
 	}
 	if strings.Contains(page, "读取主页数据失败") {
 		t.Fatalf("隔离后的主页不应是错误页：\n%s", page)

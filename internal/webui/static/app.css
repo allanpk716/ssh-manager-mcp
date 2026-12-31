@@ -548,6 +548,27 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+.server-audit .audit-table th,
+.server-audit .audit-table td {
+  white-space: nowrap;
+}
+
+.server-audit .audit-table .audit-summary {
+  min-width: 20rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.server-audit .audit-action-label,
+.server-audit .audit-action-code {
+  display: block;
+}
+
+.server-audit .audit-action-code {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
 .secret-matrix-table th {
   white-space: nowrap;
 }
@@ -848,10 +869,10 @@ h1 {
 }
 
 .pairing-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-medium);
+  align-items: stretch;
   margin-top: var(--space-medium);
 }
 
@@ -880,9 +901,19 @@ h1 {
   line-height: 1.6;
 }
 
-.pairing-form,
-.pairing-reject-form {
-  align-items: flex-start;
+.pairing-actions > form {
+  min-width: 0;
+  width: 100%;
+}
+
+.pairing-actions > .pairing-reject-form:not(:has(button)) {
+  display: none;
+}
+
+.pairing-form {
+  display: grid;
+  gap: 12px;
+  align-items: stretch;
 }
 
 .pairing-form select,

@@ -323,9 +323,14 @@ func (h *handler) renderServerDetailPageView(
 	w http.ResponseWriter, r *http.Request, detail *ServerDetailView,
 	options serverDetailRenderOptions,
 ) {
-	if h.cfg.Role == RoleServer {
+	switch h.cfg.Role {
+	case RoleServer:
 		detail.AttentionReasons = serverEditionListEntryAttentionReasons(
 			detail.AttentionReasons, detail.ConnectionTest, h.serverHasRegisteredTopology(r),
+		)
+	case RoleClient:
+		detail.AttentionReasons = serverEditionListEntryAttentionReasons(
+			detail.AttentionReasons, detail.ConnectionTest, false,
 		)
 	}
 	drawer := options.drawer
