@@ -129,6 +129,7 @@ type pageData struct {
 	AccessProjectNotice               string
 	AccessProjectFormName             string
 	Clients                           []ClientSummary
+	ClientServers                     *ClientServerEditView
 	ClientPendingPairingCount         int
 	Client                            *ClientDetail
 	ClientProfilePreview              *ClientProfilePreview
@@ -158,50 +159,57 @@ type pageData struct {
 	AccessPairings                    []AccessPairingSummary
 	AccessPairing                     *AccessPairingSummary
 	AccessPairingForm                 AccessPairingForm
-	AccessPairingNotice               string
-	AccessPairingSuccess              bool
-	OpsAuditRows                      []OpsAuditRow
-	OpsAuditFilter                    OpsAuditFilterView
-	OpsAuditHasMore                   bool
-	OpsAuditOlderPath                 string
-	OpsBackupStatus                   *OpsBackupStatus
-	OpsBackupFlash                    *OpsBackupFlash
-	OpsBackupConfigForm               *OpsBackupConfigForm
-	OpsSettings                       []OpsSetting
-	OpsSettingForm                    OpsSettingForm
-	OpsRole                           OpsRole
-	OpsClientAuditRows                []OpsAuditRow
-	OpsClientInstance                 string
-	OpsClientStatus                   *OpsClientStatus
-	OpsClientInstances                []OpsClientInstance
-	OpsClientNotice                   string
-	OpsClientError                    string
-	OpsUpdate                         *OpsUpdateStatus
-	OpsUpdateResult                   *OpsUpdateApplyResult
-	OpsUpdateError                    *OpsUpdateError
-	OpsUpdateRestarting               bool
-	OpsUpgradeServerError             *InitializationErrorView
-	OpsUpgradeServerSuccess           bool
-	ErrorTitle                        string
-	ErrorMessage                      string
-	AdminPasswordSet                  bool
-	CertificateFingerprint            string
-	LoginError                        string
-	LockRemaining                     time.Duration
-	NextPath                          string
-	InitializationError               *InitializationErrorView
-	InitializationMasterKeyPath       string
-	InitializationSteps               []InitializationStepView
-	InitializationInstallNotice       string
-	InitializationInstallCommand      string
-	InitializationServeAddresses      []InitializationServeAddressView
-	InitializationNeedsManualListen   bool
-	ClientGuideLines                  []string
+	PairingServers                    []ServerRow
+	ClientJoinAddress                 *JoinAddressView
+	// PairingDetail 标记当前渲染的是单条配对请求详情，等待电脑完成时
+	// 由模板挂上每 2 秒的局部刷新。
+	PairingDetail                   bool
+	AccessPairingNotice             string
+	AccessPairingSuccess            bool
+	OpsAuditRows                    []OpsAuditRow
+	OpsAuditFilter                  OpsAuditFilterView
+	OpsAuditHasMore                 bool
+	OpsAuditOlderPath               string
+	OpsBackupStatus                 *OpsBackupStatus
+	OpsBackupFlash                  *OpsBackupFlash
+	OpsBackupConfigForm             *OpsBackupConfigForm
+	OpsSettings                     []OpsSetting
+	OpsSettingForm                  OpsSettingForm
+	OpsRole                         OpsRole
+	OpsClientAuditRows              []OpsAuditRow
+	OpsClientInstance               string
+	OpsClientStatus                 *OpsClientStatus
+	OpsClientInstances              []OpsClientInstance
+	OpsClientNotice                 string
+	OpsClientError                  string
+	OpsUpdate                       *OpsUpdateStatus
+	OpsUpdateResult                 *OpsUpdateApplyResult
+	OpsUpdateError                  *OpsUpdateError
+	OpsUpdateRestarting             bool
+	OpsUpgradeServerError           *InitializationErrorView
+	OpsUpgradeServerSuccess         bool
+	ErrorTitle                      string
+	ErrorMessage                    string
+	AdminPasswordSet                bool
+	CertificateFingerprint          string
+	LoginError                      string
+	LockRemaining                   time.Duration
+	NextPath                        string
+	InitializationError             *InitializationErrorView
+	InitializationMasterKeyPath     string
+	InitializationSteps             []InitializationStepView
+	InitializationInstallNotice     string
+	InitializationInstallCommand    string
+	InitializationServeAddresses    []InitializationServeAddressView
+	InitializationNeedsManualListen bool
+	ClientGuideLines                []string
 	// TopologyPage 控制页面外壳是否加载拓扑图专用的脚本与样式；只有
 	// 网络拓扑页为真。
 	TopologyPage bool
 	// NavCurrent 标记一级导航中的当前区域；空串时按请求路径推导。
 	NavCurrent string
+	// IsFragment 标记这次渲染是局部刷新片段；模板据此决定是否携带轮询。
+	IsFragment bool
 	Home       *homeView
 	// Authorization 承载「授权」标签三个子页与共用服务器勾选组件的数据。
 	Authorization     *authorizationPage
@@ -224,7 +232,11 @@ func (h *handler) renderPage(w http.ResponseWriter, r *http.Request, status int,
 	}
 	if data.NavCurrent == "" {
 		data.NavCurrent = navigationArea(r.URL.Path)
+		if h.cfg.Role == RoleServer && data.NavCurrent == "authorization" {
+			data.NavCurrent = "more"
+		}
 	}
+	data.IsFragment = isFragmentRequest(r)
 	h.writePage(w, r, status, page, data)
 }
 
@@ -264,7 +276,7 @@ var pageFuncs = template.FuncMap{
 	// reasonLabel 供列表把每个注意原因渲染成独立标签；文案与 joinReasons
 	// 共用同一个代号映射，避免两处文案漂移。
 	"reasonLabel": attentionReasonLabel,
-	// firstLine 只取多行备注的首行；客户端详情的授权资源列表用它控制
+	// firstLine 只取多行备注的首行；电脑详情的授权资源列表用它控制
 	// 每张卡的高度，完整备注仍在各详情页展示。
 	"firstLine": func(value string) string {
 		if index := strings.IndexAny(value, "\r\n"); index >= 0 {

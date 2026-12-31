@@ -145,12 +145,12 @@ func (h *handler) handleAuthorizationShareRoutes(w http.ResponseWriter, r *http.
 
 func (h *handler) handleAuthorizationProfiles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "Profile 子页只接受 GET 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "权限分组（Profile）子页只接受 GET 请求。")
 		return
 	}
 	profiles, clients, err := h.authorizationProfilesAndClients()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取 Profile 失败", "读取 Profile 与客户端失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组失败", "读取权限分组与电脑失败，请稍后重试。")
 		return
 	}
 	cards := make([]authorizationProfileCard, 0, len(profiles))
@@ -162,7 +162,7 @@ func (h *handler) handleAuthorizationProfiles(w http.ResponseWriter, r *http.Req
 			SelectionPath: authorizationProfilesPath + "/" + profile.ID + authorizationServersSuffix,
 		})
 	}
-	h.renderAuthorizationPage(w, r, http.StatusOK, "authorization-profiles.tmpl", "Profile", &authorizationPage{
+	h.renderAuthorizationPage(w, r, http.StatusOK, "authorization-profiles.tmpl", "权限分组（Profile）", &authorizationPage{
 		Subpage: "profiles", Profiles: cards,
 		Flash: h.takeAccessFlash(r), DeleteRefusal: h.takeAuthorizationRefusal(r),
 		DeleteReverifyID: strings.TrimSpace(r.URL.Query().Get("reverify_delete")),
@@ -171,25 +171,25 @@ func (h *handler) handleAuthorizationProfiles(w http.ResponseWriter, r *http.Req
 
 func (h *handler) handleAuthorizationProfileDetail(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "Profile 详情只接受 GET 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "权限分组（Profile）详情只接受 GET 请求。")
 		return
 	}
 	profile, err := h.accessProfileByID(id)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取 Profile 失败", "读取 Profile 失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组失败", "读取权限分组失败，请稍后重试。")
 		return
 	}
 	if profile == nil {
-		h.renderError(w, r, http.StatusNotFound, "Profile 不存在", "请求的 Profile 不存在。")
+		h.renderError(w, r, http.StatusNotFound, "权限分组（Profile）不存在", "请求的权限分组不存在。")
 		return
 	}
 	_, clients, err := h.authorizationProfilesAndClients()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取客户端失败", "读取客户端失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取电脑失败", "读取电脑失败，请稍后重试。")
 		return
 	}
 	detail := &authorizationDetail{
-		Kind: authorizationResourceKindProfile, KindLabel: "Profile", ID: profile.ID, Name: profile.Name,
+		Kind: authorizationResourceKindProfile, KindLabel: "权限分组（Profile）", ID: profile.ID, Name: profile.Name,
 		Servers:       profile.Servers,
 		SelectionPath: authorizationProfilesPath + "/" + profile.ID + authorizationServersSuffix,
 		CanAdjust:     true,
@@ -404,7 +404,7 @@ func (h *handler) renderProfileSelectionConfirm(
 ) {
 	resource, servers, profiles, _, err := h.serverSelectionSources(r, authorizationResourceKindProfile, id)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "生成授权确认页失败", "读取 Profile 失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "生成授权确认页失败", "读取权限分组失败，请稍后重试。")
 		return
 	}
 	current := resourceRefs(resource.CurrentServerIDs, servers)
@@ -637,7 +637,7 @@ func (h *handler) renderAuthorizationPage(
 	h.renderPage(w, r, status, page, pageData{Title: title, Authorization: view})
 }
 
-// setAuthorizationRefusal 保存删除 Profile 被拒绝的一次性提示；重定向到
+// setAuthorizationRefusal 保存删除权限分组 被拒绝的一次性提示；重定向到
 // 新列表后由 takeAuthorizationRefusal 取出显示。
 func (h *handler) setAuthorizationRefusal(r *http.Request, refusal *AccessProfileInUse) {
 	if sess := h.currentSession(r); sess != nil {

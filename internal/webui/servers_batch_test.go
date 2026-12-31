@@ -41,7 +41,7 @@ func TestServerListBatchSelectionEntrances(t *testing.T) {
 		`data-server-more-button`, "更多 ⋯",
 		`data-server-more-drawer`, "更多批量操作",
 		`data-batch-button="profiles"`, `data-batch-button="secrets"`, `data-batch-button="shares"`,
-		"加入 profile", "授权机密项", "授权共享存储",
+		"加入权限分组", "授权机密项", "授权共享存储",
 		`data-server-batch-drawer`,
 		`value="srv-fine"`, `value="srv-bare"`,
 	} {
@@ -86,7 +86,7 @@ func TestServerListBatchSelectionEntrances(t *testing.T) {
 	}
 }
 
-// TestServerListClientRoleHasNoBatchSelectionEntrances 校验客户端只读角色
+// TestServerListClientRoleHasNoBatchSelectionEntrances 校验电脑只读角色
 // 不出现多选入口、批量写路由与占位按钮。
 func TestServerListClientRoleHasNoBatchSelectionEntrances(t *testing.T) {
 	handler, cookie := newServerBatchTestHandler(t, RoleClient)
@@ -98,7 +98,7 @@ func TestServerListClientRoleHasNoBatchSelectionEntrances(t *testing.T) {
 		"server-select-control", "设置地点", "更多 ⋯",
 	} {
 		if strings.Contains(page, forbidden) {
-			t.Fatalf("客户端只读列表不应出现多选入口 %q：\n%s", forbidden, page)
+			t.Fatalf("电脑只读列表不应出现多选入口 %q：\n%s", forbidden, page)
 		}
 	}
 }

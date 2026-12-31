@@ -77,7 +77,7 @@ func TestServerListCardsShowFiltersAndBatchEntrances(t *testing.T) {
 		"root@192.0.2.10:22", "root@192.0.2.11:22",
 		"家A", "家A局域网", "同机 2 个账号",
 		"server-attention-tags", "未挂凭据", "未设角色", "需要注意",
-		"还没有 AI 助手能用它", "加入 profile", "授权机密项", "授权共享存储", "导入 SSH 配置",
+		"还没有 AI 助手能用它", "加入权限分组", "授权机密项", "授权共享存储", "导入 SSH 配置",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("服务器列表缺少 %q：\n%s", want, page)
@@ -304,12 +304,12 @@ func TestServerListClientRoleCanFilterWithoutBatchEntrances(t *testing.T) {
 	page := serversGet(t, handler, cookie, "/ui/servers/?site=site-company&network=net-virtual")
 	for _, want := range []string{"按地点筛选", "按网络筛选", "地点：公司", "网络：跨地点虚拟局域网"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("客户端应能使用全部筛选，缺少 %q：\n%s", want, page)
+			t.Fatalf("电脑应能使用全部筛选，缺少 %q：\n%s", want, page)
 		}
 	}
 	for _, forbidden := range []string{"server-select-control", "data-server-selection-bar", "data-server-batch-drawer", "导入 SSH 配置"} {
 		if strings.Contains(page, forbidden) {
-			t.Fatalf("客户端筛选页不应出现批量写入口 %q：\n%s", forbidden, page)
+			t.Fatalf("电脑筛选页不应出现批量写入口 %q：\n%s", forbidden, page)
 		}
 	}
 }
@@ -474,7 +474,7 @@ func TestServerListCardAndDetailHeaderSharePreferredNetworkAddress(t *testing.T)
 	}
 }
 
-// TestServerListClientRoleShowsPreferredNetworkAddress 校验客户端只读的服
+// TestServerListClientRoleShowsPreferredNetworkAddress 校验电脑只读的服
 // 务器列表同样显示首选网络地址，不出现空主机地址。
 func TestServerListClientRoleShowsPreferredNetworkAddress(t *testing.T) {
 	store := newServerListPreferredAddressStore()
@@ -490,10 +490,10 @@ func TestServerListClientRoleShowsPreferredNetworkAddress(t *testing.T) {
 	page := serversGet(t, handler, cookie, "/ui/servers/")
 	for _, want := range []string{"root@192.0.2.50:22", "backup · 端口 22022"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("客户端列表地址行缺少 %q：\n%s", want, page)
+			t.Fatalf("电脑列表地址行缺少 %q：\n%s", want, page)
 		}
 	}
 	if strings.Contains(page, "@:") {
-		t.Fatalf("客户端列表主机为空的条目不得显示空主机地址：\n%s", page)
+		t.Fatalf("电脑列表主机为空的条目不得显示空主机地址：\n%s", page)
 	}
 }

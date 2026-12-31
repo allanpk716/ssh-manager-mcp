@@ -34,7 +34,7 @@
 {{if not .Caps.HidePrimaryNavigation}}<nav class="primary-nav" aria-label="一级导航">
 <a href="/ui/"{{if eq .NavCurrent "home"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-home"/></svg>主页</a>
 <a href="/ui/servers/"{{if eq .NavCurrent "servers"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-server"/></svg>服务器</a>
-{{if .Caps.ShowClientsTab}}<a href="{{.Caps.ClientsTabPath}}"{{if eq .NavCurrent "clients"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-client"/></svg>客户端</a>{{end}}
+{{if .Caps.ShowClientsTab}}<a href="{{.Caps.ClientsTabPath}}"{{if eq .NavCurrent "clients"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-client"/></svg>电脑</a>{{end}}
 {{if .Caps.ShowAuthorizationTab}}<a href="{{.Caps.AuthorizationTabPath}}"{{if eq .NavCurrent "authorization"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-key"/></svg>授权</a>{{end}}
 {{if .Caps.ShowAssistantsTab}}<a href="/ui/assistants/"{{if eq .NavCurrent "assistants"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-assistant"/></svg>AI 助手</a>{{end}}
 {{if .Caps.ShowMoreTab}}<a href="{{.Caps.MoreTabPath}}"{{if eq .NavCurrent "more"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-more"/></svg>更多</a>{{end}}

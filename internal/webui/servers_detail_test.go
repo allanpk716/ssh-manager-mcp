@@ -332,7 +332,7 @@ func TestServerDetailAccountsCardAndNoteEditor(t *testing.T) {
 	})
 	clientPage := serversGet(t, clientHandler, clientCookie, "/ui/servers/srv-fine")
 	if strings.Contains(clientPage, "?edit=accounts") || strings.Contains(clientPage, "?edit=connection") {
-		t.Fatalf("客户端详情页不应出现编辑入口：\n%s", clientPage)
+		t.Fatalf("电脑详情页不应出现编辑入口：\n%s", clientPage)
 	}
 }
 
@@ -622,7 +622,7 @@ func serverDetailNetworkRangeFixture(deviceSiteID string) *TopologyData {
 	}
 }
 
-// TestServerDetailAddressRangeSuggestionsClientReadOnly 校验客户端只读地址
+// TestServerDetailAddressRangeSuggestionsClientReadOnly 校验电脑只读地址
 // 行的网段提示不引导到不存在的编辑入口。
 func TestServerDetailAddressRangeSuggestionsClientReadOnly(t *testing.T) {
 	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
@@ -630,12 +630,12 @@ func TestServerDetailAddressRangeSuggestionsClientReadOnly(t *testing.T) {
 		topology: &stubTopologySource{data: serverDetailNetworkRangeFixture("site-home")},
 	})
 	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
-	want := "这个地址落在 家A-办公网 的登记网段 192.168.100.0/24 内。到权威端确认归属，不会自动归入。"
+	want := "这个地址落在 家A-办公网 的登记网段 192.168.100.0/24 内。到中心机确认归属，不会自动归入。"
 	if !strings.Contains(body, want) {
-		t.Fatalf("客户端只读地址行应引导到权威端，缺少 %q：\n%s", want, body)
+		t.Fatalf("电脑只读地址行应引导到中心机，缺少 %q：\n%s", want, body)
 	}
 	if strings.Contains(body, "可在『编辑』里确认归属") || strings.Contains(body, "?edit=address") {
-		t.Fatalf("客户端只读地址行不应引用编辑入口：\n%s", body)
+		t.Fatalf("电脑只读地址行不应引用编辑入口：\n%s", body)
 	}
 }
 
@@ -779,7 +779,7 @@ func TestServerDetailAddressWriteKeepsDraft(t *testing.T) {
 	}
 }
 
-// TestServerDetailAddressClientReadOnly 校验客户端直接请求地址编辑参数时
+// TestServerDetailAddressClientReadOnly 校验电脑直接请求地址编辑参数时
 // 也不渲染写表单。
 func TestServerDetailAddressClientReadOnly(t *testing.T) {
 	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
@@ -791,11 +791,11 @@ func TestServerDetailAddressClientReadOnly(t *testing.T) {
 		`data-detail-edit-button="address"`, `name="address_network"`, `role="dialog"`,
 	} {
 		if strings.Contains(body, forbidden) {
-			t.Fatalf("客户端地址卡片不应包含 %q：\n%s", forbidden, body)
+			t.Fatalf("电脑地址卡片不应包含 %q：\n%s", forbidden, body)
 		}
 	}
-	if !strings.Contains(body, "仅显示本地快照，修改请到权威端。") {
-		t.Fatalf("客户端地址卡片应提示到权威端修改：\n%s", body)
+	if !strings.Contains(body, "仅显示本地资料，修改请到中心机。") {
+		t.Fatalf("电脑地址卡片应提示到中心机修改：\n%s", body)
 	}
 }
 
@@ -1037,8 +1037,8 @@ func TestServerDetailMoveConfirmationDialog(t *testing.T) {
 }
 
 // TestServerDetailAuthorizationCardShowsThreeSwitchGroups 校验授权卡片三组
-// 开关：名称与说明两行、机密项环境变量与最近写入、profile 客户端、共享存
-// 储提供方与挂载路径，以及各自的确认表单入口；客户端只读。
+// 开关：名称与说明两行、机密项环境变量与最近写入、profile 电脑、共享存
+// 储提供方与挂载路径，以及各自的确认表单入口；电脑只读。
 func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 	store := newServerDetailTestStore()
 	detail := store.details["srv-fine"]
@@ -1111,11 +1111,11 @@ func TestServerDetailAuthorizationCardShowsThreeSwitchGroups(t *testing.T) {
 		`action="/ui/servers/profile-authorization/preview"`,
 	} {
 		if strings.Contains(clientPage, forbidden) {
-			t.Fatalf("客户端授权卡片不得包含写表单 %q：\n%s", forbidden, clientPage)
+			t.Fatalf("电脑授权卡片不得包含写表单 %q：\n%s", forbidden, clientPage)
 		}
 	}
-	if !strings.Contains(clientPage, "仅显示本客户端可用的部分，修改请到权威端。") {
-		t.Fatalf("客户端授权卡片应提示到权威端修改：\n%s", clientPage)
+	if !strings.Contains(clientPage, "仅显示本电脑可用的部分，修改请到中心机。") {
+		t.Fatalf("电脑授权卡片应提示到中心机修改：\n%s", clientPage)
 	}
 }
 
@@ -1129,7 +1129,7 @@ func TestServerDetailSoftwareCardUsesDeviceSummaryAndEntry(t *testing.T) {
 			Name: "工作站", StatusLabels: []string{"清单过期", "采集失败"},
 		},
 		Status: SoftwareInventoryStatus{
-			Managed: true, CollectorLabel: "权威端", ServerEntry: "fine", LastSuccessAt: &lastSuccess,
+			Managed: true, CollectorLabel: "中心机", ServerEntry: "fine", LastSuccessAt: &lastSuccess,
 			LastFailureReason: "连接超时，端口不通",
 		},
 		Groups: []SoftwareInventoryGroup{{
@@ -1184,12 +1184,12 @@ func TestServerDetailSoftwareCardUsesDeviceSummaryAndEntry(t *testing.T) {
 	})
 	clientPage := serversGet(t, clientHandler, clientCookie, "/ui/servers/srv-fine")
 	if !strings.Contains(clientPage, `id="server-card-software"`) ||
-		!strings.Contains(clientPage, "软件清单在权威端查看。") {
-		t.Fatalf("客户端软件清单卡片应保留只读说明：\n%s", clientPage)
+		!strings.Contains(clientPage, "软件清单在中心机查看。") {
+		t.Fatalf("电脑软件清单卡片应保留只读说明：\n%s", clientPage)
 	}
 	if strings.Contains(clientPage, "/ui/software-inventory/devices") ||
 		strings.Contains(clientPage, "立即采集") {
-		t.Fatalf("客户端软件清单卡片不应出现入口或采集表单：\n%s", clientPage)
+		t.Fatalf("电脑软件清单卡片不应出现入口或采集表单：\n%s", clientPage)
 	}
 
 	bare := serversGet(t, handler, cookie, "/ui/servers/srv-bare")
@@ -1298,7 +1298,7 @@ func TestServerDetailConnectionTestFailureFragmentCoversCandidates(t *testing.T)
 		ID: "task-1", State: ServerConnectionTestFailed, ServerID: "srv-fine",
 		Result: &ServerConnectionTestResultView{
 			State: ServerConnectionTestFailed, FailureLabel: "端口不通",
-			Hint: "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。",
+			Hint: "请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
 			Attempts: []ServerConnectionTestAttemptView{{
 				Address: "192.0.2.10", Source: models.DialAddressSourceFallback,
 				FailureLabel: "端口不通", Duration: 23 * time.Millisecond,
@@ -1318,7 +1318,7 @@ func TestServerDetailConnectionTestFailureFragmentCoversCandidates(t *testing.T)
 	page := readResponseBody(t, recorder.Result())
 	for _, want := range []string{
 		"连不上", "端口不通", `aria-expanded="false"`, "展开看每个候选地址的结果",
-		"请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。",
+		"请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
 		"其他（公网或未登记网络）", "192.0.2.10", "耗时 23 毫秒",
 	} {
 		if !strings.Contains(page, want) {
@@ -1392,7 +1392,7 @@ func TestServerDetailShowsPersistedConnectionTestResult(t *testing.T) {
 }
 
 // TestSecretPreviewFromServerDetailShowsClientImpact 校验从服务器详情页提交
-// 的机密项开关预览复用 #301 的客户端实际取得途径计算。
+// 的机密项开关预览复用 #301 的电脑实际取得途径计算。
 func TestSecretPreviewFromServerDetailShowsClientImpact(t *testing.T) {
 	access := &stubAccessStore{
 		profiles: []AccessProfileSummary{{
@@ -1435,7 +1435,7 @@ func TestSecretPreviewFromServerDetailShowsClientImpact(t *testing.T) {
 	})
 	body := readResponseBody(t, response)
 	for _, want := range []string{
-		"实际能拿到它的客户端如何变化", "笔记本", "现在无法拿到", "提交后经 db-1",
+		"实际能拿到它的电脑如何变化", "笔记本", "现在无法拿到", "提交后经 db-1",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("服务器详情来源的机密项预览缺少 %q：\n%s", want, body)

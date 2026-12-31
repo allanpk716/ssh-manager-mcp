@@ -1,5 +1,5 @@
 // Package webui 提供 sshmgr 的 Web 管理界面。回环模式由命令行把一次性启动
-// 令牌换成进程内会话，再进入服务器列表；本包不直接读写 vault 或客户端快
+// 令牌换成进程内会话，再进入服务器列表；本包不直接读写 vault 或电脑快
 // 照，页面数据与访问管理操作一律经配置注入的来源接口取得。
 package webui
 
@@ -20,16 +20,16 @@ import (
 	"time"
 )
 
-// Role 是 Web UI 需要区分的本机角色子集：本包只服务单机与客户端两种回环
-// 模式；权威端 Web UI 的独立监听功能上线时再引入它的构造参数。
+// Role 是 Web UI 需要区分的本机角色子集：本包只服务单机与电脑两种回环
+// 模式；中心机 Web UI 的独立监听功能上线时再引入它的构造参数。
 type Role int
 
 const (
 	// RoleStandalone 表示单机角色：自持 vault，页面能力标记为全功能可写。
 	RoleStandalone Role = iota
-	// RoleClient 表示客户端角色：只读查看本地快照，修改入口一律不出现。
+	// RoleClient 表示电脑角色：只读查看本地快照，修改入口一律不出现。
 	RoleClient
-	// RoleServer 表示权威端角色：由独立 HTTPS 监听提供全功能可写页面。
+	// RoleServer 表示中心机角色：由独立 HTTPS 监听提供全功能可写页面。
 	RoleServer
 )
 
@@ -44,8 +44,8 @@ type ServerRow struct {
 }
 
 // ServerSource 是 Web UI 读取服务器数据的唯一入口，由命令行按本机角色提供
-// 单机 vault 来源或客户端快照来源。instance 是客户端缓存实例名，空串表示
-// 默认实例；单机与权威端来源忽略它。Servers 供访问区域的授权表单复用基本
+// 单机 vault 来源或电脑快照来源。instance 是电脑缓存实例名，空串表示
+// 默认实例；单机与中心机来源忽略它。Servers 供访问区域的授权表单复用基本
 // 行；ServerList 与 ServerDetail 供服务器页展示注意原因与详情。
 type ServerSource interface {
 	Servers(instance string) ([]ServerRow, error)
@@ -65,8 +65,8 @@ type SecretRow struct {
 	ValueUpdatedAt  int64
 }
 
-// SecretSource 是 Web UI 读取机密项可见数据的唯一入口。单机与权威端由机
-// 密项管理模块适配；客户端由本机加密快照适配。两条路径都不读取值。
+// SecretSource 是 Web UI 读取机密项可见数据的唯一入口。单机与中心机由机
+// 密项管理模块适配；电脑由本机加密快照适配。两条路径都不读取值。
 type SecretSource interface {
 	ListSecrets(instance, query, server string) ([]SecretRow, error)
 }
@@ -97,7 +97,7 @@ type SecretDeliveryRecordRow struct {
 }
 
 // SecretDeliveryRecordSource 由持有权威 vault 或本机 vault 的机密项来源实
-// 现；客户端快照来源不实现，也不提供权威端下发记录查询。
+// 现；电脑快照来源不实现，也不提供中心机下发记录查询。
 type SecretDeliveryRecordSource interface {
 	SecretDeliveryRecords(secretName string) ([]SecretDeliveryRecordRow, error)
 }
@@ -121,51 +121,51 @@ func (e *SecretNotFoundError) Error() string {
 type Config struct {
 	Role    Role
 	Servers ServerSource
-	// ServerWriter 是服务器页写操作来源。单机与权威端必须提供；客户端不提
+	// ServerWriter 是服务器页写操作来源。单机与中心机必须提供；电脑不提
 	// 供，写路由不存在。
 	ServerWriter ServerWriter
 	// ServerConnectionTester 启动并读取新增服务器后的自动连接测试任务。
 	ServerConnectionTester ServerConnectionTester
 	// Secrets 是机密项页读取来源；三种角色都必须提供。
 	Secrets SecretSource
-	// SecretsWriter 是机密项写操作来源。单机与权威端必须提供；客户端不提
+	// SecretsWriter 是机密项写操作来源。单机与中心机必须提供；电脑不提
 	// 供，写路由不存在。
 	SecretsWriter SecretWriter
 	// Shares 是共享存储页读取来源；三种角色都必须提供。
 	Shares ShareSource
-	// SharesWriter 是共享存储写操作来源。单机与权威端必须提供；客户端
+	// SharesWriter 是共享存储写操作来源。单机与中心机必须提供；电脑
 	// 不提供，写路由不存在。
 	SharesWriter ShareWriter
 	// SharesRemoteTasks 启动并读取共享存储现场探测与单台挂载任务。单机
-	// 与权威端提供；客户端不提供，任务路由不存在。
+	// 与中心机提供；电脑不提供，任务路由不存在。
 	SharesRemoteTasks ShareRemoteTasks
 	// ShareLatestChecks 读取一处共享存储最近一次完成的现场探测或残留检
 	// 查结果，供撤销授权页与取消勾选联动卸载使用。提供撤销授权任务的可
-	// 写角色必须提供；客户端不提供。
+	// 写角色必须提供；电脑不提供。
 	ShareLatestChecks ShareLatestCheckSource
-	// ShareUnmountRunner 启动并读取共享存储单台卸载任务。单机与权威端提
-	// 供；客户端不提供，卸载路由不存在。
+	// ShareUnmountRunner 启动并读取共享存储单台卸载任务。单机与中心机提
+	// 供；电脑不提供，卸载路由不存在。
 	ShareUnmountRunner ShareUnmountRunner
 	// ShareRevokeRunner 启动并读取共享存储单台撤销授权任务。单机与权
-	// 威端提供；客户端不提供，撤销授权路由不存在。
+	// 威端提供；电脑不提供，撤销授权路由不存在。
 	ShareRevokeRunner ShareRevokeRunner
-	// ShareReselectRunner 启动并读取共享存储重选地址任务。单机与权威端
-	// 提供；客户端不提供，重选路由不存在。
+	// ShareReselectRunner 启动并读取共享存储重选地址任务。单机与中心机
+	// 提供；电脑不提供，重选路由不存在。
 	ShareReselectRunner ShareReselectRunner
-	// ShareResidueRunner 启动并读取共享存储残留检查任务。单机与权威端
-	// 提供；客户端不提供，残留检查路由不存在。
+	// ShareResidueRunner 启动并读取共享存储残留检查任务。单机与中心机
+	// 提供；电脑不提供，残留检查路由不存在。
 	ShareResidueRunner ShareResidueRunner
-	// SoftwareInventory 是软件清单页来源。单机与权威端提供；客户端不提
+	// SoftwareInventory 是软件清单页来源。单机与中心机提供；电脑不提
 	// 供，导航与路由都不出现。
 	SoftwareInventory SoftwareInventorySource
 	// Topology 是网络拓扑页来源。三种角色都提供；初始化向导等没有拓扑
 	// 数据的构造不提供，导航与路由都不出现。
 	Topology TopologySource
 	// TopologyWriter 是网络拓扑页写操作来源：布局保存与重置、拖动归类与
-	// 网络成员编辑。单机与权威端提供；客户端不提供，写路由也不注册。
+	// 网络成员编辑。单机与中心机提供；电脑不提供，写路由也不注册。
 	TopologyWriter TopologyWriter
 	// TopologyProbe 是网络拓扑页按需触发连通探测与读取本地探测结果的来
-	// 源。三种角色都提供；客户端适配层固定本机起点。
+	// 源。三种角色都提供；电脑适配层固定本机起点。
 	TopologyProbe TopologyProbe
 	Access        AccessStore
 	Ops           OpsStore
@@ -198,25 +198,31 @@ type Config struct {
 	// Web UI 进程。参数说明触发关闭的页面，命令行适配器按它决定终端输出。
 	RequestShutdown func(ShutdownReason)
 	// InitializationOperatingSystem 与 InitializationExecutablePath 只用于
-	// 权威端向导的安装页；命令行适配器注入当前操作系统与可执行文件绝对路径。
+	// 中心机向导的安装页；命令行适配器注入当前操作系统与可执行文件绝对路径。
 	InitializationOperatingSystem string
 	InitializationExecutablePath  string
-	// InitializationComplete 在权威端初始化完成页完整写给浏览器后触发；
+	// InitializationComplete 在中心机初始化完成页完整写给浏览器后触发；
 	// 命令行适配器用它打印正式地址并注入优雅退出。
 	InitializationComplete func(InitializationCompletion)
-	// ServiceRestart 是权威端显式注入的服务重启能力；不注入时不注册重启
+	// ServiceRestart 是中心机显式注入的服务重启能力；不注入时不注册重启
 	// 路由，也不显示重启表单。
 	ServiceRestart OpsRestartStore
 	VersionHint    func() string
 	Port           int
-	// ServePort 是权威端主监听端口，设备码拉取命令按它拼地址；未提供时
-	// 按默认端口兜底。单机与客户端不使用这个字段。
+	// ServePort 是中心机主监听端口，设备码拉取命令按它拼地址；未提供时
+	// 按默认端口兜底。单机与电脑不使用这个字段。
 	ServePort int
-	// ClientInstance 是客户端角色启动时选定的客户端缓存实例名；空串表示默认
+	// ServeAddresses 是中心机主监听可用的主机地址。构造方从设置与本机网
+	// 卡推导后注入；页面层不读取证书文件或网络配置。
+	ServeAddresses []string
+	// ServeLoopbackOnly 表示中心机主监听只绑在本机回环地址，其他电脑连
+	// 不上，加入页需要给出处理办法。
+	ServeLoopbackOnly bool
+	// ClientInstance 是电脑角色启动时选定的电脑缓存实例名；空串表示默认
 	// 实例。浏览器会话以它为初始值，切换只保存在进程内会话里。
 	ClientInstance string
 	Now            func() time.Time
-	// ReverifyWindow 是权威端敏感写操作要求重新验证管理员口令的窗口；
+	// ReverifyWindow 是中心机敏感写操作要求重新验证管理密码的窗口；
 	// 零值使用默认 5 分钟。端到端浏览器测试可用环境开关把它缩短。
 	ReverifyWindow         time.Duration
 	Auth                   AuthStore
@@ -247,20 +253,20 @@ func (c Config) validate() error {
 	}
 	if c.Role == RoleClient {
 		if c.SharesWriter != nil {
-			return errors.New("客户端 Web UI 不得提供共享存储写入来源")
+			return errors.New("电脑 Web UI 不得提供共享存储写入来源")
 		}
 		if c.SharesRemoteTasks != nil || c.ShareUnmountRunner != nil ||
 			c.ShareRevokeRunner != nil || c.ShareReselectRunner != nil ||
 			c.ShareResidueRunner != nil {
-			return errors.New("客户端 Web UI 不得提供共享存储远端任务执行对象")
+			return errors.New("电脑 Web UI 不得提供共享存储远端任务执行对象")
 		}
 	}
 	if c.Role == RoleServer {
 		if c.Auth == nil {
-			return errors.New("权威端 Web UI 必须提供鉴权存储")
+			return errors.New("中心机 Web UI 必须提供鉴权存储")
 		}
 		if len(c.AllowedHosts) == 0 {
-			return errors.New("权威端 Web UI 必须提供允许的 Host 集合")
+			return errors.New("中心机 Web UI 必须提供允许的 Host 集合")
 		}
 	}
 	return nil
@@ -327,25 +333,27 @@ type capabilities struct {
 	IsStandalone bool
 	// IsClient 标记已加入中心机的电脑；它的导航有「AI 助手」入口。
 	IsClient bool
+	// IsServer 标记中心机角色；导航、主页与「更多」使用新手主线。
+	IsServer bool
 	// RoleLabel 是页头展示的本机角色标记。
 	RoleLabel string
-	// CanWrite 表示本机角色是否可写 vault；客户端恒为 false。
+	// CanWrite 表示本机角色是否可写 vault；电脑恒为 false。
 	CanWrite bool
 	// ReadOnlyNotice 非空时在页头下方显示只读指引；单机角色为空串。
 	ReadOnlyNotice string
-	// ShowAuthorityActions 控制权威端页头的会话与口令入口。
+	// ShowAuthorityActions 控制中心机页头的会话与口令入口。
 	ShowAuthorityActions bool
 	// ShowAccessArea 控制是否显示「访问」区域入口。三种角色都有入口；
-	// 客户端入口只显示权威端管理提示。
+	// 电脑入口只显示中心机管理提示。
 	ShowAccessArea bool
 	// ShowSecretsArea 控制是否显示「机密项」区域入口；只有配置了机密项
 	// 读取来源时才显示。
 	ShowSecretsArea bool
 	// ShowSoftwareInventoryArea 控制是否显示「软件清单」区域入口；只有
-	// 单机或权威端配置软件清单来源时才显示。
+	// 单机或中心机配置软件清单来源时才显示。
 	ShowSoftwareInventoryArea bool
 	// ShowTopologyArea 控制是否显示「网络拓扑」区域入口；三种角色只要提
-	// 供拓扑来源就显示，客户端入口同样可见但页面只读。
+	// 供拓扑来源就显示，电脑入口同样可见但页面只读。
 	ShowTopologyArea bool
 	// CanEditTopology 控制拓扑页的拖动归类入口与网络成员编辑表单；只有
 	// 提供拓扑写来源的角色为真。
@@ -354,18 +362,18 @@ type capabilities struct {
 	// 来源时显示。
 	ShowTopologyProbe bool
 	// CanChooseProbeServerOrigin 控制拓扑页能否选择受管服务器作为探测起
-	// 点；客户端固定本机。
+	// 点；电脑固定本机。
 	CanChooseProbeServerOrigin bool
-	// CanManageProfiles 控制是否显示 Profile 页入口与写操作。
+	// CanManageProfiles 控制是否显示权限分组页入口与写操作。
 	CanManageProfiles bool
 	// CanManageProjects 控制是否显示项目令牌页入口与写操作。
 	CanManageProjects bool
-	// CanManageSecrets 控制机密项写操作；客户端只保留只读列表入口。
+	// CanManageSecrets 控制机密项写操作；电脑只保留只读列表入口。
 	CanManageSecrets bool
 	// ShowSharesArea 控制是否显示「共享存储」区域入口；只有配置了共享存
 	// 储读取来源时才显示。
 	ShowSharesArea bool
-	// CanManageShares 控制共享存储写操作；客户端只保留只读列表入口。
+	// CanManageShares 控制共享存储写操作；电脑只保留只读列表入口。
 	CanManageShares bool
 	// CanUnmountShares 控制共享存储详情页的单台卸载操作；只有提供卸载
 	// 任务视图的可写角色可用。
@@ -379,7 +387,7 @@ type capabilities struct {
 	// 检查任务视图的可写角色可用。
 	CanCheckShareResidue bool
 	// CanUseShareDesktopGuide 控制共享存储详情页的桌面手动添加引导；只有
-	// 单机与权威端且提供拓扑来源时可用。
+	// 单机与中心机且提供拓扑来源时可用。
 	CanUseShareDesktopGuide bool
 	// HasPairingAndDeviceCodes 表示本机角色是否显示配对与设备码入口。
 	HasPairingAndDeviceCodes bool
@@ -391,13 +399,13 @@ type capabilities struct {
 	CanManageSettings bool
 	// CanUpgradeBinary 控制是否显示升级页入口与替换二进制操作。
 	CanUpgradeBinary bool
-	// CanRestartService 只对权威端开放，控制升级后的重启服务操作。
+	// CanRestartService 只对中心机开放，控制升级后的重启服务操作。
 	CanRestartService bool
-	// CanQueryVaultAudit 控制单机与权威端的权威 vault 审计页。
+	// CanQueryVaultAudit 控制单机与中心机的权威 vault 审计页。
 	CanQueryVaultAudit bool
-	// CanUseClientOps 控制客户端页（连接状态、立即同步与实例切换）。
+	// CanUseClientOps 控制电脑页（连接状态、立即同步与实例切换）。
 	CanUseClientOps bool
-	// CanQueryClientAudit 只对客户端开放，控制本机审计页。
+	// CanQueryClientAudit 只对电脑开放，控制本机审计页。
 	CanQueryClientAudit bool
 	// CanUpgradeToServer 只对提供了初始化模块的单机开放，控制升级为权威
 	// 端的入口与路由。
@@ -408,7 +416,7 @@ type capabilities struct {
 }
 
 // ShowClientsTab、ClientsTabPath 等方法把一级导航的可见性与目标地址固定
-// 在能力层；客户端实例页未实现前先指向现有的配对页或客户端状态页。
+// 在能力层；电脑页未实现前先指向现有的配对页或电脑状态页。
 func (c capabilities) ShowClientsTab() bool {
 	return c.HasPairingAndDeviceCodes
 }
@@ -421,7 +429,7 @@ func (c capabilities) ClientsTabPath() string {
 }
 
 func (c capabilities) ShowAuthorizationTab() bool {
-	if c.IsClient {
+	if c.IsClient || c.IsServer {
 		return false
 	}
 	if c.IsStandalone {
@@ -452,13 +460,16 @@ func (c capabilities) AuthorizationTabPath() string {
 }
 
 func (c capabilities) ShowMoreTab() bool {
+	if c.IsServer {
+		return true
+	}
 	return c.ShowOpsArea || c.ShowSoftwareInventoryArea || c.ShowTopologyArea
 }
 
 // ShowWritableRoleLabel 控制页头是否附加「全功能可写」。单机改用更贴近
 // 新手理解的「本机使用」，不展示这个实现层标记。
 func (c capabilities) ShowWritableRoleLabel() bool {
-	return c.CanWrite && !c.IsStandalone
+	return c.CanWrite && !c.IsStandalone && !c.IsServer
 }
 
 func (c capabilities) MoreTabPath() string {
@@ -502,7 +513,7 @@ func capabilitiesForRole(role Role) capabilities {
 	}
 	if role == RoleServer {
 		return capabilities{
-			RoleLabel: "权威端", CanWrite: true, ShowAuthorityActions: true,
+			IsServer: true, RoleLabel: "中心机", CanWrite: true, ShowAuthorityActions: true,
 			ShowAccessArea: true, CanManageProfiles: true, CanManageProjects: true,
 			CanManageSecrets:         true,
 			HasPairingAndDeviceCodes: true,
@@ -539,7 +550,7 @@ type session struct {
 	csrf           string
 	clientInstance string
 	accessFlash    *AccessFlash
-	// authorizationRefusal 保存删除 Profile 被拒绝的一次性提示。
+	// authorizationRefusal 保存删除权限分组 被拒绝的一次性提示。
 	authorizationRefusal *AccessProfileInUse
 	opsBackupFlash       *OpsBackupFlash
 	serverAddDraft       *serverAddDraft
@@ -581,7 +592,7 @@ const (
 // 有效使用时换取会话，之后立即作废。
 func New(cfg Config) (http.Handler, Startup, error) {
 	if cfg.Role == RoleServer {
-		return nil, Startup{}, errors.New("权威端 Web UI 必须使用 NewAuthority 构造")
+		return nil, Startup{}, errors.New("中心机 Web UI 必须使用 NewAuthority 构造")
 	}
 	registerRoutes := func(h *handler) {
 		h.mux.HandleFunc(startPath, h.handleStart)
@@ -640,7 +651,7 @@ func newLoopbackHandler(cfg Config, registerRoutes func(*handler)) (http.Handler
 }
 
 // requireSession 是所有需要会话的页面的统一包装：未携带有效会话时，单机
-// 与客户端回环模式显示会话错误页，权威端跳转登录页；启动入口、静态资源、
+// 与电脑回环模式显示会话错误页，中心机跳转登录页；启动入口、静态资源、
 // 登录与注销等不需要会话的路径不使用这个包装。
 func (h *handler) requireSession(page http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -854,8 +865,8 @@ func (h *handler) handleUIRoot(w http.ResponseWriter, r *http.Request) {
 	h.handleHomePage(w, r)
 }
 
-// requestClientInstance 返回当前浏览器会话选中的客户端实例；没有会话时退回
-// `sshmgr ui` 启动时解析的实例。非客户端角色不使用这个值。
+// requestClientInstance 返回当前浏览器会话选中的电脑；没有会话时退回
+// `sshmgr ui` 启动时解析的实例。非电脑角色不使用这个值。
 func (h *handler) requestClientInstance(r *http.Request) string {
 	if h.cfg.Role != RoleClient {
 		return ""
@@ -869,7 +880,7 @@ func (h *handler) requestClientInstance(r *http.Request) string {
 	return h.cfg.ClientInstance
 }
 
-// setSessionClientInstance 更新当前浏览器会话中的客户端实例。
+// setSessionClientInstance 更新当前浏览器会话中的电脑。
 func (h *handler) setSessionClientInstance(r *http.Request, instance string) {
 	if sess := h.currentSession(r); sess != nil {
 		h.mu.Lock()

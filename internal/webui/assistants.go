@@ -364,25 +364,8 @@ func (h *handler) handleAssistantCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	profileName := uniqueNameWithPrefix("AI 助手 · ", name, existingProfileNames)
 	source := AccessWriteSource{RemoteAddress: remoteIP(r)}
-	if err := h.cfg.Access.AddProfile(profileName, source); err != nil {
-		h.cleanupCreatedAssistantProfileByName(profileName, source)
-		h.renderAssistantCreateStoreError(w, r)
-		return
-	}
-	createdProfiles, err := h.cfg.Access.ListProfiles()
+	profileID, err := h.cfg.Access.AddProfile(profileName, source)
 	if err != nil {
-		h.cleanupCreatedAssistantProfileByName(profileName, source)
-		h.renderAssistantCreateStoreError(w, r)
-		return
-	}
-	var profileID string
-	for _, profile := range createdProfiles {
-		if profile.Name == profileName {
-			profileID = profile.ID
-			break
-		}
-	}
-	if profileID == "" {
 		h.cleanupCreatedAssistantProfileByName(profileName, source)
 		h.renderAssistantCreateStoreError(w, r)
 		return

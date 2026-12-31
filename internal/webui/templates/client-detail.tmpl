@@ -1,62 +1,73 @@
 {{define "content"}}
 <section class="client-detail-page">
-<a class="back-link" href="/ui/clients/" aria-label="返回客户端列表"><span aria-hidden="true">‹</span>客户端</a>
+<a class="back-link" href="/ui/clients/" aria-label="返回电脑列表"><span aria-hidden="true">‹</span>电脑</a>
 <h1>{{.Client.Name}}</h1>
-<p class="muted">{{.Client.SourceText}} · profile {{.Client.ProfileName}}</p>
 
-<section class="shared-card client-profile-card">
-<h2>profile</h2>
-<p>{{.Client.ProfileName}} · 它能看到 {{.Client.ServerCount}} 台服务器</p>
-<div class="client-server-list">
-{{range .Client.Servers}}<div class="client-server-row"><strong>{{.Name}}</strong></div>{{end}}
-</div>
-<a class="secondary-link" href="/ui/clients/{{.Client.ID}}/profile">更换</a>
-</section>
+{{if .ClientServers.Notice}}<div class="operation-result">{{.ClientServers.Notice}}</div>{{end}}
 
 <section class="shared-card client-status-card">
 <h2>状态</h2>
 <dl class="client-status-list">
-<div class="client-status-row"><dt>最后同步</dt><dd>{{.Client.LastPullText}}</dd></div>
-<div class="client-status-row"><dt>客户端版本</dt><dd>{{if .Client.ClientVersion}}{{.Client.ClientVersion}}{{else}}未声明{{end}}</dd></div>
-<div class="client-status-row"><dt>推荐版本</dt><dd>{{if .Client.RecommendedVersion}}{{.Client.RecommendedVersion}}{{else}}未知{{end}}</dd></div>
-<div class="client-status-row"><dt>版本对比</dt><dd>{{.Client.VersionComparisonText}}</dd></div>
-<div class="client-status-row"><dt>设备码前缀</dt><dd>{{.Client.TokenPrefix}}…</dd></div>
+<div class="client-status-row"><dt>上次更新</dt><dd>{{.Client.LastPullText}}</dd></div>
+<div class="client-status-row"><dt>版本</dt><dd>{{.Client.VersionDisplay}}</dd></div>
 </dl>
 </section>
 
-<section class="shared-card client-machine-card">
-<h2>所在机器</h2>
-{{with .Client.Machine}}
-<p><strong>机器 {{.Name}}</strong>{{if .SitePath}} · {{.SitePath}}{{end}}</p>
-{{with $.Client.Software}}
-<p>最近采集 {{.LastCollectedAt.Format "2006-01-02 15:04:05"}} · {{.ItemCount}} 个软件 · {{.UnidentifiedProcessCount}} 个未识别进程</p>
-<ul>{{range .TopItems}}<li>{{.}}</li>{{end}}</ul>
-<a href="/ui/software-inventory/devices?device={{$.Client.Machine.Name | urlquery}}">查看全部</a>
-<form method="post" action="/ui/software-inventory/collect?device={{$.Client.Machine.Name | urlquery}}">
-<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-<button type="submit">立即采集</button>
-</form>
+<section class="shared-card client-servers-card">
+<h2>能用的服务器</h2>
+<p class="section-note">保存后，正在用的 AI 助手大约 5 分钟内生效；想马上生效，在那台电脑的主页点「立即同步」。</p>
+{{if .ClientServers.SharedClientNames}}
+<div class="operation-refusal">
+<p>现在它和其他电脑共用同一组服务器：{{joinTags .ClientServers.SharedClientNames}}。直接保存会同时改变它们。</p>
+</div>
 {{end}}
+{{if .ClientServers.NeedsReverify}}
+<div class="operation-refusal"><p>为了安全，保存前要先确认管理密码。</p><a class="primary-button" href="{{.ClientServers.ReverifyPath}}">输入管理密码</a></div>
 {{else}}
-<p>还不知道这个客户端运行在哪台机器上。</p>
-<a class="secondary-link" href="/ui/clients/{{$.Client.ID}}/machine">选择机器</a>
+<form method="post" action="/ui/clients/{{.Client.ID}}/servers" class="assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<fieldset class="client-server-fieldset" aria-label="能用的服务器">
+{{range .ClientServers.Servers}}
+<label class="assistant-server-choice"><input type="checkbox" name="server" value="{{.ID}}"{{if .Checked}} checked{{end}}><span>{{.Name}}</span></label>
+{{else}}<p class="empty-inline">还没有服务器。</p>{{end}}
+</fieldset>
+{{if .ClientServers.SharedClientNames}}
+<label class="choice"><input type="checkbox" name="only_this_client" value="1"><span>只改这一台（为它新建独立分组）</span></label>
+{{end}}
+<div class="form-actions"><button class="primary-button" type="submit">保存</button></div>
+</form>
 {{end}}
 </section>
 
+<details class="tech-details client-more-info">
+<summary>更多信息</summary>
+<div class="tech-details-body">
+<section class="shared-card client-profile-card">
+<h2>权限分组（Profile）</h2>
+<p>{{.Client.ProfileName}} · 它现在能用 {{.Client.ServerCount}} 台服务器</p>
+<a class="secondary-link" href="/ui/clients/{{.Client.ID}}/profile">更换权限分组</a>
+</section>
+<section class="shared-card client-machine-card">
+<h2>所在机器</h2>
+{{with .Client.Machine}}
+<p><strong>{{.Name}}</strong>{{if .SitePath}} · {{.SitePath}}{{end}}</p>
+{{else}}<p>还不知道这台电脑运行在哪台机器上。</p><a class="secondary-link" href="/ui/clients/{{$.Client.ID}}/machine">选择机器</a>{{end}}
+</section>
 <section class="shared-card client-resource-card">
-<h2>它能用到的机密项与共享存储</h2>
+<h2>机密项与共享存储</h2>
 <ul class="client-resource-list">
 {{range .Client.Secrets}}<li class="client-resource-row"><strong class="client-resource-name">{{.Name}}</strong><small class="client-resource-note">{{if .Note}}{{firstLine .Note}}{{else}}没有备注{{end}}</small><small class="client-resource-via">机密项 · 经过：{{joinTags .ViaServers}}</small></li>{{end}}
 {{range .Client.Shares}}<li class="client-resource-row"><strong class="client-resource-name">{{.Name}}</strong><small class="client-resource-note">{{if .Note}}{{firstLine .Note}}{{else}}没有备注{{end}}</small><small class="client-resource-via">共享存储 · 经过：{{joinTags .ViaServers}}</small></li>{{end}}
 </ul>
-{{if not (or .Client.Secrets .Client.Shares)}}<p>当前 profile 没有可用的机密项或共享存储。</p>{{end}}
-<p class="muted">由 profile 中的服务器与各机密项、共享存储的授权共同决定。</p>
+{{if not (or .Client.Secrets .Client.Shares)}}<p>这台电脑现在拿不到机密项或共享存储。</p>{{end}}
 </section>
+</div>
+</details>
 
 <section class="shared-card client-danger-card">
-<h2>危险区</h2>
-<p>移除后客户端无法再同步，本地已有的副本会在下次同步时失效。</p>
-<a class="danger-link" href="/ui/clients/{{.Client.ID}}/remove">移除客户端</a>
+<h2>移除这台电脑</h2>
+<p>移除后它不能再用这台中心机，已有的本地副本会在下次更新时失效。它的接入凭据和加入时生成的访问身份会一并作废。</p>
+<a class="danger-button" href="/ui/clients/{{.Client.ID}}/remove">移除这台电脑</a>
 </section>
 </section>
 {{end}}

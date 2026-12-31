@@ -125,7 +125,7 @@ type serverDetailDeviceOption struct {
 	LocationPath string
 }
 
-// serverDetailTopologyView 是地址与地点块的展示数据；客户端只读来源也会
+// serverDetailTopologyView 是地址与地点块的展示数据；电脑只读来源也会
 // 填充，CanWrite 控制表单是否出现。
 type serverDetailTopologyView struct {
 	HasDevice    bool
@@ -323,6 +323,11 @@ func (h *handler) renderServerDetailPageView(
 	w http.ResponseWriter, r *http.Request, detail *ServerDetailView,
 	options serverDetailRenderOptions,
 ) {
+	if h.cfg.Role == RoleServer {
+		detail.AttentionReasons = serverEditionListEntryAttentionReasons(
+			detail.AttentionReasons, detail.ConnectionTest, h.serverHasRegisteredTopology(r),
+		)
+	}
 	drawer := options.drawer
 	if drawer == "" && r.Method == http.MethodGet || drawer == "" && r.Method == http.MethodHead {
 		drawer = serverDetailEditScopeFromQuery(r)
@@ -608,7 +613,7 @@ func networkTypeLabel(networkType string) string {
 func (h *handler) serverDetailSoftwareView(r *http.Request, detail *ServerDetailView) *serverDetailSoftwareView {
 	view := &serverDetailSoftwareView{}
 	if h.cfg.SoftwareInventory == nil {
-		view.Reason = "软件清单在权威端查看。"
+		view.Reason = "软件清单在中心机查看。"
 		return view
 	}
 	if !detail.HasDevice || detail.DeviceName == "" {
@@ -627,7 +632,7 @@ func (h *handler) serverDetailSoftwareView(r *http.Request, detail *ServerDetail
 	return view
 }
 
-// serverDetailSecretRows 把机密项选择与最近写入记录拼成展示行；客户端没
+// serverDetailSecretRows 把机密项选择与最近写入记录拼成展示行；电脑没
 // 有选择数据时按已授权的只读清单展示。
 func serverDetailSecretRows(detail *ServerDetailView) []serverDetailSecretRow {
 	choices := detail.SecretChoices
@@ -665,7 +670,7 @@ func latestDeliveryBySecret(records []SecretDeliveryRecordRow) map[string]Secret
 	return latest
 }
 
-// serverDetailProfileRows 把 profile 选择与绑定客户端拼成展示行。
+// serverDetailProfileRows 把 profile 选择与绑定电脑拼成展示行。
 func (h *handler) serverDetailProfileRows(r *http.Request, detail *ServerDetailView) []serverDetailProfileRow {
 	rows := make([]serverDetailProfileRow, 0, len(detail.ProfileChoices))
 	var clients []ClientSummary

@@ -311,7 +311,7 @@ func TestServerBatchConnectionTestContinuesAfterOneStartFailure(t *testing.T) {
 	}
 }
 
-// TestServerBatchConnectionTestClientRoleHasNoRoute 校验客户端只读角色没
+// TestServerBatchConnectionTestClientRoleHasNoRoute 校验电脑只读角色没
 // 有批量连接测试写入口，请求不会到达任务启动。
 func TestServerBatchConnectionTestClientRoleHasNoRoute(t *testing.T) {
 	stub, handler, cookie := newServerBatchConnectionTestEnv(t, RoleClient, newBatchConnectionTesterStub())
@@ -320,10 +320,10 @@ func TestServerBatchConnectionTestClientRoleHasNoRoute(t *testing.T) {
 	})
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusNotFound {
-		t.Fatalf("客户端只读角色状态码 = %d，应为 404", response.StatusCode)
+		t.Fatalf("电脑只读角色状态码 = %d，应为 404", response.StatusCode)
 	}
 	if stub.startCount() != 0 {
-		t.Fatalf("客户端只读角色不应启动任务，实际启动 %d 次", stub.startCount())
+		t.Fatalf("电脑只读角色不应启动任务，实际启动 %d 次", stub.startCount())
 	}
 }
 

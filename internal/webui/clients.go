@@ -3,6 +3,7 @@ package webui
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,12 +11,42 @@ import (
 )
 
 const (
-	clientsPath       = "/ui/clients/"
-	clientPairingPath = "/ui/clients/pairing"
+	clientsPath            = "/ui/clients/"
+	clientPairingPath      = "/ui/clients/pairing"
+	clientJoinPath         = "/ui/clients/join"
+	clientJoinRequestsPath = clientJoinPath + "/requests"
 )
 
+// JoinAddressView 是「让一台电脑加入」页的加入地址数据。地址与证书公
+// 钥指纹由中心机构造方注入，页面层不读取证书文件。
+type JoinAddressView struct {
+	Host         string
+	URL          string
+	Fingerprint  string
+	OtherHosts   []string
+	OtherURLs    []string
+	Port         int
+	LoopbackOnly bool
+	Unavailable  string
+}
+
+type ClientServerChoice struct {
+	ID      string
+	Name    string
+	Checked bool
+}
+
+type ClientServerEditView struct {
+	Client            *ClientDetail
+	Servers           []ClientServerChoice
+	SharedClientNames []string
+	NeedsReverify     bool
+	ReverifyPath      string
+	Notice            string
+}
+
 // LastPullText 返回设备码最近拉取时间的展示文字；从未同步过时明确显示
-// 「从未同步」。客户端实例页与采集轮次进度页共用这一口径。
+// 「从未同步」。电脑页与采集轮次进度页共用这一口径。
 func LastPullText(lastPullAt time.Time) string {
 	if lastPullAt.IsZero() {
 		return "从未同步"
@@ -28,7 +59,7 @@ func (s ClientSummary) LastPullText() string {
 	return LastPullText(s.LastPullAt)
 }
 
-// SourceText 区分经配对入网与 owner 手动签发的客户端实例。
+// SourceText 区分经配对入网与 owner 手动签发的电脑。
 func (s ClientSummary) SourceText() string {
 	if s.Paired {
 		return "经配对接入"
@@ -44,24 +75,56 @@ func (s ClientSummary) MachineText() string {
 	return "机器 " + s.MachineName
 }
 
-// VersionComparisonText 比较客户端声明版本与权威端推荐版本。版本无法解
-// 析时保持原文，不做臆测。
-func (d ClientDetail) VersionComparisonText() string {
-	if d.RecommendedVersion == "" {
-		return "推荐版本未知"
-	}
+// VersionDisplay 把电脑版本与推荐版本合成一行，避免详情页状态区出现两
+// 条含义相近的行。
+func (d ClientDetail) VersionDisplay() string {
 	if d.ClientVersion == "" {
-		return "未声明版本，可升级"
+		if d.RecommendedVersion == "" {
+			return "未提供"
+		}
+		return "未提供（可更新）"
+	}
+	if d.RecommendedVersion == "" {
+		return d.ClientVersion
 	}
 	client, clientErr := updater.ParseVersion(d.ClientVersion)
 	recommended, recommendedErr := updater.ParseVersion(d.RecommendedVersion)
 	if clientErr != nil || recommendedErr != nil {
-		return "版本 " + d.ClientVersion + "，推荐版本 " + d.RecommendedVersion
+		return d.ClientVersion + "（推荐版本 " + d.RecommendedVersion + "）"
 	}
 	if updater.CompareVersions(client, recommended) < 0 {
-		return "低于推荐版本，可升级"
+		return d.ClientVersion + "（可更新）"
 	}
-	return "与推荐版本一致"
+	return d.ClientVersion + "（最新）"
+}
+
+// RelativeUpdateText 返回电脑上次更新时间的人话写法；从未更新时说明这台
+// 电脑还没有回来取过资料。
+func (s ClientSummary) RelativeUpdateText() string {
+	if s.LastPullAt.IsZero() {
+		return "还没更新过"
+	}
+	duration := time.Since(s.LastPullAt)
+	switch {
+	case duration < 0:
+		return "还没更新过"
+	case duration < time.Minute:
+		return "刚刚更新"
+	case duration < time.Hour:
+		return strconv.Itoa(int(duration.Minutes())) + " 分钟前"
+	case duration < 24*time.Hour:
+		hours := int(duration.Hours())
+		if hours == 1 {
+			return "1 小时前"
+		}
+		return strconv.Itoa(hours) + " 小时前"
+	default:
+		days := int(duration.Hours() / 24)
+		if days == 1 {
+			return "昨天"
+		}
+		return strconv.Itoa(days) + " 天前"
+	}
 }
 
 func (p ClientProfilePreview) AddedServerNames() string { return clientServerNameList(p.AddedServers) }
@@ -91,6 +154,8 @@ func clientResourceNameList(rows []ClientResource) string {
 
 func (h *handler) registerClientRoutes() {
 	h.mux.HandleFunc(clientsPath, h.requireSession(h.handleClients))
+	h.mux.HandleFunc(clientJoinPath, h.requireSession(h.handleClientJoin))
+	h.mux.HandleFunc(clientJoinRequestsPath, h.requireSession(h.handleClientJoinRequests))
 }
 
 func (h *handler) handleClients(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +166,8 @@ func (h *handler) handleClients(w http.ResponseWriter, r *http.Request) {
 			h.handleClientDetail(w, r, identifier)
 		case "profile":
 			h.handleClientProfile(w, r, identifier)
+		case "servers":
+			h.handleClientServers(w, r, identifier)
 		case "machine":
 			h.handleClientMachine(w, r, identifier)
 		case "remove":
@@ -111,12 +178,12 @@ func (h *handler) handleClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "客户端列表只接受 GET 与 HEAD 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "电脑列表只接受 GET 与 HEAD 请求。")
 		return
 	}
 	clients, err := h.cfg.Access.ListClients()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取客户端列表失败", "读取客户端列表失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取电脑列表失败", "读取电脑列表失败，请稍后重试。")
 		return
 	}
 	pairings, err := h.cfg.Access.ListPairingRequests()
@@ -137,8 +204,75 @@ func (h *handler) handleClients(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.renderPage(w, r, http.StatusOK, "clients.tmpl", pageData{
-		Title: "客户端", Clients: clients, ClientPendingPairingCount: pending,
+		Title: "电脑", Clients: clients, ClientPendingPairingCount: pending,
 	})
+}
+
+func (h *handler) handleClientJoin(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != clientJoinPath {
+		h.renderError(w, r, http.StatusNotFound, "页面不存在", "请求的页面不存在。")
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "让一台电脑加入页只接受 GET 与 HEAD 请求。")
+		return
+	}
+	data, err := h.pairingPageData()
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取待批准请求失败", "读取待批准请求失败，请稍后重试。")
+		return
+	}
+	pending := make([]AccessPairingSummary, 0, len(data.AccessPairings))
+	for _, pairing := range data.AccessPairings {
+		if pairing.State == "pending" {
+			pending = append(pending, pairing)
+		}
+	}
+	data.AccessPairings = pending
+	servers, err := h.pairingServerRows()
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取服务器失败", "读取服务器列表失败，请稍后重试。")
+		return
+	}
+	data.PairingServers = servers
+	data.ClientJoinAddress = h.joinAddressView(r)
+	data.Title = "让一台电脑加入"
+	h.renderPage(w, r, http.StatusOK, "clients-join.tmpl", data)
+}
+
+func (h *handler) handleClientJoinRequests(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != clientJoinRequestsPath {
+		h.renderError(w, r, http.StatusNotFound, "页面不存在", "请求的页面不存在。")
+		return
+	}
+	if !isFragmentRequest(r) {
+		http.Redirect(w, r, clientJoinPath, http.StatusSeeOther)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "待批准请求片段只接受 GET 与 HEAD 请求。")
+		return
+	}
+	data, err := h.pairingPageData()
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取待批准请求失败", "读取待批准请求失败，请稍后重试。")
+		return
+	}
+	pending := make([]AccessPairingSummary, 0, len(data.AccessPairings))
+	for _, pairing := range data.AccessPairings {
+		if pairing.State == "pending" {
+			pending = append(pending, pairing)
+		}
+	}
+	data.AccessPairings = pending
+	servers, err := h.pairingServerRows()
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取服务器失败", "读取服务器列表失败，请稍后重试。")
+		return
+	}
+	data.PairingServers = servers
+	data.Title = "待批准请求"
+	h.renderPage(w, r, http.StatusOK, "clients-join-requests.tmpl", data)
 }
 
 func (h *handler) handleClientDetail(w http.ResponseWriter, r *http.Request, identifier string) {
@@ -147,19 +281,133 @@ func (h *handler) handleClientDetail(w http.ResponseWriter, r *http.Request, ide
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "客户端详情只接受 GET 与 HEAD 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "电脑详情只接受 GET 与 HEAD 请求。")
 		return
 	}
 	detail, err := h.cfg.Access.ClientDetail(identifier)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取客户端详情失败", "读取客户端详情失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取电脑详情失败", "读取电脑详情失败，请稍后重试。")
 		return
 	}
 	if detail == nil {
-		h.renderError(w, r, http.StatusNotFound, "客户端不存在", "这个客户端实例不存在或已移除。")
+		h.renderError(w, r, http.StatusNotFound, "电脑不存在", "这个电脑不存在或已移除。")
 		return
 	}
-	h.renderPage(w, r, http.StatusOK, "client-detail.tmpl", pageData{Title: detail.Name + " · 客户端", Client: detail})
+	view, err := h.buildClientServerEditView(r, detail)
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取电脑详情失败", "读取服务器或电脑列表失败，请稍后重试。")
+		return
+	}
+	if notice := r.URL.Query().Get("notice"); notice == "servers" {
+		view.Notice = "已保存。正在使用的 AI 会话默认每 5 分钟自动检查；没在运行时，下次使用前最多等 30 分钟。想马上生效，在那台电脑上点「立即同步」。"
+	}
+	h.renderPage(w, r, http.StatusOK, "client-detail.tmpl", pageData{
+		Title: detail.Name + " · 电脑", Client: detail, ClientServers: view,
+	})
+}
+
+func (h *handler) buildClientServerEditView(r *http.Request, detail *ClientDetail) (*ClientServerEditView, error) {
+	servers, err := h.cfg.Servers.Servers("")
+	if err != nil {
+		return nil, err
+	}
+	current := make(map[string]bool, len(detail.Servers))
+	for _, server := range detail.Servers {
+		current[server.ID] = true
+	}
+	view := &ClientServerEditView{Client: detail}
+	for _, server := range servers {
+		view.Servers = append(view.Servers, ClientServerChoice{
+			ID: server.ID, Name: server.Name, Checked: current[server.ID],
+		})
+	}
+	clients, err := h.cfg.Access.ListClients()
+	if err != nil {
+		return nil, err
+	}
+	for _, client := range clients {
+		if client.Revoked || client.ProfileID != detail.ProfileID || client.ID == detail.ID {
+			continue
+		}
+		view.SharedClientNames = append(view.SharedClientNames, client.Name)
+	}
+	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
+		view.NeedsReverify = true
+		view.ReverifyPath = reverifyPath("/ui/clients/" + detail.ID)
+	}
+	return view, nil
+}
+
+func (h *handler) handleClientServers(w http.ResponseWriter, r *http.Request, identifier string) {
+	if r.Method != http.MethodPost {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "保存可用服务器只接受 POST 请求。")
+		return
+	}
+	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
+		http.Redirect(w, r, reverifyPath("/ui/clients/"+identifier), http.StatusSeeOther)
+		return
+	}
+	detail, err := h.cfg.Access.ClientDetail(identifier)
+	if err != nil || detail == nil {
+		h.renderError(w, r, http.StatusInternalServerError, "保存可用服务器失败", "读取电脑详情失败，请稍后重试。")
+		return
+	}
+	serverRows, err := h.cfg.Servers.Servers("")
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "保存可用服务器失败", "读取服务器列表失败，请稍后重试。")
+		return
+	}
+	valid := make(map[string]bool, len(serverRows))
+	for _, server := range serverRows {
+		valid[server.ID] = true
+	}
+	desired := make([]string, 0, len(serverRows))
+	for _, value := range r.PostForm["server"] {
+		if !valid[value] {
+			h.renderError(w, r, http.StatusBadRequest, "保存可用服务器失败", "提交的服务器不存在，请刷新页面后重试。")
+			return
+		}
+		desired = append(desired, value)
+	}
+	source := AccessWriteSource{RemoteAddress: remoteIP(r)}
+	if r.PostFormValue("only_this_client") != "" {
+		profiles, err := h.cfg.Access.ListProfiles()
+		if err != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "保存可用服务器失败", "读取权限分组失败，请稍后重试。")
+			return
+		}
+		names := make(map[string]bool, len(profiles))
+		for _, profile := range profiles {
+			names[profile.Name] = true
+		}
+		profileName := uniqueNameWithPrefix("", detail.Name, names)
+		profileID, err := h.cfg.Access.AddProfile(profileName, source)
+		if err != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "保存可用服务器失败", "新建独立权限分组失败，请稍后重试。")
+			return
+		}
+		if _, _, err := h.cfg.Access.SetServerGrants(profileID, nil, desired, source); err != nil {
+			_, _ = h.cfg.Access.DeleteProfile(profileID, source)
+			h.renderError(w, r, http.StatusInternalServerError, "保存可用服务器失败", "写入服务器授权失败，请稍后重试。")
+			return
+		}
+		if err := h.cfg.Access.ChangeClientProfile(identifier, detail.ProfileID, profileID, source); err != nil {
+			_, _ = h.cfg.Access.DeleteProfile(profileID, source)
+			h.renderError(w, r, http.StatusInternalServerError, "保存可用服务器失败", "把电脑换到独立分组失败，请稍后重试。")
+			return
+		}
+		http.Redirect(w, r, "/ui/clients/"+identifier+"?notice=servers", http.StatusSeeOther)
+		return
+	}
+	expected := make([]string, 0, len(detail.Servers))
+	for _, server := range detail.Servers {
+		expected = append(expected, server.ID)
+	}
+	if _, _, err := h.cfg.Access.SetServerGrants(detail.ProfileID, expected, desired, source); err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "保存可用服务器失败", "保存失败，请刷新页面后再试。")
+		return
+	}
+	http.Redirect(w, r, "/ui/clients/"+identifier+"?notice=servers", http.StatusSeeOther)
 }
 
 func (h *handler) handleClientProfile(w http.ResponseWriter, r *http.Request, identifier string) {
@@ -172,24 +420,24 @@ func (h *handler) handleClientProfile(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "更换 profile 页只接受 GET、HEAD 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "更换权限分组页只接受 GET、HEAD 与 POST 请求。")
 		return
 	}
 	detail, err := h.cfg.Access.ClientDetail(identifier)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取客户端详情失败", "读取客户端详情失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取电脑详情失败", "读取电脑详情失败，请稍后重试。")
 		return
 	}
 	if detail == nil {
-		h.renderError(w, r, http.StatusNotFound, "客户端不存在", "这个客户端实例不存在或已移除。")
+		h.renderError(w, r, http.StatusNotFound, "电脑不存在", "这个电脑不存在或已移除。")
 		return
 	}
 	profiles, err := h.cfg.Access.ListProfiles()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取 profile 列表失败", "读取 profile 列表失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组列表失败", "读取权限分组列表失败，请稍后重试。")
 		return
 	}
-	data := pageData{Title: "更换 profile", AccessProfiles: profiles, Client: detail}
+	data := pageData{Title: "更换权限分组", AccessProfiles: profiles, Client: detail}
 	if desired := r.URL.Query().Get("profile"); desired != "" && desired != detail.ProfileID {
 		preview, err := h.cfg.Access.PreviewClientProfileChange(identifier, desired)
 		if err != nil {
@@ -205,7 +453,7 @@ func (h *handler) handleClientProfileConfirm(w http.ResponseWriter, r *http.Requ
 	desired := r.PostFormValue("profile")
 	expected := r.PostFormValue("expected_profile")
 	if desired == "" || expected == "" {
-		h.renderError(w, r, http.StatusBadRequest, "更换 profile 失败", "请先选择一个新的 profile。")
+		h.renderError(w, r, http.StatusBadRequest, "更换权限分组失败", "请先选择一个新的权限分组。")
 		return
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
@@ -216,7 +464,7 @@ func (h *handler) handleClientProfileConfirm(w http.ResponseWriter, r *http.Requ
 	if err := h.cfg.Access.ChangeClientProfile(
 		identifier, expected, desired, AccessWriteSource{RemoteAddress: remoteIP(r)},
 	); err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "更换 profile 失败", "更换 profile 失败，请重新打开预览后再试。")
+		h.renderError(w, r, http.StatusInternalServerError, "更换权限分组失败", "更换权限分组失败，请重新打开预览后再试。")
 		return
 	}
 	http.Redirect(w, r, "/ui/clients/"+identifier+"?notice=profile", http.StatusSeeOther)
@@ -237,11 +485,11 @@ func (h *handler) handleClientMachine(w http.ResponseWriter, r *http.Request, id
 	}
 	detail, err := h.cfg.Access.ClientDetail(identifier)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取客户端详情失败", "读取客户端详情失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取电脑详情失败", "读取电脑详情失败，请稍后重试。")
 		return
 	}
 	if detail == nil {
-		h.renderError(w, r, http.StatusNotFound, "客户端不存在", "这个客户端实例不存在或已移除。")
+		h.renderError(w, r, http.StatusNotFound, "电脑不存在", "这个电脑不存在或已移除。")
 		return
 	}
 	choices, err := h.cfg.Access.ListClientMachineChoices(identifier)
@@ -265,7 +513,7 @@ func (h *handler) handleClientMachineConfirm(w http.ResponseWriter, r *http.Requ
 	switch {
 	case machineID != "":
 		if err := h.cfg.Access.LinkClientMachine(identifier, machineID, source); err != nil {
-			h.renderError(w, r, http.StatusInternalServerError, "关联机器失败", "关联机器失败，请确认这台机器还没有关联其他客户端。")
+			h.renderError(w, r, http.StatusInternalServerError, "关联机器失败", "关联机器失败，请确认这台机器还没有关联其他电脑。")
 			return
 		}
 	case newMachine != "":
@@ -287,7 +535,7 @@ func (h *handler) handleClientRemove(w http.ResponseWriter, r *http.Request, ide
 	}
 	if r.Method == http.MethodPost {
 		if r.PostFormValue("confirm") != "1" {
-			h.renderError(w, r, http.StatusBadRequest, "移除客户端失败", "请先勾选确认移除。")
+			h.renderError(w, r, http.StatusBadRequest, "移除电脑失败", "请先勾选确认移除。")
 			return
 		}
 		if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
@@ -295,29 +543,29 @@ func (h *handler) handleClientRemove(w http.ResponseWriter, r *http.Request, ide
 			return
 		}
 		if err := h.cfg.Access.RemoveClient(identifier, AccessWriteSource{RemoteAddress: remoteIP(r)}); err != nil {
-			h.renderError(w, r, http.StatusInternalServerError, "移除客户端失败", "移除客户端失败，请稍后重试。")
+			h.renderError(w, r, http.StatusInternalServerError, "移除电脑失败", "移除电脑失败，请稍后重试。")
 			return
 		}
 		http.Redirect(w, r, clientsPath+"?notice=removed", http.StatusSeeOther)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "移除客户端页只接受 GET、HEAD 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "移除电脑页只接受 GET、HEAD 与 POST 请求。")
 		return
 	}
 	detail, err := h.cfg.Access.ClientDetail(identifier)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取客户端详情失败", "读取客户端详情失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取电脑详情失败", "读取电脑详情失败，请稍后重试。")
 		return
 	}
 	if detail == nil {
-		h.renderError(w, r, http.StatusNotFound, "客户端不存在", "这个客户端实例不存在或已移除。")
+		h.renderError(w, r, http.StatusNotFound, "电脑不存在", "这个电脑不存在或已移除。")
 		return
 	}
-	h.renderPage(w, r, http.StatusOK, "client-remove.tmpl", pageData{Title: "移除客户端", Client: detail})
+	h.renderPage(w, r, http.StatusOK, "client-remove.tmpl", pageData{Title: "移除电脑", Client: detail})
 }
 
-// activeClients 只把仍在使用的客户端实例作为管理对象；已移除实例的历史
+// activeClients 只把仍在使用的电脑作为管理对象；已移除实例的历史
 // 记录留在审计里，不再混入列表。
 func activeClients(rows []ClientSummary) []ClientSummary {
 	out := make([]ClientSummary, 0, len(rows))
@@ -329,7 +577,7 @@ func activeClients(rows []ClientSummary) []ClientSummary {
 	return out
 }
 
-// clientStale 判断客户端是否超过一天没有同步。
+// clientStale 判断电脑是否超过一天没有同步。
 func clientStale(client ClientSummary, now time.Time) bool {
 	return client.LastPullAt.IsZero() || client.LastPullAt.Before(now.Add(-24*time.Hour))
 }

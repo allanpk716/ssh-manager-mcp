@@ -98,7 +98,7 @@ func (h *handler) handleAccessProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	profiles, err := h.cfg.Access.ListProfiles()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取 profile 列表失败", "读取 profile 列表失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组列表失败", "读取权限分组列表失败，请稍后重试。")
 		return
 	}
 	h.renderPage(w, r, http.StatusOK, "projects.tmpl", pageData{
@@ -115,17 +115,17 @@ func (h *handler) handleAccessProjects(w http.ResponseWriter, r *http.Request) {
 func projectReverifyNotice(query url.Values) string {
 	switch {
 	case query.Get("reverify_add") == "1":
-		return "签发 MCP 访问令牌前需要重新验证管理员口令，验证后请重新提交签发表单。"
+		return "签发 MCP 访问令牌前需要重新验证管理密码，验证后请重新提交签发表单。"
 	case query.Get("reverify_rotate") != "":
-		return "轮换 MCP 访问令牌前需要重新验证管理员口令，验证后请重新提交轮换。"
+		return "轮换 MCP 访问令牌前需要重新验证管理密码，验证后请重新提交轮换。"
 	case query.Get("reverify_enable") != "":
-		return "重新启用项目前需要重新验证管理员口令，验证后请重新提交。"
+		return "重新启用项目前需要重新验证管理密码，验证后请重新提交。"
 	case query.Get("reverify_disable") != "":
-		return "停用项目前需要重新验证管理员口令，验证后请重新提交。"
+		return "停用项目前需要重新验证管理密码，验证后请重新提交。"
 	case query.Get("reverify_revoke") != "":
-		return "吊销项目前需要重新验证管理员口令，验证后请重新提交。"
+		return "吊销项目前需要重新验证管理密码，验证后请重新提交。"
 	case query.Get("reverify_delete") != "":
-		return "删除项目前需要重新验证管理员口令，验证后请重新提交。"
+		return "删除项目前需要重新验证管理密码，验证后请重新提交。"
 	default:
 		return ""
 	}
@@ -138,7 +138,7 @@ func (h *handler) handleAccessProjectAdd(w http.ResponseWriter, r *http.Request)
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	profileID := r.PostFormValue("profile_id")
 	if name == "" || profileID == "" {
-		h.renderError(w, r, http.StatusBadRequest, "签发 MCP 访问令牌失败", "项目名称和 profile 都不能为空。")
+		h.renderError(w, r, http.StatusBadRequest, "签发 MCP 访问令牌失败", "项目名称和权限分组都不能为空。")
 		return
 	}
 	if !h.projectSensitiveActionAllowed(w, r, url.Values{
@@ -250,7 +250,7 @@ func (h *handler) handleAccessProjectStatus(
 	http.Redirect(w, r, accessProjectsPath, http.StatusSeeOther)
 }
 
-// projectSensitiveActionAllowed 校验权威端 MCP 访问令牌写操作。签发、轮换、启
+// projectSensitiveActionAllowed 校验中心机 MCP 访问令牌写操作。签发、轮换、启
 // 停、吊销与删除都会改变访问凭据或授权状态，必须最近 5 分钟内验证过管理
 // 员口令。未验证时重定向到重新验证页；resume 保存验证后要回到的 MCP 访问令牌页查
 // 询参数。单机不要求重新验证。

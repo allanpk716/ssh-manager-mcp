@@ -48,8 +48,8 @@ type ShareReselectTaskStatus struct {
 	Physical        bool
 }
 
-// ShareReselectRunner 启动并读取共享存储重选地址任务。单机与权威端提供；
-// 客户端不提供，重选路由不存在。实现必须立即返回任务标识，远端操作在
+// ShareReselectRunner 启动并读取共享存储重选地址任务。单机与中心机提供；
+// 电脑不提供，重选路由不存在。实现必须立即返回任务标识，远端操作在
 // 后台执行。
 type ShareReselectRunner interface {
 	StartShareReselect(request ShareReselectRequest) (string, error)
@@ -221,7 +221,7 @@ func shareReselectResultLabel(result string) string {
 	case "selection-failed":
 		return "候选地址探测失败或网络拓扑不完整"
 	case "missing-software":
-		return "目标服务器缺少共享存储客户端软件"
+		return "目标服务器缺少共享存储电脑软件"
 	case "remote-version-newer":
 		return "目标服务器上的共享存储版本号更新，已停止重选"
 	case "share-revoked":

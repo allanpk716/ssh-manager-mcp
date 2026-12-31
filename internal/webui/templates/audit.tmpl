@@ -29,14 +29,14 @@
 <option value="">全部</option>
 <option value="cli"{{if eq .OpsAuditFilter.Source "cli"}} selected{{end}}>命令行</option>
 <option value="web_ui"{{if eq .OpsAuditFilter.Source "web_ui"}} selected{{end}}>Web UI</option>
-<option value="agent"{{if eq .OpsAuditFilter.Source "agent"}} selected{{end}}>agent</option>
+<option value="agent"{{if eq .OpsAuditFilter.Source "agent"}} selected{{end}}>AI 助手</option>
 </select>
 </div>
 <div>
 <label for="audit-source-ip">来源地址</label>
 <input type="text" id="audit-source-ip" name="source_ip" value="{{.OpsAuditFilter.SourceIP}}">
 </div>
-<label class="audit-owner-choice"><input type="checkbox" name="owner" value="1"{{if .OpsAuditFilter.OwnerOnly}} checked{{end}}>仅管理员动作</label>
+<label class="audit-owner-choice"><input type="checkbox" name="owner" value="1"{{if .OpsAuditFilter.OwnerOnly}} checked{{end}}>只看管理页面里的操作</label>
 <button type="submit">查询</button>
 </form>
 <div id="audit-results">

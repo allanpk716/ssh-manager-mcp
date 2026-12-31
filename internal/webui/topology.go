@@ -101,7 +101,7 @@ type TopologyCandidate struct {
 }
 
 // TopologyDevice 是拓扑图上的一台设备。Kind 是 server（有关联服务器条
-// 目）、client（关联客户端实例）或 unmanaged（不受管设备）。
+// 目）、client（关联电脑）或 unmanaged（不受管设备）。
 type TopologyDevice struct {
 	ID           string `json:"id"`
 	Name         string `json:"name"`
@@ -157,7 +157,7 @@ type TopologyContainerLayoutCoordinate struct {
 	Y          float64 `json:"y"`
 }
 
-// TopologyLocalDevice 是运行时解析的本机设备。拓扑数据本身不设「权威端所
+// TopologyLocalDevice 是运行时解析的本机设备。拓扑数据本身不设「中心机所
 // 在设备」标记；Known 与 Reason 只来自本机状态文件的解析结果。
 type TopologyLocalDevice struct {
 	Known      bool   `json:"known"`
@@ -195,8 +195,8 @@ type TopologyServerMoveResult struct {
 	AnchorCopyOutcome string
 }
 
-// TopologySource 是 Web UI 读取拓扑数据的唯一入口。instance 是客户端缓存
-// 实例名，空串表示默认实例；单机与权威端来源忽略它。
+// TopologySource 是 Web UI 读取拓扑数据的唯一入口。instance 是电脑缓存
+// 实例名，空串表示默认实例；单机与中心机来源忽略它。
 type TopologySource interface {
 	Topology(instance, from string) (*TopologyData, error)
 }
@@ -251,11 +251,11 @@ type TopologyNetworkChanges struct {
 }
 
 // ErrTopologyLayoutInvalid 表示布局请求引用了不存在的实体或内容非法；处理
-// 器把它换算成面向浏览器的客户端错误。
+// 器把它换算成面向浏览器的电脑错误。
 var ErrTopologyLayoutInvalid = errors.New("布局请求内容无效")
 
 // TopologyWriter 是 Web UI 修改网络拓扑的唯一入口：布局保存与重置、网络
-// 成员编辑与新建物理局域网。单机与权威端由拓扑来源适配层实现；客户端不
+// 成员编辑与新建物理局域网。单机与中心机由拓扑来源适配层实现；电脑不
 // 提供，写路由也不注册。网络成员方法返回可直接显示的中文提示，错误提示
 // 与命令行等价面一致。
 type TopologyWriter interface {
@@ -337,7 +337,7 @@ func (h *handler) handleTopologyData(w http.ResponseWriter, r *http.Request) {
 		from = TopologyProbeOriginSelf
 	}
 	if h.cfg.Role == RoleClient && from != TopologyProbeOriginSelf {
-		h.writeTopologyJSONError(w, http.StatusBadRequest, "客户端只能以本机为起点查看网络拓扑。")
+		h.writeTopologyJSONError(w, http.StatusBadRequest, "电脑只能以本机为起点查看网络拓扑。")
 		return
 	}
 	data, err := h.cfg.Topology.Topology(h.requestClientInstance(r), from)
@@ -704,7 +704,7 @@ func (h *handler) handleTopologyLayoutReset(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// writeTopologyLayoutJSONRequestError 把请求体解析错误换算成对应的客户端错
+// writeTopologyLayoutJSONRequestError 把请求体解析错误换算成对应的电脑错
 // 误状态码。
 func (h *handler) writeTopologyLayoutJSONRequestError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errTopologyLayoutTooLarge) {

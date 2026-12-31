@@ -250,7 +250,7 @@ func TestTopologyProbeStartSeparatesValidationAndInternalErrors(t *testing.T) {
 	}
 }
 
-// TestTopologyProbeClientOriginRestriction: 客户端只能以本机为起点；单机可
+// TestTopologyProbeClientOriginRestriction: 电脑只能以本机为起点；单机可
 // 选择受管服务器。
 func TestTopologyProbeClientOriginRestriction(t *testing.T) {
 	clientProbe := &stubTopologyProbe{}
@@ -260,19 +260,19 @@ func TestTopologyProbeClientOriginRestriction(t *testing.T) {
 
 	remoteStart := postTopologyJSON(t, client, cookie, csrf, "/ui/api/topology/probe/start", `{"from":"srv-1","targets":["NAS"]}`)
 	if remoteStart.StatusCode != http.StatusBadRequest || clientProbe.startFrom != "" {
-		t.Fatalf("客户端选择服务器起点应被拒绝，状态码=%d", remoteStart.StatusCode)
+		t.Fatalf("电脑选择服务器起点应被拒绝，状态码=%d", remoteStart.StatusCode)
 	}
-	if message := probeJSON(t, remoteStart)["error"]; !strings.Contains(message.(string), "客户端") {
-		t.Fatalf("客户端起点提示错误：%v", message)
+	if message := probeJSON(t, remoteStart)["error"]; !strings.Contains(message.(string), "电脑") {
+		t.Fatalf("电脑起点提示错误：%v", message)
 	}
 
 	localStart := postTopologyJSON(t, client, cookie, csrf, "/ui/api/topology/probe/start", `{"from":"self","targets":["NAS"]}`)
 	if localStart.StatusCode != http.StatusOK {
-		t.Fatalf("客户端本机起点应允许，状态码=%d", localStart.StatusCode)
+		t.Fatalf("电脑本机起点应允许，状态码=%d", localStart.StatusCode)
 	}
 	localStart.Body.Close()
 	if clientProbe.startFrom != "self" || clientProbe.startInstance != "" {
-		t.Fatalf("客户端应传默认实例与本机起点：%+v", clientProbe)
+		t.Fatalf("电脑应传默认实例与本机起点：%+v", clientProbe)
 	}
 
 	standaloneProbe := &stubTopologyProbe{}

@@ -37,7 +37,7 @@ func TestManagerAdapterUsesAccessManagerAndWebUIAuditSource(t *testing.T) {
 	}
 
 	var source webui.AccessStore = FromManager(access.New(st))
-	if err := source.AddProfile("team-a", webui.AccessWriteSource{RemoteAddress: "192.0.2.7"}); err != nil {
+	if _, err := source.AddProfile("team-a", webui.AccessWriteSource{RemoteAddress: "192.0.2.7"}); err != nil {
 		t.Fatal(err)
 	}
 	change, conflict, err := source.SetServerGrants(

@@ -2,7 +2,7 @@
 {{if .Authorization}}{{template "authorization-subpage" .}}
 <section class="authorization-list-page">
 <header class="title-row"><h1>共享存储</h1>{{if .Caps.CanManageShares}}<a class="primary-action" href="/ui/shares/new">新建共享存储</a>{{end}}</header>
-{{if not .Caps.CanWrite}}<p class="readonly-notice">只显示本客户端可用的部分，修改请到权威端。</p>{{end}}
+{{if not .Caps.CanWrite}}<p class="readonly-notice">只显示本电脑可用的部分，修改请到中心机。</p>{{end}}
 <form class="filter-form authorization-filter" method="get" action="/ui/authorization/shares">
 <div class="form-field"><label for="share-device">按提供方设备筛选</label>
 <select id="share-device" name="device"><option value="">全部提供方设备</option>{{range .Authorization.DeviceOptions}}<option value="{{.}}"{{if eq $.Authorization.DeviceFilter .}} selected{{end}}>{{.}}</option>{{end}}</select></div>
@@ -15,7 +15,7 @@
 {{range .Authorization.Shares}}
 <a class="resource-card resource-only" href="/ui/authorization/shares/{{.Share.ID}}">
 <span class="resource-icon">存</span>
-<span class="resource-copy"><strong>{{.Share.Name}}</strong><small class="resource-note">{{if .Share.Note}}{{.Share.Note}}{{else}}缺备注{{end}}</small><small>{{.Share.DeviceName}} 提供 · 可挂载 {{.Share.MountableCount}} 台 · {{.ClientCount}} 个客户端能拿到</small></span>
+<span class="resource-copy"><strong>{{.Share.Name}}</strong><small class="resource-note">{{if .Share.Note}}{{.Share.Note}}{{else}}缺备注{{end}}</small><small>{{.Share.DeviceName}} 提供 · 可挂载 {{.Share.MountableCount}} 台 · {{.ClientCount}} 个电脑能拿到</small></span>
 <span class="chevron-icon">›</span>
 </a>
 {{else}}<div class="home-empty-card">没有共享存储。</div>{{end}}

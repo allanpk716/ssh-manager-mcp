@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestAuthorityHomePageShowsOverviewAndFiveTabs(t *testing.T) {
+func TestAuthorityHomePageShowsTwoStepsAndFourTabs(t *testing.T) {
 	auth := &fakeAuthorityAuth{passwordSet: true, password: "correct-password"}
 	access := &stubAccessStore{
 		profiles: []AccessProfileSummary{{ID: "profile-1", Name: "全部"}, {ID: "profile-2", Name: "训练机"}},
@@ -23,7 +23,7 @@ func TestAuthorityHomePageShowsOverviewAndFiveTabs(t *testing.T) {
 	},
 	}
 	ops := &stubOpsStore{rows: []OpsAuditRow{
-		{ID: 12, TS: time.Unix(1800000120, 0), Action: "cache.pull", Command: "客户端 mini6-claude 完成同步", Status: "ok"},
+		{ID: 12, TS: time.Unix(1800000120, 0), Action: "cache.pull", Command: "电脑 mini6-claude 完成同步", Status: "ok"},
 		{ID: 11, TS: time.Unix(1800000060, 0), Action: "secret.grant", Command: "机密项 HF_TOKEN 授权给 3090x2", Status: "ok"},
 		{ID: 10, TS: time.Unix(1800000000, 0), Action: "server.edit", Status: "ok"},
 		{ID: 9, TS: time.Unix(1799999940, 0), Action: "future.action", Status: "ok"},
@@ -44,38 +44,37 @@ func TestAuthorityHomePageShowsOverviewAndFiveTabs(t *testing.T) {
 		Now:               func() time.Time { return time.Unix(1800000120, 0) },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	response := authorityGet(t, handler, "127.0.0.1:7879", "/ui/", cookie)
 	body := readResponseBody(t, response)
-	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>状态总览</h1>") {
-		t.Fatalf("权威端主页应是状态总览，状态码=%d 页面：\n%s", response.StatusCode, body)
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>主页</h1>") {
+		t.Fatalf("中心机主页应是主页，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
 		`aria-label="一级导航"`,
 		`href="/ui/"`,
 		`href="/ui/servers/"`,
 		`href="/ui/clients/"`,
-		`href="/ui/authorization/"`,
 		`href="/ui/more/"`,
-		"主页", "服务器", "客户端", "授权", "更多",
-		`href="/ui/servers/new"`,
-		"1 个配对请求待审批",
-		"macbook-air 请求接入",
-		"2 台服务器需要注意",
-		"3", "服务器", "1", "客户端", "2", "profile",
-		"客户端 mini6-claude 完成同步",
-		"机密项 HF_TOKEN 授权给 3090x2",
-		"编辑服务器条目",
-		"系统操作",
+		"主页", "服务器", "电脑", "更多",
+		"两步开始用", "添加服务器", "让一台电脑加入",
+		"macbook-air 想加入，等你批准",
+		`href="/ui/clients/pairing/pair-1"`,
+		`hx-get="/ui/home/pairings"`, `hx-trigger="every 3s"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("权威端主页缺少 %q：\n%s", want, body)
+			t.Fatalf("中心机主页缺少 %q：\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "future.action") {
-		t.Fatalf("主页不得把未知审计动作标识原样显示：\n%s", body)
+	for _, forbidden := range []string{"future.action", "概况", "最近变化", "一切正常", ">授权<"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("两步未完成时主页不应显示 %q：\n%s", forbidden, body)
+		}
+	}
+	if strings.Contains(body, "sshmgr 中心机") || strings.Contains(body, `class="home-kicker"`) {
+		t.Fatalf("中心机主页标题不应保留小标题：\n%s", body)
 	}
 	if strings.Contains(body, "缺备注") {
 		t.Fatalf("这个替身数据来源没有实现缺备注查询，主页不得显示缺备注待办：\n%s", body)
@@ -127,8 +126,8 @@ func TestStandaloneNavigationShowsAssistantTabAndHomeSteps(t *testing.T) {
 	if strings.Contains(body, `href="/ui/authorization/"`) || strings.Contains(body, ">授权<") {
 		t.Fatalf("单机一级导航不应显示授权标签：\n%s", body)
 	}
-	if strings.Contains(body, `href="/ui/access/pairing"`) || strings.Contains(body, ">客户端<") {
-		t.Fatalf("单机没有客户端实例数据，应隐藏客户端标签：\n%s", body)
+	if strings.Contains(body, `href="/ui/access/pairing"`) || strings.Contains(body, ">电脑<") {
+		t.Fatalf("单机没有电脑数据，应隐藏电脑标签：\n%s", body)
 	}
 	if strings.Contains(body, "一切正常，没有等待处理的事项") {
 		t.Fatalf("三步未完成时主页不应显示一切正常：\n%s", body)
@@ -211,6 +210,33 @@ func TestStandaloneHomeRecentChangesUseHumanSentences(t *testing.T) {
 	}
 }
 
+func TestServerHomeRecentChangesGroupJoinAuditRows(t *testing.T) {
+	newer := time.Date(2026, 12, 30, 17, 30, 10, 0, time.UTC)
+	older := time.Date(2026, 12, 30, 17, 29, 50, 0, time.UTC)
+	rows := []OpsAuditRow{
+		{TS: newer, Action: "pair.finish", Command: `{"name":"alex-laptop"}`},
+		{TS: newer.Add(-time.Second), Action: "pair.mint", Command: `{"name":"alex-laptop"}`},
+		{TS: older, Action: "profile.grant", Command: `{"profile":"alex-laptop"}`},
+		{TS: older.Add(-time.Second), Action: "pair.enroll", Command: `{"name":"alex-laptop"}`},
+	}
+
+	changes := serverHomeRecentChanges(rows)
+	if len(changes) != 1 || changes[0].Summary != "alex-laptop 加入了" {
+		t.Fatalf("同一次加入的审计行应合并成一条，实际 %#v", changes)
+	}
+}
+
+func TestServerHomeRecentChangesOmitUnmappedActions(t *testing.T) {
+	at := time.Date(2026, 12, 30, 17, 30, 0, 0, time.UTC)
+	changes := serverHomeRecentChanges([]OpsAuditRow{
+		{TS: at, Action: "future.action", Status: "ok"},
+		{TS: at, Action: "server.add", Command: `{"name":"web-1"}`, Status: "ok"},
+	})
+	if len(changes) != 1 || changes[0].Summary != "添加了服务器 web-1" {
+		t.Fatalf("未映射动作不应出现在中心机主页，实际 %#v", changes)
+	}
+}
+
 func TestClientHomePageIsReadOnlyAndUsesClientAudit(t *testing.T) {
 	handler, startup, err := New(Config{
 		Role:    RoleClient,
@@ -221,7 +247,7 @@ func TestClientHomePageIsReadOnlyAndUsesClientAudit(t *testing.T) {
 		Port: 18080,
 	})
 	if err != nil {
-		t.Fatalf("构造客户端 Web UI 失败：%v", err)
+		t.Fatalf("构造电脑 Web UI 失败：%v", err)
 	}
 	session := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
 	cookie := session.Cookies()[0]
@@ -242,14 +268,14 @@ func TestClientHomePageIsReadOnlyAndUsesClientAudit(t *testing.T) {
 		`href="/ui/assistants/new"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("客户端主页应包含 %q：\n%s", want, body)
+			t.Fatalf("电脑主页应包含 %q：\n%s", want, body)
 		}
 	}
 	if strings.Contains(body, "添加服务器") || strings.Contains(body, `class="owner-badge"`) {
-		t.Fatalf("客户端主页是只读视图，不应出现添加按钮或管理员标记：\n%s", body)
+		t.Fatalf("电脑主页是只读视图，不应出现添加按钮或管理员标记：\n%s", body)
 	}
 	if strings.Contains(body, "按已启用的设备码统计") || strings.Contains(body, "进入授权管理") {
-		t.Fatalf("客户端看不到权威端的客户端实例与 profile 数据，不应显示这两个计数磁贴：\n%s", body)
+		t.Fatalf("电脑看不到中心机的电脑与 profile 数据，不应显示这两个计数磁贴：\n%s", body)
 	}
 }
 
@@ -286,7 +312,7 @@ func TestServerListMovesToServersPathAndOldAttentionPathRedirects(t *testing.T) 
 	}
 }
 
-// 权威端没有待办时仍显示「一切正常」；只有单机才隐藏整块。
+// 中心机未完成两步主线时不显示总览，先把新人带到下一步。
 func TestAuthorityHomeKeepsEmptyTaskSection(t *testing.T) {
 	handler, _, err := NewAuthority(Config{Role: RoleServer, Servers: &stubServerSource{}, Access: &stubAccessStore{},
 		Auth: &fakeAuthorityAuth{passwordSet: true, password: "pw-correct"}, AllowedHosts: []string{"127.0.0.1"}, Port: 7879})
@@ -294,7 +320,15 @@ func TestAuthorityHomeKeepsEmptyTaskSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "pw-correct")
-	if body := readResponseBody(t, authorityGet(t, handler, "127.0.0.1:7879", "/ui/", cookie)); !strings.Contains(body, "一切正常，没有等待处理的事项") {
-		t.Fatalf("权威端主页缺少空待办提示：\n%s", body)
+	body := readResponseBody(t, authorityGet(t, handler, "127.0.0.1:7879", "/ui/", cookie))
+	for _, want := range []string{"两步开始用", "添加服务器", "让一台电脑加入"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("中心机主页缺少 %q：\n%s", want, body)
+		}
+	}
+	for _, forbidden := range []string{"一切正常", "概况", "待你处理"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("两步未完成时主页不应显示 %q：\n%s", forbidden, body)
+		}
 	}
 }

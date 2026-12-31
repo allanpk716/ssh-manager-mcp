@@ -31,7 +31,7 @@
 <div><dt>GitHub 最新版本</dt><dd>{{.OpsUpdate.LatestDisplay}}</dd></div>
 <div><dt>目标版本</dt><dd>{{.OpsUpdate.TargetDisplay}}</dd></div>
 </dl>
-{{if .OpsUpdate.NewerThanAuthority}}<p class="notice notice-warning">当前版本比权威端新，建议先升级权威端。</p>{{end}}
+{{if .OpsUpdate.NewerThanAuthority}}<p class="notice notice-warning">当前版本比中心机新，建议先升级中心机。</p>{{end}}
 {{if .OpsUpdate.Downgrade}}<p class="notice notice-warning">目标版本比当前版本旧，这次操作是回滚。</p>{{end}}
 {{if .OpsUpdate.Reason}}<p class="notice notice-info">{{.OpsUpdate.Reason}}</p>{{end}}
 {{if and .OpsUpdate.CanUpgrade (not .OpsUpdate.PendingRestart)}}

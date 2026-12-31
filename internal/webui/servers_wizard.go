@@ -26,6 +26,14 @@ type serverWizardProfile struct {
 	Checked   bool
 }
 
+type serverClientRow struct {
+	ProfileID   string
+	ProfileName string
+	ClientNames []string
+	ClientIDs   []string
+	Shared      bool
+}
+
 type serverWizardView struct {
 	Notice           string
 	Form             *ServerAddForm
@@ -49,15 +57,17 @@ type serverWizardView struct {
 	ReturnTo         string
 	NeedsReverify    bool
 	ReverifyPath     string
-	// Standalone 表示使用单机角色的简化新增流程；从网络拓扑进入
-	//（return_to 非空）时仍走完整流程，此时为假。
-	Standalone bool
+	// SimpleForm 表示使用一页表单；单机总是用，中心机只在没有任何地点
+	// 与网络时用。从网络拓扑进入时仍走完整流程。
+	SimpleForm bool
 	// HasNetworks 表示登记过物理或虚拟局域网；单机表单据此决定是否显示
 	// 网络下拉与「再添加一个地址」。
 	HasNetworks bool
 	// AssistantRows 是测试成功后「允许哪些 AI 助手使用这台服务器」的行，
 	// 只含有 AI 助手在用的权限分组（Profile）。
 	AssistantRows []serverAssistantRow
+	// ClientRows 是中心机简化流程测试成功后「哪些电脑可以用它」的行。
+	ClientRows []serverClientRow
 	// AddResult 携带没有 AI 助手时直接显示的完成页数据。
 	AddResult *ServerAddResultView
 	// FailureHeadline 与 FailureAdvice 是失败页的大白话标题与建议。
@@ -102,7 +112,7 @@ func (h *handler) handleServerWizardStartGet(w http.ResponseWriter, r *http.Requ
 	}
 	// 单机连接测试失败后的「返回修改」：按已保存条目回填表单，提交时
 	// 更新同一条目，不把 owner 丢到详情页。
-	if serverID := strings.TrimSpace(r.URL.Query().Get("server")); serverID != "" && h.cfg.Role == RoleStandalone {
+	if serverID := strings.TrimSpace(r.URL.Query().Get("server")); serverID != "" && h.cfg.Role != RoleClient {
 		detail := h.serverWizardDetail(w, r, serverID)
 		if detail == nil {
 			return
@@ -135,11 +145,12 @@ func (h *handler) handleServerWizardStartGet(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+	simpleForm := h.serverWizardUsesSimpleForm(r, form.ReturnTo, topology)
 	if title, message := applyServerWizardContext(form, r.URL.Query(), topology); title != "" {
 		h.renderError(w, r, http.StatusNotFound, title, message)
 		return
 	}
-	if h.cfg.Role == RoleStandalone && form.ReturnTo == "" {
+	if simpleForm {
 		form.CredentialAction = "password"
 	}
 	h.renderServerWizardStart(w, r, form, "", http.StatusOK, topology)
@@ -192,7 +203,7 @@ func (h *handler) renderServerWizardStart(
 	h.renderServerWizardStartForEdit(w, r, form, nil, notice, status, topology)
 }
 
-// renderServerWizardStartForEdit 渲染单机或权威端的新增表单；fixDetail 非
+// renderServerWizardStartForEdit 渲染单机或中心机的新增表单；fixDetail 非
 // 空时按单机「返回修改」模式渲染，提交会更新这条已保存的服务器条目。
 func (h *handler) renderServerWizardStartForEdit(
 	w http.ResponseWriter, r *http.Request, form *ServerAddForm, fixDetail *ServerDetailView,
@@ -211,8 +222,8 @@ func (h *handler) renderServerWizardStartForEdit(
 		view.TaskID = firstNonEmpty(r.URL.Query().Get("task"), r.PostFormValue("task_id"))
 		view.TestPath = serverWizardTestPath + "?" + serverWizardStateQuery(fixDetail.ID, view.TaskID, false, form.ReturnTo).Encode()
 	}
-	if h.cfg.Role == RoleStandalone && form.ReturnTo == "" {
-		view.Standalone = true
+	if h.serverWizardUsesSimpleForm(r, form.ReturnTo, topology) {
+		view.SimpleForm = true
 		view.HasNetworks = len(view.Networks) > 0
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
@@ -240,6 +251,69 @@ func wizardMachineAddresses(topology *TopologyData) []serverWizardMachineAddress
 	return out
 }
 
+// serverWizardUsesSimpleForm 统一判断是否使用一页表单。中心机登记过任
+// 何地点或网络时保持原来的分步流程，避免改变现有用户的操作习惯。
+func (h *handler) serverWizardUsesSimpleForm(r *http.Request, returnTo string, topology *TopologyData) bool {
+	if h.cfg.Role != RoleStandalone && h.cfg.Role != RoleServer {
+		return false
+	}
+	if returnTo != "" {
+		return false
+	}
+	if h.cfg.Role == RoleStandalone {
+		return true
+	}
+	if h.cfg.Topology == nil {
+		return true
+	}
+	if topology == nil {
+		return false
+	}
+	return !topologyHasFilterOptions(topology)
+}
+
+func (h *handler) serverClientRows() ([]serverClientRow, error) {
+	if h.cfg.Access == nil {
+		return nil, nil
+	}
+	profiles, err := h.cfg.Access.ListProfiles()
+	if err != nil {
+		return nil, err
+	}
+	clients, err := h.cfg.Access.ListClients()
+	if err != nil {
+		return nil, err
+	}
+	rowsByProfile := make(map[string]int, len(profiles))
+	rows := make([]serverClientRow, 0, len(profiles))
+	for index, profile := range profiles {
+		row := serverClientRow{ProfileID: profile.ID, ProfileName: profile.Name}
+		rows = append(rows, row)
+		rowsByProfile[profile.ID] = index
+	}
+	for _, client := range clients {
+		if client.Revoked {
+			continue
+		}
+		index, exists := rowsByProfile[client.ProfileID]
+		if !exists {
+			continue
+		}
+		row := &rows[index]
+		row.ClientNames = append(row.ClientNames, client.Name)
+		row.ClientIDs = append(row.ClientIDs, client.ID)
+	}
+	out := make([]serverClientRow, 0, len(rows))
+	for _, row := range rows {
+		if len(row.ClientNames) == 0 {
+			continue
+		}
+		row.Shared = len(row.ClientNames) > 1
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 func (h *handler) handleServerWizardStartPost(w http.ResponseWriter, r *http.Request) {
 	form := h.parseServerAddForm(r)
 	form.AddressNetworks = trimmedValues(r.PostForm["address_network"])
@@ -263,7 +337,7 @@ func (h *handler) handleServerWizardStartPost(w http.ResponseWriter, r *http.Req
 		form.DeviceChoice = "existing"
 	}
 	// 单机失败后的「返回修改」提交：更新已保存条目并重新测试。
-	if serverID := strings.TrimSpace(r.PostFormValue("server_id")); serverID != "" && h.cfg.Role == RoleStandalone {
+	if serverID := strings.TrimSpace(r.PostFormValue("server_id")); serverID != "" && h.cfg.Role != RoleClient {
 		h.handleServerWizardFixPost(w, r, serverID, form)
 		return
 	}
@@ -275,6 +349,7 @@ func (h *handler) handleServerWizardStartPost(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	simpleForm := h.serverWizardUsesSimpleForm(r, form.ReturnTo, topology)
 	if r.PostFormValue("add_address") == "1" {
 		if serverAddFormWritesCredential(form) {
 			if sess := h.currentSession(r); sess != nil {
@@ -298,13 +373,13 @@ func (h *handler) handleServerWizardStartPost(w http.ResponseWriter, r *http.Req
 		h.renderServerWizardStart(w, r, &form, "已清除暂存的登录凭据，请重新填写后再保存。", http.StatusOK, topology)
 		return
 	}
-	if h.cfg.Role == RoleStandalone && form.Name == "" {
-		// 单机允许不填名称：用地址当名称，重名自动加序号；权威端名称仍必填。
+	if simpleForm && form.Name == "" {
+		// 简单表单允许不填名称：用地址当名称，重名自动加序号。
 		if base := serverAddNameBase(form); base != "" {
 			form.Name = h.uniqueServerName(r, base)
 		}
 	}
-	fieldErrors = append(fieldErrors, serverWizardStartErrorsForRole(form, h.cfg.Role != RoleStandalone)...)
+	fieldErrors = append(fieldErrors, serverWizardStartErrorsForRole(form, !simpleForm)...)
 	if len(fieldErrors) > 0 {
 		h.renderServerWizardStart(w, r, &form, strings.Join(fieldErrors, " "), http.StatusBadRequest, topology)
 		return
@@ -635,21 +710,42 @@ func (h *handler) handleServerWizardTest(w http.ResponseWriter, r *http.Request)
 		view.TestNotice = "连接测试结果已失效。"
 		view.ConnectionTest = &ServerConnectionTestStatus{State: ServerConnectionTestFailed, ServerID: serverID}
 	}
-	if h.cfg.Role == RoleStandalone && view.ReturnTo == "" {
-		view.Standalone = true
+	var topology *TopologyData
+	if h.cfg.Topology != nil {
+		var topologyErr error
+		if topology, topologyErr = h.cfg.Topology.Topology(h.requestClientInstance(r), ""); topologyErr != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "读取新增选项失败", "读取地点与网络失败，请稍后重试。")
+			return
+		}
+	}
+	if h.serverWizardUsesSimpleForm(r, view.ReturnTo, topology) {
+		view.SimpleForm = true
 		view.FixPath = serverAddFormPath + "?" + url.Values{"server": {serverID}, "task": {taskID}}.Encode()
 		switch view.ConnectionTest.State {
 		case ServerConnectionTestSucceeded:
-			rows, err := h.standaloneAssistantRows()
-			if err != nil {
-				h.logError(r, "读取单机 AI 助手", err)
-				h.renderError(w, r, http.StatusInternalServerError, "读取 AI 助手失败", "读取 AI 助手失败，请稍后重试。")
-				return
-			}
-			view.AssistantRows = assistantRowsWithAssistants(rows)
-			view.AddResult = &ServerAddResultView{
-				Detail: detail, ConnectionTest: view.ConnectionTest, Standalone: true,
-				HasAssistants: len(view.AssistantRows) > 0,
+			if h.cfg.Role == RoleServer {
+				rows, err := h.serverClientRows()
+				if err != nil {
+					h.renderError(w, r, http.StatusInternalServerError, "读取电脑失败", "读取电脑或权限分组失败，请稍后重试。")
+					return
+				}
+				view.ClientRows = rows
+				view.AddResult = &ServerAddResultView{
+					Detail: detail, ConnectionTest: view.ConnectionTest, ServerEdition: true,
+					HasClients: len(rows) > 0,
+				}
+			} else {
+				rows, err := h.standaloneAssistantRows()
+				if err != nil {
+					h.logError(r, "读取单机 AI 助手", err)
+					h.renderError(w, r, http.StatusInternalServerError, "读取 AI 助手失败", "读取 AI 助手失败，请稍后重试。")
+					return
+				}
+				view.AssistantRows = assistantRowsWithAssistants(rows)
+				view.AddResult = &ServerAddResultView{
+					Detail: detail, ConnectionTest: view.ConnectionTest, Standalone: true,
+					HasAssistants: len(view.AssistantRows) > 0,
+				}
 			}
 		case ServerConnectionTestFailed:
 			result := view.ConnectionTestResult()
@@ -768,7 +864,7 @@ func (h *handler) handleServerWizardProfile(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "Profile 步骤只接受 GET 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "权限分组步骤只接受 GET 与 POST 请求。")
 		return
 	}
 	serverID := strings.TrimSpace(r.URL.Query().Get("server"))
@@ -778,7 +874,7 @@ func (h *handler) handleServerWizardProfile(w http.ResponseWriter, r *http.Reque
 	}
 	profiles, clients, err := h.authorizationProfilesAndClients()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取 Profile 失败", "读取 Profile 与客户端失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组失败", "读取权限分组与电脑失败，请稍后重试。")
 		return
 	}
 	checked := map[string]bool{}
@@ -809,7 +905,7 @@ func (h *handler) handleServerWizardProfile(w http.ResponseWriter, r *http.Reque
 		ids := clientIDsByProfile[profile.ID]
 		view.Profiles = append(view.Profiles, serverWizardProfile{AccessProfileSummary: profile, ClientIDs: ids, Checked: checked[profile.ID]})
 	}
-	h.renderPage(w, r, http.StatusOK, "servers-wizard-profile.tmpl", pageData{Title: "新增服务器 · Profile", ServerWizard: view})
+	h.renderPage(w, r, http.StatusOK, "servers-wizard-profile.tmpl", pageData{Title: "新增服务器 · 权限分组", ServerWizard: view})
 }
 
 func firstNonEmpty(values ...string) string {
@@ -856,7 +952,7 @@ func (h *handler) handleServerWizardProfilePost(w http.ResponseWriter, r *http.R
 			h.renderError(w, r, http.StatusBadRequest, "保存新增结果失败", err.Error())
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "保存新增结果失败", "保存地点或 Profile 授权失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "保存新增结果失败", "保存地点或权限分组授权失败，请稍后重试。")
 		return
 	}
 	query := url.Values{"server": {form.ServerID}, "task": {r.PostFormValue("task_id")}}

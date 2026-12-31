@@ -1,0 +1,10 @@
+{{define "homePairings"}}
+{{if .Home.PendingPairings}}
+{{range .Home.PendingPairings}}
+<a class="home-task priority server-pending-pairing" href="{{.DetailPath}}">
+<span class="home-task-copy"><strong>{{.Name}} 想加入，等你批准</strong><small>和那台电脑屏幕上的信息一样才批准。</small></span>
+<span class="home-task-action">去批准<svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+</a>
+{{end}}
+{{end}}
+{{end}}

@@ -68,16 +68,19 @@ type stubAccessStore struct {
 	removeClientSrc       AccessWriteSource
 	removeClientErr       error
 
-	pairings            []AccessPairingSummary
-	approvePairingID    string
-	approveProfile      string
-	approveCompared     bool
-	approveAllowForeign bool
-	approveSrc          AccessWriteSource
-	approveErr          error
-	rejectPairingID     string
-	rejectSrc           AccessWriteSource
-	rejectErr           error
+	pairings              []AccessPairingSummary
+	approvePairingID      string
+	approveProfile        string
+	approveCompared       bool
+	approveAllowForeign   bool
+	approveSrc            AccessWriteSource
+	approveErr            error
+	approveServers        []string
+	approveWithServerID   string
+	approveWithServersErr error
+	rejectPairingID       string
+	rejectSrc             AccessWriteSource
+	rejectErr             error
 }
 
 func (s *stubAccessStore) ListProfiles() ([]AccessProfileSummary, error) {
@@ -87,10 +90,10 @@ func (s *stubAccessStore) ListProfiles() ([]AccessProfileSummary, error) {
 	return s.profiles, nil
 }
 
-func (s *stubAccessStore) AddProfile(name string, source AccessWriteSource) error {
+func (s *stubAccessStore) AddProfile(name string, source AccessWriteSource) (string, error) {
 	s.addName = name
 	s.addSrc = source
-	return nil
+	return "new-profile", nil
 }
 
 func (s *stubAccessStore) DeleteProfile(id string, source AccessWriteSource) (*AccessProfileInUse, error) {
@@ -203,6 +206,19 @@ func (s *stubAccessStore) ApprovePairing(id, profile string, compared bool, allo
 	return s.approveErr
 }
 
+func (s *stubAccessStore) ApprovePairingWithServers(id string, servers []string, profile string, compared bool, allowForeignTarget bool, source AccessWriteSource) error {
+	s.approveWithServerID = id
+	s.approveServers = append([]string(nil), servers...)
+	s.approveProfile = profile
+	s.approveCompared = compared
+	s.approveAllowForeign = allowForeignTarget
+	s.approveSrc = source
+	if s.approveWithServersErr != nil {
+		return s.approveWithServersErr
+	}
+	return s.approveErr
+}
+
 func (s *stubAccessStore) RejectPairing(id string, source AccessWriteSource) error {
 	s.rejectPairingID = id
 	s.rejectSrc = source
@@ -243,7 +259,7 @@ func TestAccessRoutesAndNoticeFollowRole(t *testing.T) {
 		Port:    18080,
 	})
 	if err != nil {
-		t.Fatalf("构造客户端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造电脑 Web UI Handler 失败：%v", err)
 	}
 	clientSession := exchangeStartupToken(t, client, clientStartup.URL("127.0.0.1:18080"))
 	clientCookie := clientSession.Cookies()[0]
@@ -251,8 +267,8 @@ func TestAccessRoutesAndNoticeFollowRole(t *testing.T) {
 
 	clientPage := doGetWithCookie(t, client, clientCookie, "/ui/access/")
 	clientBody := readResponseBody(t, clientPage)
-	if clientPage.StatusCode != http.StatusOK || !strings.Contains(clientBody, "profile、配对、客户端实例与 MCP 访问令牌在权威端管理") {
-		t.Fatalf("客户端访问区域应只有权威端提示，状态码=%d 页面：\n%s", clientPage.StatusCode, clientBody)
+	if clientPage.StatusCode != http.StatusOK || !strings.Contains(clientBody, "权限分组、配对、电脑与 MCP 访问令牌在中心机管理") {
+		t.Fatalf("电脑访问区域应只有中心机提示，状态码=%d 页面：\n%s", clientPage.StatusCode, clientBody)
 	}
 	for _, target := range []string{
 		"/ui/access/profiles", "/ui/access/profiles/p-1/grants", "/ui/access/pairing",
@@ -260,7 +276,7 @@ func TestAccessRoutesAndNoticeFollowRole(t *testing.T) {
 		resp := doGetWithCookie(t, client, clientCookie, target)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("客户端不应有访问数据页面，%s 状态码=%d", target, resp.StatusCode)
+			t.Fatalf("电脑不应有访问数据页面，%s 状态码=%d", target, resp.StatusCode)
 		}
 	}
 	clientNotice := doGetWithCookie(t, client, clientCookie, "/ui/access/")
@@ -272,7 +288,7 @@ func TestAccessRoutesAndNoticeFollowRole(t *testing.T) {
 		resp := postAccessWrite(t, client, clientCookie, target, url.Values{}, "http://127.0.0.1:18080", clientCSRF)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("客户端访问写路由 %s 应返回 404，状态码=%d", target, resp.StatusCode)
+			t.Fatalf("电脑访问写路由 %s 应返回 404，状态码=%d", target, resp.StatusCode)
 		}
 	}
 
@@ -287,13 +303,13 @@ func TestAccessRoutesAndNoticeFollowRole(t *testing.T) {
 		Now:          func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	serverCookie := authoritySuccessfulLogin(t, server, "127.0.0.1:7879", "correct-password")
 	serverPage := authorityGet(t, server, "127.0.0.1:7879", "/ui/authorization/profiles", serverCookie)
 	serverBody := readResponseBody(t, serverPage)
-	if serverPage.StatusCode != http.StatusOK || !strings.Contains(serverBody, "Profile") {
-		t.Fatalf("权威端应打开 Profile 页，状态码=%d 页面：\n%s", serverPage.StatusCode, serverBody)
+	if serverPage.StatusCode != http.StatusOK || !strings.Contains(serverBody, "权限分组（Profile）") {
+		t.Fatalf("中心机应打开权限分组页，状态码=%d 页面：\n%s", serverPage.StatusCode, serverBody)
 	}
 }
 
@@ -317,7 +333,7 @@ func TestAccessNavigationFollowsRoleCapabilities(t *testing.T) {
 		t.Fatalf("客户端导航应显示 AI 助手标签：\n%s", clientPage)
 	}
 	if strings.Contains(clientPage, `<a href="/ui/access/profiles">Profile</a>`) {
-		t.Fatalf("客户端导航不应显示 Profile 数据入口：\n%s", clientPage)
+		t.Fatalf("电脑导航不应显示 Profile 数据入口：\n%s", clientPage)
 	}
 
 	auth := &fakeAuthorityAuth{passwordSet: true, password: "correct-password", now: time.Unix(1800000000, 0)}
@@ -327,13 +343,16 @@ func TestAccessNavigationFollowsRoleCapabilities(t *testing.T) {
 		Now: func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, server, "127.0.0.1:7879", "correct-password")
 	serverPageResponse := authorityGet(t, server, "127.0.0.1:7879", "/ui/authorization/profiles", cookie)
 	serverPage := readResponseBody(t, serverPageResponse)
-	if !strings.Contains(serverPage, `href="/ui/authorization/"`) || !strings.Contains(serverPage, ">授权<") {
-		t.Fatalf("权威端导航应显示授权标签：\n%s", serverPage)
+	if !strings.Contains(serverPage, `href="/ui/more/" aria-current="page"`) || !strings.Contains(serverPage, ">电脑<") {
+		t.Fatalf("中心机授权子页应归入“更多”导航：\n%s", serverPage)
+	}
+	if strings.Contains(serverPage, ">授权<") {
+		t.Fatalf("中心机一级导航不应显示授权标签：\n%s", serverPage)
 	}
 }
 
@@ -364,20 +383,20 @@ func TestProfilePageListsGrantsAndReferences(t *testing.T) {
 	response := doGetWithCookie(t, handler, cookie, "/ui/authorization/profiles")
 	body := readResponseBody(t, response)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("Profile 页状态码=%d 页面：\n%s", response.StatusCode, body)
+		t.Fatalf("权限分组（Profile）页状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
-		"运维", "1 台服务器", "1 个客户端",
+		"运维", "1 台服务器", "1 个电脑",
 		`href="/ui/authorization/profiles/profile-1"`, `value="profile-1"`,
 		`<button type="submit" class="danger-link">删除</button>`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("Profile 页应包含 %q：\n%s", want, body)
+			t.Fatalf("权限分组（Profile）页应包含 %q：\n%s", want, body)
 		}
 	}
 	for _, forbidden := range []string{"项目令牌", "设备码", "站点", "网络成员", "登录条目", "兜底主机", "cache token"} {
 		if strings.Contains(body, forbidden) {
-			t.Fatalf("Profile 页不应出现 %q：\n%s", forbidden, body)
+			t.Fatalf("权限分组（Profile）页不应出现 %q：\n%s", forbidden, body)
 		}
 	}
 }
@@ -633,7 +652,7 @@ func TestAuthorityGrantAdditionRequiresReverifyAndPreservesSelection(t *testing.
 		Now:                    func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	auth.now = auth.now.Add(6 * time.Minute)
@@ -712,7 +731,7 @@ func TestAuthorityProfileReverificationRules(t *testing.T) {
 		Now:                    func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	auth.now = auth.now.Add(6 * time.Minute)
@@ -795,12 +814,12 @@ func TestAuthorityProfileReverificationRules(t *testing.T) {
 	}, cookie)
 	reverifiedBody := readResponseBody(t, reverified)
 	if reverified.StatusCode != http.StatusSeeOther || reverified.Header.Get("Location") != resumePath {
-		t.Fatalf("重新验证后应回到 Profile 页，状态码=%d 跳转=%q 页面：\n%s", reverified.StatusCode, reverified.Header.Get("Location"), reverifiedBody)
+		t.Fatalf("重新验证后应回到权限分组页，状态码=%d 跳转=%q 页面：\n%s", reverified.StatusCode, reverified.Header.Get("Location"), reverifiedBody)
 	}
 
 	resumed := authorityGet(t, handler, "127.0.0.1:7879", resumePath, cookie)
 	resumedBody := readResponseBody(t, resumed)
-	if !strings.Contains(resumedBody, "删除 profile 前需要重新验证管理员口令") {
+	if !strings.Contains(resumedBody, "删除权限分组前需要重新验证管理密码") {
 		t.Fatalf("重新验证返回页应提示删除表单已可提交：\n%s", resumedBody)
 	}
 	deleted := authorityPostForm(t, handler, "127.0.0.1:7879", "/ui/access/profiles/delete", url.Values{
@@ -821,7 +840,7 @@ func TestAuthorityServerProfileAuthorizationConfirmRequiresReverify(t *testing.T
 		Now: func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	auth.now = auth.now.Add(6 * time.Minute)
@@ -835,7 +854,7 @@ func TestAuthorityServerProfileAuthorizationConfirmRequiresReverify(t *testing.T
 	rejected := authorityPostForm(t, handler, "127.0.0.1:7879", "/ui/servers/profile-authorization/confirm", form, cookie)
 	wantRedirect := `/ui/reverify?next=` + url.QueryEscape("/ui/servers/server-web")
 	if rejected.StatusCode != http.StatusSeeOther || rejected.Header.Get("Location") != wantRedirect || store.serverProfileServerID != "" {
-		t.Fatalf("确认 profile 授权应先重新验证，状态码=%d 跳转=%q 调用=%q 页面：\n%s",
+		t.Fatalf("确认权限分组授权应先重新验证，状态码=%d 跳转=%q 调用=%q 页面：\n%s",
 			rejected.StatusCode, rejected.Header.Get("Location"), store.serverProfileServerID, readResponseBody(t, rejected))
 	}
 
@@ -917,7 +936,7 @@ func TestWritableRolesRequireAccessStore(t *testing.T) {
 		Port:         7879,
 	})
 	if err == nil || !strings.Contains(err.Error(), "访问管理来源") {
-		t.Fatalf("权威端缺少访问管理来源应报错，实际：%v", err)
+		t.Fatalf("中心机缺少访问管理来源应报错，实际：%v", err)
 	}
 
 	_, _, err = New(Config{
@@ -926,7 +945,7 @@ func TestWritableRolesRequireAccessStore(t *testing.T) {
 		Port:    18080,
 	})
 	if err != nil {
-		t.Fatalf("客户端不需要访问管理数据，构造不应报错：%v", err)
+		t.Fatalf("电脑不需要访问管理数据，构造不应报错：%v", err)
 	}
 }
 
@@ -971,7 +990,7 @@ func postStandaloneForm(t *testing.T, handler http.Handler, cookie *http.Cookie,
 	pageBody := readResponseBody(t, page)
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("Profile 页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("权限分组（Profile）页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 	form.Set("csrf_token", match[1])
 	req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))

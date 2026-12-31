@@ -171,13 +171,13 @@ func TestOpsUpdateWithoutRecommendedVersionCannotTrigger(t *testing.T) {
 	ops := newStubOpsUpdateStore()
 	ops.updateStatus = OpsUpdateStatus{
 		CurrentVersion: "0.1.0", LatestVersion: "v0.3.0", CanUpgrade: false,
-		Reason: "读不到推荐版本，请先同步或先升级权威端", IsClient: true,
+		Reason: "读不到推荐版本，请先同步或先升级中心机", IsClient: true,
 	}
 	handler, cookie := newUpgradeTestHandler(t, ops)
 
 	page := doGetWithCookie(t, handler, cookie, "/ui/ops/update")
 	body := readResponseBody(t, page)
-	if !strings.Contains(body, "读不到推荐版本，请先同步或先升级权威端") {
+	if !strings.Contains(body, "读不到推荐版本，请先同步或先升级中心机") {
 		t.Fatalf("升级页应显示拒绝原因：\n%s", body)
 	}
 	if strings.Contains(body, "name=\"csrf_token\"") || regexp.MustCompile(`<button[^>]*>`).MatchString(body) {
@@ -234,12 +234,12 @@ func TestOpsUpdateClientPageUsesStartupInstance(t *testing.T) {
 	response := doGetWithCookie(t, client, cookie, "/ui/ops/update")
 	body := readResponseBody(t, response)
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, "v0.2.0") {
-		t.Fatalf("客户端应打开升级页，状态码=%d 页面：\n%s", response.StatusCode, body)
+		t.Fatalf("电脑应打开升级页，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	if ops.updateCheckInstance != "laptop" {
-		t.Fatalf("客户端升级页应按启动实例读取，实际 %q", ops.updateCheckInstance)
+		t.Fatalf("电脑升级页应按启动实例读取，实际 %q", ops.updateCheckInstance)
 	}
 	if !strings.Contains(body, `aria-label="一级导航"`) || !strings.Contains(body, `href="/ui/more/"`) {
-		t.Fatalf("客户端导航应显示更多标签：\n%s", body)
+		t.Fatalf("电脑导航应显示更多标签：\n%s", body)
 	}
 }

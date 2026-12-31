@@ -194,7 +194,7 @@ func TestAuthorityOpsSettingsWritesRequireReverify(t *testing.T) {
 	wantRedirect := "/ui/reverify?next=" + url.QueryEscape(resume)
 	if rejected.StatusCode != http.StatusSeeOther || rejected.Header.Get("Location") != wantRedirect ||
 		ops.validateKey != "" || ops.setKey != "" {
-		t.Fatalf("权威端保存设置应先重新验证，状态码=%d 跳转=%q 传参=%+v 页面：\n%s",
+		t.Fatalf("中心机保存设置应先重新验证，状态码=%d 跳转=%q 传参=%+v 页面：\n%s",
 			rejected.StatusCode, rejected.Header.Get("Location"), ops, rejectedBody)
 	}
 
