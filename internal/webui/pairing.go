@@ -27,6 +27,8 @@ type AccessPairingSummary struct {
 	ForeignTarget      bool
 	RemainingSeconds   int64
 	HasShortCode       bool
+	ClientID           string
+	ServerNames        []string
 }
 
 // AccessPairingForm 保存批准表单提交过的内容。批准失败重新渲染时用它保
@@ -98,6 +100,33 @@ func (s AccessPairingSummary) RemainingTimeText() string {
 		return "还剩 1 分钟"
 	}
 	return "还剩 " + strconv.Itoa(int(minutes)) + " 分钟"
+}
+
+// PendingDeadlineText 是待批准请求的处理时限，避免把状态和剩余时间拼成
+// 一条难读的表格行。
+func (s AccessPairingSummary) PendingDeadlineText() string {
+	if s.RemainingSeconds <= 0 {
+		return "这条请求已超时。"
+	}
+	minutes := (s.RemainingSeconds + 59) / 60
+	if minutes == 1 {
+		return "请在 1 分钟内处理。"
+	}
+	return "请在 " + strconv.Itoa(int(minutes)) + " 分钟内处理。"
+}
+
+// ServerNameText 返回已加入电脑可用的服务器名字；没有服务器时由模板显示
+// 固定提示。
+func (s AccessPairingSummary) ServerNameText() string {
+	return strings.Join(s.ServerNames, "、")
+}
+
+// ViewClientPath 返回已加入电脑的详情地址；找不到对应电脑时退回列表。
+func (s AccessPairingSummary) ViewClientPath() string {
+	if s.ClientID == "" {
+		return clientsPath
+	}
+	return "/ui/clients/" + url.PathEscape(s.ClientID)
 }
 
 func (s AccessPairingSummary) DetailPath() string {
@@ -194,11 +223,14 @@ func (h *handler) handleAccessPairingAction(w http.ResponseWriter, r *http.Reque
 			h.renderError(w, r, http.StatusInternalServerError, "读取配对请求失败", "读取配对请求失败，请稍后重试。")
 			return
 		}
+		if isFragmentRequest(r) {
+			h.renderPage(w, r, http.StatusOK, "pairing-detail-fragment.tmpl", data)
+			return
+		}
 		status := http.StatusOK
 		if data.AccessPairing == nil {
 			status = http.StatusConflict
 		}
-		applyPairingDoneNotice(&data, r)
 		h.renderPage(w, r, status, "pairing-detail.tmpl", data)
 		return
 	}
@@ -330,6 +362,9 @@ func (h *handler) pairingPageData() (pageData, error) {
 	for i := range pairings {
 		pairings[i].SuggestedProfileID = suggestedPairingProfile(pairings[i], profiles)
 	}
+	if err := h.fillPairingClientInfo(pairings); err != nil {
+		return pageData{}, err
+	}
 	servers, err := h.pairingServerRows()
 	if err != nil {
 		return pageData{}, err
@@ -422,6 +457,9 @@ func (h *handler) pairingDetailData(id string) (pageData, error) {
 	}
 	data := pageData{Title: "批准电脑", AccessProfiles: profiles, PairingServers: servers}
 	data.PairingDetail = true
+	if err := h.fillPairingClientInfo(pairings); err != nil {
+		return pageData{}, err
+	}
 	for i := range pairings {
 		if pairings[i].ID != id {
 			continue
@@ -432,4 +470,52 @@ func (h *handler) pairingDetailData(id string) (pageData, error) {
 		return data, nil
 	}
 	return data, nil
+}
+
+// fillPairingClientInfo 补齐已完成配对卡片需要的电脑详情。按名字查找是
+// 展示层兜底；查不到时模板会把「查看这台电脑」退回电脑列表。
+func (h *handler) fillPairingClientInfo(pairings []AccessPairingSummary) error {
+	hasDelivered := false
+	for _, pairing := range pairings {
+		if pairing.State == "delivered" {
+			hasDelivered = true
+			break
+		}
+	}
+	if !hasDelivered || h.cfg.Access == nil {
+		return nil
+	}
+	clients, err := h.cfg.Access.ListClients()
+	if err != nil {
+		return err
+	}
+	clientByName := make(map[string]ClientSummary, len(clients))
+	for _, client := range clients {
+		if !client.Revoked {
+			clientByName[client.Name] = client
+		}
+	}
+	for i := range pairings {
+		if pairings[i].State != "delivered" {
+			continue
+		}
+		client, ok := clientByName[pairings[i].Name]
+		if !ok {
+			continue
+		}
+		pairings[i].ClientID = client.ID
+		detail, err := h.cfg.Access.ClientDetail(client.ID)
+		if err != nil {
+			return err
+		}
+		if detail == nil {
+			continue
+		}
+		names := make([]string, 0, len(detail.Servers))
+		for _, server := range detail.Servers {
+			names = append(names, server.Name)
+		}
+		pairings[i].ServerNames = names
+	}
+	return nil
 }

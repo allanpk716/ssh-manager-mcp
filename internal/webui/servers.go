@@ -107,6 +107,25 @@ func standaloneListEntryAttentionReasons(
 	return out
 }
 
+// serverEditionListEntryAttentionReasons 返回中心机列表的注意原因。没有
+// 登记过地点或网络时，「未设角色」不当作问题；未挂凭据、待补私钥口令与
+// 最近一次连接失败仍然照旧提示。
+func serverEditionListEntryAttentionReasons(
+	reasons []string, connectionTest *ServerConnectionTestResultView, hasTopology bool,
+) []string {
+	out := make([]string, 0, len(reasons)+1)
+	for _, reason := range reasons {
+		if !hasTopology && reason == models.ReasonNoRole {
+			continue
+		}
+		out = append(out, reason)
+	}
+	if connectionTest != nil && connectionTest.State == ServerConnectionTestFailed {
+		out = append(out, serverAttentionConnectionTestFailed)
+	}
+	return out
+}
+
 // ServerListFilterView 是服务器列表搜索与筛选的当前值与可选项。
 type ServerListFilterView struct {
 	Query        string
@@ -769,6 +788,16 @@ func (h *handler) handleServerList(w http.ResponseWriter, r *http.Request) {
 				standaloneRows[index].AttentionReasons, standaloneRows[index].ConnectionTest)
 		}
 		rows = standaloneRows
+	} else if h.cfg.Role == RoleServer {
+		serverRows := make([]ServerListEntry, len(rows))
+		copy(serverRows, rows)
+		hasTopology := h.serverHasRegisteredTopology(r)
+		for index := range serverRows {
+			serverRows[index].AttentionReasons = serverEditionListEntryAttentionReasons(
+				serverRows[index].AttentionReasons, serverRows[index].ConnectionTest, hasTopology,
+			)
+		}
+		rows = serverRows
 	}
 	nextSteps, err := h.standaloneNextSteps(r)
 	if err != nil {
@@ -1117,10 +1146,10 @@ func (h *handler) serverPreferredNetworkAddress(r *http.Request, detail *ServerD
 	return ""
 }
 
-// standaloneUsesPlainConnectionSummary 判断单机成功连接说明是否需要省略
-// 地址与网络：只有完全没有登记网络时才使用这个短说明。
+// standaloneUsesPlainConnectionSummary 判断单机与中心机成功连接说明是否
+// 需要省略地址与网络：只有完全没有登记网络时才使用这个短说明。
 func (h *handler) standaloneUsesPlainConnectionSummary(r *http.Request, topology *TopologyData) bool {
-	if h.cfg.Role != RoleStandalone {
+	if h.cfg.Role != RoleStandalone && h.cfg.Role != RoleServer {
 		return false
 	}
 	if topology == nil {
@@ -1133,6 +1162,19 @@ func (h *handler) standaloneUsesPlainConnectionSummary(r *http.Request, topology
 		}
 	}
 	return len(topology.Networks) == 0
+}
+
+// serverHasRegisteredTopology 判断中心机是否登记过地点或网络。读取失败时
+// 按已有数据处理，不因展示层错误扩大「需要注意」的范围。
+func (h *handler) serverHasRegisteredTopology(r *http.Request) bool {
+	if h.cfg.Topology == nil {
+		return false
+	}
+	topology, err := h.cfg.Topology.Topology(h.requestClientInstance(r), TopologyProbeOriginSelf)
+	if err != nil {
+		return true
+	}
+	return topologyHasFilterOptions(topology)
 }
 
 // preferredNetworkAddress 把拓扑数据里的设备连接候选转成共享函数的
@@ -2060,6 +2102,9 @@ func (h *handler) renderCompleteForm(w http.ResponseWriter, r *http.Request, que
 		shown.Caveats = submitted.Caveats
 		detail = &shown
 	}
+	detail.AttentionReasons = serverEditionListEntryAttentionReasons(
+		detail.AttentionReasons, detail.ConnectionTest, h.serverHasRegisteredTopology(r),
+	)
 	counts := requestCounts(r)
 	view := &serverCompleteView{
 		Detail: detail, Queue: queue, Position: position, Notice: notice,
@@ -2138,9 +2183,15 @@ func (h *handler) handleServerCompleteResult(w http.ResponseWriter, r *http.Requ
 	}
 	queue, _ := completeQueueFromRequest(r)
 	pending := 0
+	hasTopology := h.serverHasRegisteredTopology(r)
 	for _, id := range queue {
-		if detail, err := h.cfg.Servers.ServerDetail(h.requestClientInstance(r), id); err == nil && detail != nil && len(detail.AttentionReasons) > 0 {
-			pending++
+		if detail, err := h.cfg.Servers.ServerDetail(h.requestClientInstance(r), id); err == nil && detail != nil {
+			detail.AttentionReasons = serverEditionListEntryAttentionReasons(
+				detail.AttentionReasons, detail.ConnectionTest, hasTopology,
+			)
+			if len(detail.AttentionReasons) > 0 {
+				pending++
+			}
 		}
 	}
 	counts := requestCounts(r)

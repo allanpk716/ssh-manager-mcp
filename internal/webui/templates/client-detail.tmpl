@@ -8,15 +8,14 @@
 <section class="shared-card client-status-card">
 <h2>状态</h2>
 <dl class="client-status-list">
-<div><dt>上次更新</dt><dd>{{.Client.LastPullText}}</dd></div>
-<div><dt>版本</dt><dd>{{if .Client.ClientVersion}}{{.Client.ClientVersion}}{{else}}未提供{{end}}</dd></div>
-<div><dt>版本状态</dt><dd>{{.Client.VersionComparisonText}}</dd></div>
+<div class="client-status-row"><dt>上次更新</dt><dd>{{.Client.LastPullText}}</dd></div>
+<div class="client-status-row"><dt>版本</dt><dd>{{.Client.VersionDisplay}}</dd></div>
 </dl>
 </section>
 
 <section class="shared-card client-servers-card">
 <h2>能用的服务器</h2>
-<p class="section-note">保存后，这台电脑只能使用勾选的服务器。正在使用的 AI 会话默认每 5 分钟自动检查；没在运行时，下次使用前最多等 30 分钟。想马上生效，在那台电脑上点「立即同步」。</p>
+<p class="section-note">保存后，正在用的 AI 助手大约 5 分钟内生效；想马上生效，在那台电脑的主页点「立即同步」。</p>
 {{if .ClientServers.SharedClientNames}}
 <div class="operation-refusal">
 <p>现在它和其他电脑共用同一组服务器：{{joinTags .ClientServers.SharedClientNames}}。直接保存会同时改变它们。</p>
@@ -27,8 +26,7 @@
 {{else}}
 <form method="post" action="/ui/clients/{{.Client.ID}}/servers" class="assistant-form">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<fieldset>
-<legend>能用的服务器</legend>
+<fieldset class="client-server-fieldset" aria-label="能用的服务器">
 {{range .ClientServers.Servers}}
 <label class="assistant-server-choice"><input type="checkbox" name="server" value="{{.ID}}"{{if .Checked}} checked{{end}}><span>{{.Name}}</span></label>
 {{else}}<p class="empty-inline">还没有服务器。</p>{{end}}
@@ -69,7 +67,7 @@
 <section class="shared-card client-danger-card">
 <h2>移除这台电脑</h2>
 <p>移除后它不能再用这台中心机，已有的本地副本会在下次更新时失效。它的接入凭据和加入时生成的访问身份会一并作废。</p>
-<a class="danger-link" href="/ui/clients/{{.Client.ID}}/remove">移除这台电脑</a>
+<a class="danger-button" href="/ui/clients/{{.Client.ID}}/remove">移除这台电脑</a>
 </section>
 </section>
 {{end}}

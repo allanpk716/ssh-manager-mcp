@@ -1,0 +1,126 @@
+package webui
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+)
+
+func TestHomeAuditActionsCoverSourceAuditWriters(t *testing.T) {
+	roots := []string{
+		filepath.Join("..", "store"),
+		filepath.Join("..", "pairing"),
+		filepath.Join("..", "access"),
+		filepath.Join("..", "servermanage"),
+		filepath.Join("..", "ops"),
+	}
+	actions := make(map[string]bool)
+	for _, root := range roots {
+		collectAuditActionsFromDir(t, root, actions, root == filepath.Join("..", "store"))
+	}
+	collectAuditActionsFromFile(t, filepath.Join("..", "webui", "authority.go"), actions, false)
+
+	missing := make([]string, 0)
+	for action := range actions {
+		if _, ok := homeAuditActionText[action]; !ok {
+			missing = append(missing, action)
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Fatalf("源码写入审计但主页缺少中文说明的动作：%s", strings.Join(missing, "、"))
+	}
+}
+
+func collectAuditActionsFromDir(
+	t *testing.T, root string, actions map[string]bool, includeActionVariables bool,
+) {
+	t.Helper()
+	entries, err := filepath.Glob(filepath.Join(root, "*.go"))
+	if err != nil {
+		t.Fatalf("读取审计源码目录 %s 失败：%v", root, err)
+	}
+	for _, path := range entries {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		collectAuditActionsFromFile(t, path, actions, includeActionVariables)
+	}
+}
+
+func collectAuditActionsFromFile(
+	t *testing.T, path string, actions map[string]bool, includeActionVariables bool,
+) {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+	if err != nil {
+		t.Fatalf("解析审计源码 %s 失败：%v", path, err)
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch value := node.(type) {
+		case *ast.KeyValueExpr:
+			if ident, ok := value.Key.(*ast.Ident); ok && ident.Name == "Action" {
+				if action, ok := basicString(value.Value); ok {
+					actions[action] = true
+				}
+			}
+		case *ast.AssignStmt:
+			if !includeActionVariables {
+				return true
+			}
+			for index, left := range value.Lhs {
+				ident, ok := left.(*ast.Ident)
+				if !ok || ident.Name != "action" || index >= len(value.Rhs) {
+					continue
+				}
+				if action, ok := basicString(value.Rhs[index]); ok {
+					actions[action] = true
+				}
+			}
+		case *ast.CallExpr:
+			if action := auditCallAction(value); action != "" {
+				actions[action] = true
+			}
+		}
+		return true
+	})
+}
+
+func auditCallAction(call *ast.CallExpr) string {
+	var name string
+	switch function := call.Fun.(type) {
+	case *ast.Ident:
+		name = function.Name
+	case *ast.SelectorExpr:
+		name = function.Sel.Name
+	default:
+		return ""
+	}
+	index := -1
+	switch name {
+	case "OwnerAuditRow", "writeAudit", "writeProfileAudit":
+		index = 0
+	case "OwnerAuditRowAt", "writeAuthorityAudit":
+		index = 1
+	case "writeSecretAuditTx", "writeSharedStorageAuditTx", "writeSoftwareAuditTx",
+		"writeTopologyAuditTx", "writeTopologyAuditSourceTx", "writeLayoutAuditTx":
+		index = 2
+	}
+	if index < 0 || index >= len(call.Args) {
+		return ""
+	}
+	action, _ := basicString(call.Args[index])
+	return action
+}
+
+func basicString(expression ast.Expr) (string, bool) {
+	literal, ok := expression.(*ast.BasicLit)
+	if !ok || literal.Kind != token.STRING {
+		return "", false
+	}
+	return strings.Trim(literal.Value, "`\""), true
+}

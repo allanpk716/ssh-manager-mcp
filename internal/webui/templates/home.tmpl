@@ -1,8 +1,8 @@
 {{define "content"}}
 {{if .Caps.IsServer}}
 <section class="home-page server-home-page">
-<header class="home-greeting">
-<div><p class="home-kicker">sshmgr 中心机</p><h1>主页</h1></div>
+<header class="home-greeting server-home-greeting">
+<div><h1>主页</h1></div>
 </header>
 <div id="home-pairings" hx-get="/ui/home/pairings" hx-trigger="every 3s" hx-swap="innerHTML">
 {{template "homePairings" .}}

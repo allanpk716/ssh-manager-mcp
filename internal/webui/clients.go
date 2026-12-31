@@ -75,24 +75,27 @@ func (s ClientSummary) MachineText() string {
 	return "机器 " + s.MachineName
 }
 
-// VersionComparisonText 比较电脑声明版本与中心机推荐版本。版本无法解
-// 析时保持原文，不做臆测。
-func (d ClientDetail) VersionComparisonText() string {
-	if d.RecommendedVersion == "" {
-		return "推荐版本未知"
-	}
+// VersionDisplay 把电脑版本与推荐版本合成一行，避免详情页状态区出现两
+// 条含义相近的行。
+func (d ClientDetail) VersionDisplay() string {
 	if d.ClientVersion == "" {
-		return "未声明版本，可升级"
+		if d.RecommendedVersion == "" {
+			return "未提供"
+		}
+		return "未提供（可更新）"
+	}
+	if d.RecommendedVersion == "" {
+		return d.ClientVersion
 	}
 	client, clientErr := updater.ParseVersion(d.ClientVersion)
 	recommended, recommendedErr := updater.ParseVersion(d.RecommendedVersion)
 	if clientErr != nil || recommendedErr != nil {
-		return "版本 " + d.ClientVersion + "，推荐版本 " + d.RecommendedVersion
+		return d.ClientVersion + "（推荐版本 " + d.RecommendedVersion + "）"
 	}
 	if updater.CompareVersions(client, recommended) < 0 {
-		return "低于推荐版本，可升级"
+		return d.ClientVersion + "（可更新）"
 	}
-	return "与推荐版本一致"
+	return d.ClientVersion + "（最新）"
 }
 
 // RelativeUpdateText 返回电脑上次更新时间的人话写法；从未更新时说明这台

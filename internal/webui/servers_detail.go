@@ -323,6 +323,11 @@ func (h *handler) renderServerDetailPageView(
 	w http.ResponseWriter, r *http.Request, detail *ServerDetailView,
 	options serverDetailRenderOptions,
 ) {
+	if h.cfg.Role == RoleServer {
+		detail.AttentionReasons = serverEditionListEntryAttentionReasons(
+			detail.AttentionReasons, detail.ConnectionTest, h.serverHasRegisteredTopology(r),
+		)
+	}
 	drawer := options.drawer
 	if drawer == "" && r.Method == http.MethodGet || drawer == "" && r.Method == http.MethodHead {
 		drawer = serverDetailEditScopeFromQuery(r)

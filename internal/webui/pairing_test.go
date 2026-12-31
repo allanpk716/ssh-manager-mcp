@@ -72,7 +72,7 @@ func TestAuthorityPairingListApprovesOnOneScreen(t *testing.T) {
 		`<code class="pairing-short-code">314 159</code>`,
 		`action="/ui/clients/pairing/pair-1/approve"`,
 		`name="profile"`, `name="compared"`,
-		"我已核对，三项都一样", "还剩 10 分钟",
+		"我已核对，三项都一样", "请在 10 分钟内处理",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("配对列表应包含 %q：\n%s", want, body)
@@ -84,7 +84,7 @@ func TestAuthorityPairingListApprovesOnOneScreen(t *testing.T) {
 
 	foreignArticle := body[strings.Index(body, "pair-foreign"):]
 	if !strings.Contains(foreignArticle, "它连接的地址不是这台中心机") ||
-		!strings.Contains(foreignArticle, "serve.public_addresses") ||
+		!strings.Contains(foreignArticle, "先到「更多 → 设置」把它登记为对外地址") ||
 		strings.Contains(foreignArticle, "pair-foreign/approve") {
 		t.Fatalf("异常地址请求应只给拒绝并提示登记设置项：\n%s", foreignArticle)
 	}
@@ -178,10 +178,11 @@ func TestAuthorityPairingApprovalAfterReverifyTimeoutSucceeds(t *testing.T) {
 		t.Fatalf("批准参数不正确：id=%q profile=%q compared=%v 命令行显式放行=%v source=%+v",
 			store.approvePairingID, store.approveProfile, store.approveCompared, store.approveAllowForeign, store.approveSrc)
 	}
+	store.pairings[0].State = "approved"
 	result := authorityGet(t, handler, "192.0.2.50:7879", approved.Header.Get("Location"), cookie)
 	resultBody := readResponseBody(t, result)
-	if result.StatusCode != http.StatusOK || !strings.Contains(resultBody, "已批准。等那台电脑完成后，这里会自动变成已加入。") {
-		t.Fatalf("批准后详情应显示等待提示，状态码=%d 页面：\n%s", result.StatusCode, resultBody)
+	if result.StatusCode != http.StatusOK || !strings.Contains(resultBody, "正在等 笔记本 完成…") {
+		t.Fatalf("批准后详情应显示等待状态，状态码=%d 页面：\n%s", result.StatusCode, resultBody)
 	}
 
 	rejected := authorityPostForm(t, handler, "192.0.2.50:7879", "/ui/clients/pairing/pair-2/reject", url.Values{

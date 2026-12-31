@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const homePairingsPath = "/ui/home/pairings"
@@ -111,10 +112,16 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 	view.ServerCount = len(servers)
 	attentionCount := 0
 	attentionNames := make([]string, 0, 2)
+	serverHasTopology := false
+	if h.cfg.Role == RoleServer {
+		serverHasTopology = h.serverHasRegisteredTopology(r)
+	}
 	for _, server := range servers {
 		reasons := server.AttentionReasons
 		if h.cfg.Role == RoleStandalone {
 			reasons = standaloneListEntryAttentionReasons(reasons, server.ConnectionTest)
+		} else if h.cfg.Role == RoleServer {
+			reasons = serverEditionListEntryAttentionReasons(reasons, server.ConnectionTest, serverHasTopology)
 		}
 		if len(reasons) == 0 {
 			continue
@@ -153,7 +160,7 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 			view.Tasks = append([]HomeTask{{
 				Title:    homeCountText(len(pendingNames), "台电脑等你批准"),
 				Detail:   pendingNames[0] + " 想加入，等你批准",
-				Href:     "/ui/clients/pairing",
+				Href:     view.PendingPairings[0].DetailPath(),
 				Priority: true,
 			}}, view.Tasks...)
 		}
@@ -328,8 +335,8 @@ func auditRowIsProjectTokenActivity(row OpsAuditRow) bool {
 		row.Source != opsAuditSourceCLI && row.Source != opsAuditSourceWebUI
 }
 
-// homeRecentChanges 把审计行换算成主页时间线；优先展示写入时留下的摘要，
-// 没有摘要时退回「动作 · 服务器 · 状态」。
+// homeAuditActionNames 是单机与电脑主页沿用的人工摘要；这些页面保持原有
+// 行为，未知动作仍显示「系统操作」。
 var homeAuditActionNames = map[string]string{
 	"server.add":          "新增服务器条目",
 	"server.edit":         "编辑服务器条目",
@@ -365,6 +372,130 @@ func homeAuditActionName(action string) string {
 	return "系统操作"
 }
 
+// homeAuditActionText 固定中心机主页能显示的审计动作。没有映射的动作不
+// 出现在主页；完整操作记录页仍显示原始动作名。
+var homeAuditActionText = map[string]string{
+	"admin.lockout":                     "管理登录被暂时锁定",
+	"admin.login":                       "登录管理界面",
+	"admin.login_fail":                  "管理登录失败",
+	"admin.logout":                      "退出管理界面",
+	"admin.logout_all":                  "退出全部管理会话",
+	"admin.password_change":             "修改了管理密码",
+	"admin.password_set":                "设置了管理密码",
+	"admin.unlock":                      "解除了管理登录锁定",
+	"backup.config":                     "修改了备份设置",
+	"backup.create":                     "创建了备份",
+	"backup.verify":                     "校验了备份",
+	"cache-token.add":                   "添加了电脑",
+	"cache-token.bind":                  "调整了电脑的可用服务器",
+	"cache-token.revoke":                "移除了电脑",
+	"cache.pull":                        "电脑拉取了资料",
+	"client.remove":                     "移除了电脑",
+	"client.sync":                       "电脑同步了资料",
+	"device.add":                        "添加了机器",
+	"device.edit":                       "修改了机器",
+	"device.member-add":                 "给机器添加了网络地址",
+	"device.member-edit":                "修改了机器的网络地址",
+	"device.member-rm":                  "删除了机器的网络地址",
+	"device.migrate":                    "迁移了机器",
+	"device.move-server":                "移动了服务器所属机器",
+	"device.rm":                         "删除了机器",
+	"device.site-migrate":               "迁移了机器地点",
+	"download":                          "下载了文件",
+	"exec":                              "执行了命令",
+	"exec-bg-end":                       "后台命令结束",
+	"exec-bg-start":                     "开始执行后台命令",
+	"exec-context":                      "执行了命令",
+	"forward":                           "开通了端口转发",
+	"instance.switch":                   "切换了电脑",
+	"meta-edit":                         "修改了转发元数据",
+	"mount-share":                       "挂载了共享存储",
+	"network.add":                       "添加了网络",
+	"network.edit":                      "修改了网络",
+	"network.rm":                        "删除了网络",
+	"pair.approve":                      "批准了电脑加入",
+	"pair.autorevoke":                   "替换了同名电脑的旧凭据",
+	"pair.enroll":                       "电脑想加入",
+	"pair.finish":                       "电脑加入了",
+	"pair.mint":                         "为电脑发放了拉取凭据",
+	"pair.project-create":               "为电脑创建了 AI 助手配置",
+	"pair.project-rotate":               "更新了电脑的 AI 助手配置",
+	"pair.reject":                       "拒绝了电脑加入",
+	"pin-clear":                         "删除了主机密钥指纹",
+	"pin-copy":                          "复制了主机密钥指纹",
+	"pin-delete":                        "删除了主机密钥指纹",
+	"pin-forward":                       "记录了转发地址的主机密钥指纹",
+	"pin-learn-algorithm":               "记录了主机密钥算法",
+	"pin-manual":                        "手工记录了主机密钥指纹",
+	"pin-migrate":                       "迁移了主机密钥指纹",
+	"pin-tofu":                          "首次记录了主机密钥指纹",
+	"probe-connectivity":                "测试了服务器之间的连通性",
+	"profile.add":                       "添加了权限分组（Profile）",
+	"profile.grant":                     "调整了权限分组的可用服务器",
+	"profile.revoke":                    "调整了权限分组的可用服务器",
+	"profile.rm":                        "删除了权限分组（Profile）",
+	"project.add":                       "连接了 AI 助手",
+	"project.delete":                    "删除了 AI 助手",
+	"project.disable":                   "暂停了 AI 助手",
+	"project.enable":                    "恢复了 AI 助手",
+	"project.revoke":                    "移除了 AI 助手",
+	"project.rotate":                    "重新生成了 AI 助手配置",
+	"secret-add":                        "添加了机密项",
+	"secret-allow":                      "调整了机密项的可用服务器",
+	"secret-allow-change":               "调整了机密项的可用服务器",
+	"secret-delivery-record":            "登记了机密项下发记录",
+	"secret-delivery-refused":           "拒绝了机密项下发",
+	"secret-delivery-replace":           "替换了机密项下发记录",
+	"secret-delivery-rm":                "删除了机密项下发记录",
+	"secret-disallow":                   "取消了机密项的部分授权",
+	"secret-edit":                       "修改了机密项",
+	"secret-env":                        "修改了机密项环境变量名",
+	"secret-rm":                         "删除了机密项",
+	"secret-set":                        "修改了机密项的值",
+	"secret.grant":                      "调整了机密项的可用服务器",
+	"secret.allow":                      "调整了机密项的可用服务器",
+	"server.add":                        "添加了服务器",
+	"server.connect-test":               "测试了服务器连接",
+	"server.delete":                     "删除了服务器",
+	"server.edit":                       "修改了服务器",
+	"server.import":                     "导入了服务器",
+	"server.rm":                         "删除了服务器",
+	"serve-start":                       "启动了 sshmgr 服务",
+	"service.restart":                   "重启了 sshmgr 服务",
+	"setting.set":                       "修改了设置",
+	"setting.unset":                     "恢复了默认设置",
+	"share-add":                         "添加了共享存储",
+	"share-edit":                        "修改了共享存储",
+	"share-revoke":                      "撤销了共享存储授权",
+	"share-rm":                          "删除了共享存储",
+	"site.add":                          "添加了地点",
+	"site.edit":                         "修改了地点",
+	"site.rm":                           "删除了地点",
+	"software-collect":                  "采集了软件清单",
+	"software-collect-collector":        "采集了采集器信息",
+	"software-collect-request":          "请求采集软件清单",
+	"software-collect-sudo":             "用管理员权限采集软件清单",
+	"software-collect-time":             "修改了软件清单采集时间",
+	"software-declaration-add":          "添加了软件声明",
+	"software-declaration-claim":        "确认了软件声明",
+	"software-declaration-confirm":      "确认了软件声明",
+	"software-declaration-confirm-edit": "修改了软件声明",
+	"software-declaration-draft":        "保存了软件声明草稿",
+	"software-declaration-edit":         "修改了软件声明",
+	"software-declaration-reject":       "驳回了软件声明",
+	"software-declaration-rm":           "删除了软件声明",
+	"software-declaration-unclaim":      "取消了软件声明确认",
+	"close-forward":                     "关闭了端口转发",
+	"relay-bg-end":                      "文件传输结束",
+	"relay-bg-start":                    "开始传输文件",
+	"topology.layout.reset":             "重置了拓扑图布局",
+	"topology.layout.save":              "保存了拓扑图布局",
+	"topology.server-device-migration":  "迁移了服务器所属机器",
+	"update.apply":                      "更新了 sshmgr",
+	"upload":                            "上传了文件",
+	"upload-content":                    "写入了文件",
+}
+
 func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 	changes := make([]HomeRecentChange, 0, len(rows))
 	for _, row := range rows {
@@ -386,7 +517,7 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 	return changes
 }
 
-// homeAuditLimit 单机多取一些，过滤掉自动建的权限分组后仍能凑满 5 条。
+// homeAuditLimit 单机与中心机多取一些；过滤或合并后仍能凑满 5 条。
 func (h *handler) homeAuditLimit() int {
 	if h.cfg.Role == RoleStandalone || h.cfg.Role == RoleServer {
 		return 20
@@ -395,10 +526,67 @@ func (h *handler) homeAuditLimit() int {
 }
 
 func homeRecentChangesForRole(role Role, rows []OpsAuditRow) []HomeRecentChange {
-	if role == RoleStandalone || role == RoleServer {
+	if role == RoleServer {
+		return serverHomeRecentChanges(rows)
+	}
+	if role == RoleStandalone {
 		return standaloneHomeRecentChanges(rows)
 	}
 	return homeRecentChanges(rows)
+}
+
+func serverHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
+	type homeRecentDraft struct {
+		change HomeRecentChange
+		group  *homeJoinAuditGroup
+	}
+	drafts := make([]homeRecentDraft, 0, len(rows))
+	groupsByName := make(map[string]*homeJoinAuditGroup)
+	for _, row := range rows {
+		// 连接 AI 助手时自动建的权限分组不单独列出，已有「连接了 AI 助手」一条。
+		if strings.HasPrefix(row.Action, "profile.") && strings.HasPrefix(auditSummaryName(row.Command), "AI 助手 · ") {
+			continue
+		}
+		if homeJoinAuditAction(row.Action) {
+			name := auditSummaryName(row.Command)
+			if name != "" {
+				if group := groupsByName[name]; group != nil &&
+					group.newest.Sub(row.TS) <= homeJoinAuditGroupWindow {
+					group.actions[row.Action] = true
+					continue
+				}
+				group := &homeJoinAuditGroup{
+					name: name, newest: row.TS,
+					actions: map[string]bool{row.Action: true},
+				}
+				groupsByName[name] = group
+				drafts = append(drafts, homeRecentDraft{group: group})
+				continue
+			}
+		}
+		summary := serverAuditSummary(row)
+		if summary == "" {
+			continue
+		}
+		if row.Status != "" && row.Status != "ok" {
+			summary += "（失败）"
+		}
+		drafts = append(drafts, homeRecentDraft{change: HomeRecentChange{
+			TimeText: row.TS.Format("2006-01-02 15:04:05"),
+			Summary:  summary,
+		}})
+	}
+	changes := make([]HomeRecentChange, 0, 5)
+	for _, draft := range drafts {
+		change := draft.change
+		if draft.group != nil {
+			change = draft.group.change()
+		}
+		if len(changes) < 5 {
+			changes = append(changes, change)
+		}
+	}
+	return changes
 }
 
 func standaloneHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
@@ -421,6 +609,50 @@ func standaloneHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 		})
 	}
 	return changes
+}
+
+const homeJoinAuditGroupWindow = 15 * time.Minute
+
+type homeJoinAuditGroup struct {
+	name    string
+	newest  time.Time
+	actions map[string]bool
+}
+
+func homeJoinAuditAction(action string) bool {
+	switch action {
+	case "pair.enroll", "pair.approve", "pair.reject", "pair.autorevoke", "pair.mint",
+		"pair.project-create", "pair.project-rotate", "pair.finish",
+		"profile.add", "profile.grant", "cache-token.add":
+		return true
+	default:
+		return false
+	}
+}
+
+func (g homeJoinAuditGroup) change() HomeRecentChange {
+	summary := g.name + " 加入了"
+	switch {
+	case g.actions["pair.reject"]:
+		summary = g.name + " 被拒绝了"
+	case g.actions["pair.finish"]:
+		summary = g.name + " 加入了"
+	case g.actions["pair.approve"]:
+		summary = g.name + " 正在加入"
+	case g.actions["pair.enroll"]:
+		summary = g.name + " 想加入"
+	}
+	return HomeRecentChange{TimeText: g.newest.Format("2006-01-02 15:04:05"), Summary: summary}
+}
+
+// serverAuditSummary 复用单机的详细摘要；新增动作退回中心机专用映射，
+// 未知动作返回空串，由调用方过滤。
+func serverAuditSummary(row OpsAuditRow) string {
+	summary := standaloneAuditSummary(row)
+	if summary != "其他操作" {
+		return summary
+	}
+	return homeAuditActionText[row.Action]
 }
 
 func standaloneAuditSummary(row OpsAuditRow) string {

@@ -67,14 +67,19 @@ func TestAuthorityClientDetailShowsProfileStatusMachineAndResources(t *testing.T
 		t.Fatalf("电脑详情状态码=%d 页面：\n%s", page.StatusCode, body)
 	}
 	for _, want := range []string{
-		"<h1>笔记本</h1>", "状态", "上次更新", "版本", "v0.22.0", "与推荐版本一致",
+		"<h1>笔记本</h1>", "状态", `<div class="client-status-row"><dt>上次更新</dt>`,
+		`<div class="client-status-row"><dt>版本</dt><dd>v0.22.0（最新）</dd></div>`,
 		"能用的服务器", "权限分组（Profile）", "运维", "更多信息", "所在机器", "工作站", "公司 / 一号楼",
 		"机密项与共享存储", "MATRIX_TOKEN", "浏览器测试机密项", "经过：db-1",
-		"datasets", "临时数据", "共享存储 · 经过：db-1", "移除这台电脑",
+		"datasets", "临时数据", "共享存储 · 经过：db-1", "移除这台电脑", `class="danger-button"`,
+		"保存后，正在用的 AI 助手大约 5 分钟内生效；想马上生效，在那台电脑的主页点「立即同步」。",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("电脑详情应包含 %q：\n%s", want, body)
 		}
+	}
+	if strings.Count(body, "<h2>能用的服务器</h2>") != 1 || strings.Contains(body, "<legend>能用的服务器</legend>") {
+		t.Fatalf("电脑详情的服务器标题只应出现一次：\n%s", body)
 	}
 }
 

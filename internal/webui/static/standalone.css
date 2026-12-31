@@ -599,6 +599,20 @@
   color: #fff;
 }
 
+.home-greeting.server-home-greeting {
+  background: transparent;
+}
+
+#home-pairings {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+#home-pairings:not(:has(*)) {
+  display: none;
+}
+
 /* 中心机新手主线：电脑加入与批准卡片。 */
 .pairing-comparison {
   display: grid;
@@ -642,6 +656,13 @@
   letter-spacing: 3px;
 }
 
+.pairing-timing-note {
+  margin: 10px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
 .pairing-form fieldset,
 .pairing-form .form-actions,
 .pairing-compare {
@@ -651,6 +672,86 @@
 
 .pairing-form .form-actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pairing-server-fieldset {
+  min-width: 0;
+}
+
+.pairing-server-fieldset legend {
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pairing-server-fieldset .assistant-server-choice {
+  width: 100%;
+}
+
+.pairing-form .primary-button {
+  border: 0;
+  background: var(--color-accent);
+  color: #ffffff;
+}
+
+.pairing-form .secondary-button,
+.pairing-reject-form .secondary-button {
+  border: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+  color: var(--color-text);
+}
+
+.pairing-compare {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.pairing-compare input {
+  flex: 0 0 auto;
+}
+
+.pairing-profile-details summary {
+  color: var(--color-muted);
+}
+
+.pairing-delivered {
+  display: grid;
+  gap: 10px;
+}
+
+.pairing-delivered-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--color-accent);
+  font-size: 20px;
+}
+
+.pairing-delivered-title span {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  font-size: 14px;
+}
+
+.pairing-delivered-note {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.pairing-delivered-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .pairing-select-all {
@@ -670,6 +771,31 @@
   gap: var(--space-medium);
 }
 
+.client-join-header {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.client-join-header h1,
+.client-join-header p {
+  margin: 0;
+}
+
+.client-join-header p {
+  margin-top: 4px;
+  color: var(--color-muted);
+}
+
+.client-join-steps .standalone-step-action {
+  justify-self: start;
+  width: fit-content;
+}
+
+.client-join-steps .standalone-example {
+  margin-top: 8px;
+}
+
 .join-address-card {
   padding: var(--space-medium);
 }
@@ -684,12 +810,43 @@
   gap: 12px;
 }
 
+.client-join-request,
+.pairing-request,
+.pairing-comparison,
+.standalone-example,
+.standalone-example code,
+.pairing-target {
+  min-width: 0;
+}
+
+.standalone-example,
+.standalone-example code,
+.pairing-target {
+  overflow-wrap: anywhere;
+}
+
 .server-pending-pairing {
   margin: 0;
 }
 
+.client-detail-page {
+  display: grid;
+  gap: 12px;
+}
+
+.client-detail-page .shared-card,
+.client-detail-page details {
+  margin: 0;
+}
+
 .client-more-info .shared-card {
-  margin-top: 12px;
+  margin-top: 0;
+}
+
+.client-server-fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
 }
 
 @media (max-width: 520px) {
@@ -701,5 +858,17 @@
   .pairing-short-code {
     font-size: 19px;
     letter-spacing: 2px;
+  }
+
+  .pairing-delivered-actions {
+    align-items: stretch;
+  }
+
+  .pairing-delivered-actions > a {
+    flex: 1 1 100%;
+  }
+
+  .pairing-compare {
+    align-items: flex-start;
   }
 }

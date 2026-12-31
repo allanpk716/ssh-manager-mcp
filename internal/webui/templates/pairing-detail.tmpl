@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="pairing-page">
+<a class="back-link" href="/ui/clients/" aria-label="返回电脑列表"><span aria-hidden="true">‹</span>电脑</a>
 <h1>批准电脑</h1>
-{{if .AccessPairingNotice}}<div class="{{if .AccessPairingSuccess}}operation-result{{else}}operation-refusal{{end}}" role="alert">{{.AccessPairingNotice}}</div>{{end}}
 {{if .AccessPairings}}
 {{template "pairingRows" .}}
 {{else}}

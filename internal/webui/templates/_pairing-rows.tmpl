@@ -3,24 +3,38 @@
 {{range .AccessPairings}}
 {{$pairing := .}}
 <article class="pairing-request{{if not .HasShortCode}} pairing-missing-code{{end}}{{if .ForeignTarget}} pairing-foreign{{end}}" id="pairing-{{.ID}}"{{if and (eq .State "approved") $.PairingDetail}} hx-get="{{.DetailPath}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+{{if eq .State "delivered"}}
+<div class="pairing-delivered">
+<h2 class="pairing-delivered-title"><span aria-hidden="true">✓</span>{{.Name}} 已加入</h2>
+<p class="pairing-delivered-note">{{if .ServerNames}}它现在能用：{{.ServerNameText}}{{else}}它现在还不能用任何服务器{{end}}</p>
+<p class="pairing-delivered-note">到那台电脑上，照着页面连接 AI 助手。</p>
+<div class="pairing-delivered-actions">
+<a class="primary-button" href="{{.ViewClientPath}}">查看这台电脑</a>
+<a class="secondary-button" href="/ui/clients/join">再加一台</a>
+</div>
+</div>
+{{else}}
 <div class="pairing-comparison">
 <h2 class="pairing-instance">{{if eq .State "pending"}}{{.Name}} 想加入{{else if eq .State "approved"}}正在等 {{.Name}} 完成…{{else}}{{.Name}} 已加入{{end}}</h2>
+{{if eq .State "pending"}}
 <div class="pairing-comparison-grid">
 <div><span>电脑名</span><strong>{{.Name}}</strong></div>
 <div><span>它连接的地址</span><strong class="pairing-target">{{.TargetURL}}</strong></div>
 <div><span>6 位数字</span>{{if .HasShortCode}}<code class="pairing-short-code">{{.ShortCodeText}}</code>{{else}}<strong>缺少数字，只能拒绝</strong>{{end}}</div>
 </div>
 <p class="section-note">和那台电脑屏幕上的一样才批准。</p>
+{{end}}
 </div>
 
-<dl class="pairing-fields">
-<div><dt>状态</dt><dd>{{.RemainingTimeText}}</dd></div>
-{{if eq .State "delivered"}}<div><dt>下一步</dt><dd>在那台电脑上照着页面连接 AI 工具。</dd></div>{{end}}
-</dl>
+{{if eq .State "pending"}}
+<p class="pairing-timing-note">{{.PendingDeadlineText}}</p>
+{{else if eq .State "approved"}}
+<p class="pairing-timing-note">请到那台电脑上点「数字一样，完成加入」。{{.RemainingTimeText}}。</p>
+{{end}}
 
 {{if and (eq .State "pending") .ForeignTarget}}
 <div class="operation-refusal pairing-foreign-warning" role="alert">
-<p>它连接的地址不是这台中心机，可能有人在中间转发。这里只能拒绝。若确认是自己的网络，请先把地址登记为本机对外地址（serve.public_addresses）。</p>
+<p>它连接的地址不是这台中心机已知的地址，可能有人在中间冒充，这里只能拒绝。如果这确实是你自己的地址，先到「更多 → 设置」把它登记为对外地址，再让那台电脑重新申请。</p>
 </div>
 {{end}}
 
@@ -30,18 +44,19 @@
 <form method="post" action="/ui/clients/pairing/{{.ID}}/approve" class="pairing-form" data-pairing-form>
 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
 {{if $.AccessPairingForm.ConfirmEmpty}}<input type="hidden" name="confirm_empty" value="1">{{end}}
-<fieldset>
+<fieldset class="pairing-server-fieldset">
 <legend>它能用哪些服务器</legend>
 {{if $.PairingServers}}
 <label class="choice pairing-select-all"><input type="checkbox" data-pairing-select-all><span>全选</span></label>
 {{range $server := $.PairingServers}}
-<label class="choice profile-choice"><input type="checkbox" name="server" value="{{$server.ID}}" data-pairing-server{{if $pairing.ServerSelected $server.ID $.AccessPairingForm}} checked{{end}}><span>{{$server.Name}}</span></label>
+<label class="assistant-server-choice"><input type="checkbox" name="server" value="{{$server.ID}}" data-pairing-server{{if $pairing.ServerSelected $server.ID $.AccessPairingForm}} checked{{end}}><span>{{$server.Name}}</span></label>
 {{end}}
 {{else}}
 <p class="empty-inline">还没有服务器。可以先批准，以后再在电脑详情页勾选。</p>
 {{end}}
 </fieldset>
-<details class="tech-details pairing-profile-details"{{if $pairing.HasSuggestedProfile}} open{{end}}>
+{{if $.AccessProfiles}}
+<details class="tech-details pairing-profile-details">
 <summary>使用已有的权限分组</summary>
 <div class="tech-details-body">
 <label class="choice"><input type="checkbox" name="use_profile" value="1" data-pairing-use-profile{{if $pairing.UseProfileChecked $.AccessPairingForm}} checked{{end}}><span>不新建分组，改用下面这一组</span></label>
@@ -52,6 +67,7 @@
 <p class="section-note">勾选后，上面的服务器勾选会被忽略。</p>
 </div>
 </details>
+{{end}}
 <label class="pairing-compare"><input type="checkbox" name="compared" value="1"{{if $pairing.KeepCompared $.AccessPairingForm}} checked{{end}} required>我已核对，三项都一样</label>
 <div class="form-actions">
 <button class="primary-button" type="submit">批准</button>
@@ -70,6 +86,7 @@
 </div>
 {{end}}
 
+{{if eq .State "pending"}}
 <details class="tech-details">
 <summary>技术细节</summary>
 <div class="tech-details-body">
@@ -81,6 +98,8 @@
 </dl>
 </div>
 </details>
+{{end}}
+{{end}}
 </article>
 {{end}}
 {{else}}

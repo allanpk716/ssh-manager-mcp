@@ -1,3 +1,3 @@
 {{define "content"}}
-{{if .AccessPairings}}{{template "pairingRows" .}}{{else}}<p class="empty-list">还没有电脑发出加入请求。</p>{{end}}
+{{template "clientJoinRequests" .}}
 {{end}}

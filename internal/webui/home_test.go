@@ -61,6 +61,7 @@ func TestAuthorityHomePageShowsTwoStepsAndFourTabs(t *testing.T) {
 		"主页", "服务器", "电脑", "更多",
 		"两步开始用", "添加服务器", "让一台电脑加入",
 		"macbook-air 想加入，等你批准",
+		`href="/ui/clients/pairing/pair-1"`,
 		`hx-get="/ui/home/pairings"`, `hx-trigger="every 3s"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -71,6 +72,9 @@ func TestAuthorityHomePageShowsTwoStepsAndFourTabs(t *testing.T) {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("两步未完成时主页不应显示 %q：\n%s", forbidden, body)
 		}
+	}
+	if strings.Contains(body, "sshmgr 中心机") || strings.Contains(body, `class="home-kicker"`) {
+		t.Fatalf("中心机主页标题不应保留小标题：\n%s", body)
 	}
 	if strings.Contains(body, "缺备注") {
 		t.Fatalf("这个替身数据来源没有实现缺备注查询，主页不得显示缺备注待办：\n%s", body)
@@ -203,6 +207,33 @@ func TestStandaloneHomeRecentChangesUseHumanSentences(t *testing.T) {
 		if strings.HasPrefix(row.Summary, "{") || strings.Contains(row.Summary, `"id"`) {
 			t.Fatalf("单机最近活动不得显示原始 JSON：%#v", changes)
 		}
+	}
+}
+
+func TestServerHomeRecentChangesGroupJoinAuditRows(t *testing.T) {
+	newer := time.Date(2026, 12, 30, 17, 30, 10, 0, time.UTC)
+	older := time.Date(2026, 12, 30, 17, 29, 50, 0, time.UTC)
+	rows := []OpsAuditRow{
+		{TS: newer, Action: "pair.finish", Command: `{"name":"alex-laptop"}`},
+		{TS: newer.Add(-time.Second), Action: "pair.mint", Command: `{"name":"alex-laptop"}`},
+		{TS: older, Action: "profile.grant", Command: `{"profile":"alex-laptop"}`},
+		{TS: older.Add(-time.Second), Action: "pair.enroll", Command: `{"name":"alex-laptop"}`},
+	}
+
+	changes := serverHomeRecentChanges(rows)
+	if len(changes) != 1 || changes[0].Summary != "alex-laptop 加入了" {
+		t.Fatalf("同一次加入的审计行应合并成一条，实际 %#v", changes)
+	}
+}
+
+func TestServerHomeRecentChangesOmitUnmappedActions(t *testing.T) {
+	at := time.Date(2026, 12, 30, 17, 30, 0, 0, time.UTC)
+	changes := serverHomeRecentChanges([]OpsAuditRow{
+		{TS: at, Action: "future.action", Status: "ok"},
+		{TS: at, Action: "server.add", Command: `{"name":"web-1"}`, Status: "ok"},
+	})
+	if len(changes) != 1 || changes[0].Summary != "添加了服务器 web-1" {
+		t.Fatalf("未映射动作不应出现在中心机主页，实际 %#v", changes)
 	}
 }
 

@@ -1,15 +1,19 @@
 {{define "content"}}
 <section class="client-join-page">
-<header class="assistant-header">
-<p class="assistant-kicker">电脑加入</p>
+<header class="client-join-header">
+<a class="back-link" href="/ui/clients/" aria-label="返回电脑列表"><span aria-hidden="true">‹</span>电脑</a>
 <h1>让一台电脑加入</h1>
 <p>按下面三步做。电脑发出请求后，这里会自动显示批准卡片。</p>
 </header>
 
 <div class="standalone-steps client-join-steps">
 <article class="standalone-step current">
-<div class="standalone-step-heading"><span class="standalone-step-number">1</span><div><h3>下载 sshmgr</h3><p>在那台电脑上打开发布页，下载并运行它。</p></div></div>
-<a class="{{if .AccessPairings}}button-link{{else}}primary-button standalone-step-action{{end}}" href="https://github.com/allanpk716/ssh-manager-mcp/releases/latest" target="_blank" rel="noopener">打开下载页</a>
+<div class="standalone-step-heading"><span class="standalone-step-number">1</span><div><h3>下载 sshmgr</h3><p>在那台电脑上打开这个页面，下载对应系统的安装包，解压后运行 sshmgr。</p></div></div>
+<a class="primary-button standalone-step-action" href="https://github.com/allanpk716/ssh-manager-mcp/releases/latest" target="_blank" rel="noopener">打开下载页</a>
+<div class="standalone-example">
+<code id="sshmgr-download-url">https://github.com/allanpk716/ssh-manager-mcp/releases/latest</code>
+<button type="button" class="copy-button" data-copy-target="sshmgr-download-url">复制</button>
+</div>
 </article>
 <article class="standalone-step">
 <div class="standalone-step-heading"><span class="standalone-step-number">2</span><div><h3>选择「加入已有的中心机」</h3><p>在那台电脑上运行 sshmgr，然后选这一项。</p></div></div>
@@ -20,15 +24,23 @@
 </div>
 
 <div id="client-join-requests" hx-get="/ui/clients/join/requests" hx-trigger="every 2s" hx-swap="innerHTML">
-{{template "pairingRows" .}}
+{{template "clientJoinRequests" .}}
 </div>
 
 <section class="shared-card join-address-card">
-<h2>它自动找不到中心机时，复制这个加入地址给它</h2>
+<h2>那台电脑自动找不到中心机时</h2>
 {{with .ClientJoinAddress}}
-{{if .Unavailable}}
+{{if .LoopbackOnly}}
+<p class="section-note">这台中心机现在只允许本机连接，其他电脑连不上。请在中心机上重新运行安装命令，到询问是否允许局域网访问时选择允许。</p>
+<div class="standalone-example">
+<code id="linux-macos-serve-setup">sudo sshmgr serve setup</code>
+<button type="button" class="copy-button" data-copy-target="linux-macos-serve-setup">复制</button>
+</div>
+<p class="section-note">Windows：以管理员身份运行 sshmgr serve setup。</p>
+{{else if .Unavailable}}
 <div class="operation-refusal"><p>{{.Unavailable}}</p></div>
 {{else}}
+<p class="section-note">把这个加入地址复制过去，粘贴到它的加入页面里。</p>
 <div class="standalone-example">
 <code id="join-address">{{.URL}}</code>
 <button type="button" class="copy-button" data-copy-target="join-address">复制</button>
@@ -40,9 +52,6 @@
 {{range .OtherURLs}}<div class="standalone-example"><code>{{.}}</code></div>{{end}}
 </div>
 </details>
-{{end}}
-{{if .LoopbackOnly}}
-<div class="operation-refusal"><p>这台中心机现在只允许本机连接，其他电脑连不上。请在中心机上重新运行 <code>sshmgr serve setup</code>，到询问是否允许局域网访问时选择允许。</p></div>
 {{end}}
 {{end}}
 {{end}}
