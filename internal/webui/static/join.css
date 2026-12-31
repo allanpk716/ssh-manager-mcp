@@ -1,0 +1,227 @@
+/* 网页加入中心机流程的补充样式。只叠加在 app.css 之上。 */
+.join-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.initialization-multi-heading {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-top: 0.75rem;
+}
+
+.join-header h1,
+.assistant-result-page h1 {
+  margin-bottom: 0.5rem;
+}
+
+.join-form,
+.join-search-results,
+.join-manual-address,
+.join-status {
+  margin-top: 1rem;
+}
+
+.join-field,
+.join-center-option,
+.join-manual-address summary {
+  display: block;
+}
+
+.join-field span {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+
+.join-field input,
+.join-manual-address input {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+
+.join-field-note {
+  margin-top: 0.5rem;
+  color: var(--muted-foreground, #667085);
+}
+
+.join-center-list {
+  border: 1px solid #d0d5dd;
+  border-radius: 12px;
+  background: #fff;
+  padding: 0.75rem;
+}
+
+.join-center-option {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem;
+  border-radius: 8px;
+}
+
+.join-center-option + .join-center-option {
+  border-top: 1px solid #eaecf0;
+}
+
+.join-center-option span {
+  display: flex;
+  flex-direction: column;
+}
+
+.join-center-option em {
+  font-style: normal;
+  color: #475467;
+  overflow-wrap: anywhere;
+}
+
+.join-search-again,
+.secondary-button {
+  min-height: 44px;
+  border: 1px solid #98a2b3;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.join-submit,
+.join-actions {
+  margin-top: 1rem;
+}
+
+.join-manual-address {
+  border: 1px solid #d0d5dd;
+  border-radius: 12px;
+  background: #f9fafb;
+  padding: 0.75rem;
+}
+
+.join-sas-panel {
+  border: 1px solid #d0d5dd;
+  border-radius: 16px;
+  background: #fff;
+  padding: 1.25rem;
+  text-align: center;
+}
+
+.join-sas-value {
+  font-size: clamp(2.75rem, 14vw, 4.5rem);
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+}
+
+.join-sas-details {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  text-align: left;
+}
+
+.join-sas-details div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0.75rem;
+  background: #f9fafb;
+  border-radius: 8px;
+}
+
+.join-sas-details dd {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.join-countdown {
+  font-weight: 600;
+}
+
+.join-secondary-action {
+  margin-top: 0.5rem;
+  text-align: center;
+}
+
+.tech-details {
+  margin-top: 1rem;
+}
+
+.client-home-page,
+.client-more-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+.client-rejoin-card,
+.client-connection-card,
+.assistant-next-card,
+.client-servers-card,
+.client-recent-card {
+  border: 1px solid #d0d5dd;
+  border-radius: 16px;
+  background: #fff;
+  padding: 1.1rem;
+  margin-bottom: 1rem;
+}
+
+.client-rejoin-card {
+  border-color: #f04438;
+}
+
+.client-home-details div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0.75rem;
+  background: #f9fafb;
+  border-radius: 8px;
+}
+
+.client-home-details div + div {
+  margin-top: 0.5rem;
+}
+
+.client-home-details dd {
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.client-server-list,
+.home-recent-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.client-server-list li,
+.home-recent-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+}
+
+.client-server-list li + li,
+.home-recent-list li + li {
+  border-top: 1px solid #eaecf0;
+}
+
+.home-recent-list time {
+  color: #475467;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 420px) {
+  .join-page {
+    padding: 1rem 0.75rem 2.5rem;
+  }
+
+  .join-sas-details div {
+    flex-direction: column;
+  }
+
+  .join-sas-details dd {
+    text-align: left;
+  }
+}

@@ -99,6 +99,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		topologyProbe           webui.TopologyProbe
 		resolvedInstance        string
 		machineInit             webui.MachineInitializer
+		uiJoiner                webui.Joiner
 	)
 	initializing := false
 	uiShutdown := make(chan struct{})
@@ -152,7 +153,10 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 	case destination.Kind == machineinit.UIDestinationClientWebUI:
 		resolvedInstance, err = resolveClientCacheInstance(instance)
 		if err != nil {
-			return err
+			if !errors.Is(err, errAmbiguousClientCacheInstance) {
+				return err
+			}
+			resolvedInstance = ""
 		}
 		webRole = webui.RoleClient
 		servers = clientUIServerSource{}
@@ -168,6 +172,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		shareSource = webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor)
 		opsSource = webuiops.ClientPageStoreWithUpdates(
 			uiUpdateService(webui.RoleClient, resolvedInstance), uiClientPull)
+		uiJoiner = newClientUIJoiner(uiContext)
 	default:
 		// 权威端正式页面由 serve 的独立监听提供；这里只打印状态，不另起
 		// 回环监听。
@@ -227,6 +232,42 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		// 不应跟随临时版本目录。
 		config.AssistantSetup = assistantsetup.New()
 		config.AssistantExecutablePath = executablePath
+	}
+	if webRole == webui.RoleClient {
+		executablePath, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
+		}
+		config.AssistantSetup = assistantsetup.New()
+		config.AssistantExecutablePath = executablePath
+		config.Joiner = uiJoiner
+		config.PairProjectTokenSource = clientUIPairTokenSource{}
+	}
+	if initializing {
+		uiJoiner = newClientUIJoiner(uiContext)
+		config.Joiner = uiJoiner
+		clientConfig := &webui.Config{
+			Role:     webui.RoleClient,
+			Port:     port,
+			Servers:  clientUIServerSource{},
+			Secrets:  clientUISecretSource{},
+			Shares:   webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			Topology: webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			TopologyProbe: webuitopology.NewProbeRunner(webuitopology.ProbeRunnerDeps{
+				Topology: webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+				OpenStore: func(instance string) (*store.Store, func(), error) {
+					return openClientProbeStore(instance)
+				},
+				AllowRemoteOrigin: false,
+			}),
+			Ops:                     webuiops.ClientPageStoreWithUpdates(uiUpdateService(webui.RoleClient, ""), uiClientPull),
+			AssistantSetup:          assistantsetup.New(),
+			AssistantExecutablePath: config.AssistantExecutablePath,
+			PairProjectTokenSource:  clientUIPairTokenSource{},
+			Joiner:                  uiJoiner,
+			VersionHint:             func() string { return "" },
+		}
+		config.InitializationClientConfig = clientConfig
 	}
 	if initializing {
 		config.InitializationOperatingSystem = runtime.GOOS

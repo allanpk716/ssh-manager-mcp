@@ -1,0 +1,66 @@
+{{define "content"}}
+<section class="assistant-result-page">
+<header class="assistant-result-header">
+<div>
+<p class="assistant-kicker">{{.AssistantResult.AssistantName}}</p>
+<h1>{{if .AssistantResult.Setup.Configured}}已连接{{else}}还差一步{{end}}</h1>
+</div>
+</header>
+{{if .AssistantResult.Setup.Configured}}
+<div class="assistant-success">
+<p><strong>已连接。</strong></p>
+<p>把 AI 工具完全退出再重新打开，对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p>
+<button type="button" class="copy-button" data-copy-target="assistant-success-prompt">复制这句话</button>
+<span id="assistant-success-prompt" hidden>列出我可以用的服务器</span>
+<a class="primary-button assistant-finish-button" href="/ui/">完成</a>
+</div>
+<details class="assistant-config-details">
+<summary>查看配置内容（通常用不到）</summary>
+{{if .AssistantResult.Manual.Command}}
+<div class="token-block">
+<p><strong>配置命令</strong></p>
+<pre id="assistant-manual-command" class="token-snippet"><code>{{.AssistantResult.Manual.Command}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-command">复制命令</button>
+</div>
+{{end}}
+<div class="token-block">
+<p><strong>MCP 配置 JSON</strong></p>
+<pre id="assistant-manual-json" class="token-snippet"><code>{{.AssistantResult.Manual.JSON}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-json">复制 JSON</button>
+</div>
+</details>
+{{else if .AssistantResult.Setup.AlreadyExists}}
+<div class="assistant-manual">
+<p>{{.AssistantResult.Setup.Reason}}</p>
+<form method="post" action="/ui/assistants/new" class="assistant-replace-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="tool" value="{{.AssistantResult.ToolID}}">
+<input type="hidden" name="auto_configure" value="1">
+<input type="hidden" name="replace_existing" value="1">
+<button class="primary-button" type="submit">替换成中心机的配置</button>
+</form>
+<p class="assistant-manual-note">替换前会先移除同名旧配置。确认上面显示的电脑名和中心机地址正确后再点。</p>
+</div>
+{{else}}
+<div class="assistant-manual">
+{{if .AssistantResult.Setup.Reason}}<p>{{.AssistantResult.Setup.Reason}}</p>{{end}}
+{{if .AssistantResult.Manual.Command}}
+<ol class="assistant-steps">
+<li><p>打开终端。</p></li>
+<li><p>粘贴并运行下面这条命令。</p></li>
+<li><pre id="assistant-manual-command" class="token-snippet"><code>{{.AssistantResult.Manual.Command}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-command">复制命令</button></li>
+<li><p>把 AI 工具完全退出再重新打开，对它说：列出我可以用的服务器</p></li>
+</ol>
+{{else}}
+<ol class="assistant-steps">
+<li><p>把下面的 JSON 放进 AI 工具的 MCP 配置里。</p></li>
+<li><pre id="assistant-manual-json" class="token-snippet"><code>{{.AssistantResult.Manual.JSON}}</code></pre>
+<button type="button" class="copy-button" data-copy-target="assistant-manual-json">复制 JSON</button></li>
+<li><p>把 AI 工具完全退出再重新打开，对它说：列出我可以用的服务器</p></li>
+</ol>
+{{end}}
+</div>
+{{end}}
+</section>
+{{end}}

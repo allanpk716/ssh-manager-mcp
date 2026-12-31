@@ -179,6 +179,17 @@ type Config struct {
 	// 命令行适配器传入 os.Executable 的结果；这里不做符号链接解析，保留
 	// owner 启动命令使用的稳定路径。
 	AssistantExecutablePath string
+	// Joiner 是网页加入中心机流程的窄接口。页面层不导入客户端操作包。
+	Joiner Joiner
+	// PairProjectTokenSource 从本机配对生成的配置文件读取 AI 工具需要的
+	// 项目令牌；只有客户端角色注入。
+	PairProjectTokenSource PairProjectTokenSource
+	// InitializationClientConfig 是初始化向导完成后切换到的客户端正式页面
+	// 配置。只有初始化向导注入；普通客户端配置不需要这个嵌套字段。
+	InitializationClientConfig *Config
+	// JoinComplete 在网页加入成功后由页面层调用。初始化向导用它把当前
+	// 浏览器会话交给客户端正式页面；普通客户端页面不注入。
+	JoinComplete func(request *http.Request, computerName string)
 	// RequestShutdown 在升级成功页、客户端配对指引页或权威端完成页完整写
 	// 给浏览器后触发，由 `sshmgr ui` 的服务循环注入，用于优雅关闭本次回环
 	// Web UI 进程。参数说明触发关闭的页面，命令行适配器按它决定终端输出。
@@ -222,6 +233,9 @@ func (c Config) validate() error {
 	if c.Role != RoleClient && c.Access == nil {
 		return errors.New("可写角色的 Web UI 必须提供访问管理来源")
 	}
+	if c.Joiner != nil && c.Role == RoleServer {
+		return errors.New("权威端 Web UI 不得提供网页加入中心机接口")
+	}
 	if c.Port <= 0 || c.Port > 65535 {
 		return fmt.Errorf("Web UI 监听端口非法：%d", c.Port)
 	}
@@ -261,7 +275,12 @@ func (c Config) versionHint() string {
 	if c.VersionHint == nil {
 		return ""
 	}
-	return c.VersionHint()
+	value := c.VersionHint()
+	if c.Role == RoleClient {
+		value = strings.ReplaceAll(value, "权威端", "中心机")
+		value = strings.ReplaceAll(value, "客户端", "这台电脑")
+	}
+	return value
 }
 
 // navigationArea 把请求路径归入五个一级导航之一。尚未拥有专属新页面的
@@ -303,6 +322,8 @@ func sortNeedsAttentionFirst(rows []ServerRow) []ServerRow {
 type capabilities struct {
 	// IsStandalone 标记单机角色；单机导航与页头文案使用专属新手信息架构。
 	IsStandalone bool
+	// IsClient 标记已加入中心机的电脑；它的导航有「AI 助手」入口。
+	IsClient bool
 	// RoleLabel 是页头展示的本机角色标记。
 	RoleLabel string
 	// CanWrite 表示本机角色是否可写 vault；客户端恒为 false。
@@ -386,7 +407,7 @@ type capabilities struct {
 // ShowClientsTab、ClientsTabPath 等方法把一级导航的可见性与目标地址固定
 // 在能力层；客户端实例页未实现前先指向现有的配对页或客户端状态页。
 func (c capabilities) ShowClientsTab() bool {
-	return c.HasPairingAndDeviceCodes || c.CanUseClientOps
+	return c.HasPairingAndDeviceCodes
 }
 
 func (c capabilities) ClientsTabPath() string {
@@ -397,16 +418,18 @@ func (c capabilities) ClientsTabPath() string {
 }
 
 func (c capabilities) ShowAuthorizationTab() bool {
+	if c.IsClient {
+		return false
+	}
 	if c.IsStandalone {
 		return false
 	}
 	return c.CanManageProfiles || c.ShowSecretsArea || c.ShowSharesArea || c.ShowAccessArea
 }
 
-// ShowAssistantsTab 只在单机显示「AI 助手」一级导航；权威端和客户端的
-// 导航保持既有结构不变。
+// ShowAssistantsTab 在单机与已加入中心机的电脑显示「AI 助手」一级导航。
 func (c capabilities) ShowAssistantsTab() bool {
-	return c.IsStandalone
+	return c.IsStandalone || c.IsClient
 }
 
 func (c capabilities) AuthorizationTabPath() string {
@@ -463,9 +486,10 @@ func capabilitiesForConfig(cfg Config) capabilities {
 func capabilitiesForRole(role Role) capabilities {
 	if role == RoleClient {
 		return capabilities{
-			RoleLabel:         "客户端 · 只读",
+			IsClient:          true,
+			RoleLabel:         "电脑 · 只读",
 			CanWrite:          false,
-			ReadOnlyNotice:    "这里只读，修改需到权威端 Web UI 去做。",
+			ReadOnlyNotice:    "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。",
 			ShowAccessArea:    true,
 			CanManageProfiles: false,
 			CanManageSecrets:  false,
@@ -563,6 +587,10 @@ func New(cfg Config) (http.Handler, Startup, error) {
 		h.registerAccessRoutes()
 		h.registerServerRoutes()
 		if cfg.Role == RoleStandalone {
+			h.registerAssistantRoutes()
+		}
+		if cfg.Role == RoleClient {
+			h.registerJoinRoutes()
 			h.registerAssistantRoutes()
 		}
 		h.registerSecretRoutes()

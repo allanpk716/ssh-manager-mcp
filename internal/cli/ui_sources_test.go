@@ -427,7 +427,7 @@ func TestClientWebUIShowsNewerClientHintForOldAuthority(t *testing.T) {
 	pageRecorder := httptest.NewRecorder()
 	handler.ServeHTTP(pageRecorder, pageRequest)
 	page, _ := io.ReadAll(pageRecorder.Result().Body)
-	want := "客户端比权威端新，建议先升级权威端"
+	want := "这台电脑比中心机新，建议先升级中心机"
 	if pageRecorder.Code != http.StatusOK || !strings.Contains(string(page), want) {
 		t.Fatalf("客户端 Web UI 应显示 %q，状态码 = %d 页面：\n%s", want, pageRecorder.Code, page)
 	}

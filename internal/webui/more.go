@@ -41,7 +41,11 @@ func (h *handler) handleMorePage(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusInternalServerError, "读取菜单数据失败", "读取菜单数据失败，请稍后重试。")
 		return
 	}
-	h.renderPage(w, r, http.StatusOK, "more.tmpl", pageData{Title: "更多", More: view})
+	page := "more.tmpl"
+	if h.cfg.Role == RoleClient {
+		page = "client-more.tmpl"
+	}
+	h.renderPage(w, r, http.StatusOK, page, pageData{Title: "更多", More: view})
 }
 
 // buildMoreView 汇总各菜单行的右侧摘要；单项来源失败只影响本行摘要。

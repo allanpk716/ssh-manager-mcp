@@ -141,6 +141,11 @@ type pageData struct {
 	AssistantRotate                   *AssistantRotateView
 	AssistantRemove                   *AssistantRemoveView
 	AssistantResult                   *AssistantResultView
+	ClientAssistantNew                *ClientAssistantNewView
+	JoinFind                          *JoinFindView
+	JoinSearch                        *JoinSearchView
+	JoinStatus                        *JoinStatusView
+	ClientHome                        *ClientHomeView
 	AccessDeleteRefusal               *AccessProfileInUse
 	AccessGrant                       *AccessGrantView
 	AccessGrantNotice                 string
@@ -240,6 +245,7 @@ func (h *handler) writePage(w http.ResponseWriter, r *http.Request, status int, 
 	w.WriteHeader(status)
 	if err := parsed.full.ExecuteTemplate(w, "layout", data); err != nil {
 		// 写出头后无法再改状态码；模板执行失败时至少保留已写出的页面开头。
+		h.logError(r, "渲染页面模板", err)
 		return
 	}
 }

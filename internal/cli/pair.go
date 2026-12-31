@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"ssh-manager-mcp/internal/clientops"
+	"ssh-manager-mcp/internal/joinaddress"
 	"ssh-manager-mcp/internal/mcpserver"
 )
 
@@ -43,6 +44,19 @@ func newPairCmd() *cobra.Command {
 			}
 			pairURL := strings.TrimSpace(url)
 			pairPin := strings.TrimSpace(pin)
+			if strings.Contains(pairURL, "#") {
+				parsed, parseErr := joinaddress.Parse(pairURL)
+				if parseErr != nil {
+					return fmt.Errorf("--url: %w", parseErr)
+				}
+				if pairPin != "" && !strings.EqualFold(pairPin, parsed.Fingerprint) {
+					return errors.New("--url 里的证书指纹与 --pin 不一致；请只保留正确的一处")
+				}
+				pairURL = parsed.URL
+				if pairPin == "" {
+					pairPin = parsed.Fingerprint
+				}
+			}
 			if pairURL == "" {
 				d, err := pickDiscovered(cmd)
 				if err != nil {

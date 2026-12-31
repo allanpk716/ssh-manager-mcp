@@ -110,18 +110,24 @@ type AssistantRemoveView struct {
 // AssistantResultView 是创建或重新生成配置后的一次性页面数据。令牌只在这
 // 个响应里出现，不进入网址、会话或日志。
 type AssistantResultView struct {
-	AssistantName string
-	ToolID        string
-	ToolName      string
-	Token         string
-	Setup         AssistantSetupResult
-	Manual        AssistantManualGuide
-	Rotated       bool
+	AssistantName   string
+	ToolID          string
+	ToolName        string
+	Token           string
+	Setup           AssistantSetupResult
+	Manual          AssistantManualGuide
+	Rotated         bool
+	TokenPersistent bool
 }
 
-// registerAssistantRoutes 只在单机注册「AI 助手」页面；权威端与客户端的
-// 路由和导航保持不变。
+// registerAssistantRoutes registers the AI assistant pages. Standalone keeps
+// its existing project-creation routes; a joined computer only gets the page
+// that writes the AI tool configuration with its existing pairing token.
 func (h *handler) registerAssistantRoutes() {
+	if h.cfg.Role == RoleClient {
+		h.registerClientAssistantRoutes()
+		return
+	}
 	h.mux.HandleFunc("/ui/assistants", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, assistantsPath, http.StatusSeeOther)
 	})

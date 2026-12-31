@@ -123,7 +123,7 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 	}
 
 	clientBody := standalone(RoleClient)
-	for _, want := range []string{"网络拓扑图", "仅查看", "客户端本机审计"} {
+	for _, want := range []string{"连接详情", "重新加入中心机", "网络拓扑", "操作记录"} {
 		if !strings.Contains(clientBody, want) {
 			t.Fatalf("客户端“更多”菜单应显示 %q：\n%s", want, clientBody)
 		}

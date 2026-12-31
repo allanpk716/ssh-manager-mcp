@@ -331,6 +331,10 @@ func (s *PairSession) Enroll(ctx context.Context) error {
 // SAS 返回 ③ 的 6 位短认证串(Enroll 成功后有效)。
 func (s *PairSession) SAS() string { return s.sas }
 
+// ApprovalDeadline 返回等待批准的截止时间。网页加入流程用它显示倒计时；
+// 未发起申请时返回零值。
+func (s *PairSession) ApprovalDeadline() time.Time { return s.deadline }
+
 // WaitApproval 执行 ④:2s 轮询 ≤ approvalDeadline;200 → 批准到达(nil);
 // 410 → ErrPairGone;deadline 尽 → ErrPairTimeout;ctx 取消 → context.Canceled
 // —— 三态可区分。每个瞬态受阻(429/5xx/网络错误)经 note 上报 Backoff note

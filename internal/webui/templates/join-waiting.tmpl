@@ -1,0 +1,10 @@
+{{define "content"}}
+<section class="join-page join-waiting-page">
+<header class="join-header">
+<h1>{{if eq .JoinStatus.Phase "approved"}}核对数字{{else if eq .JoinStatus.Phase "failed"}}加入中心机失败{{else}}等待中心机批准{{end}}</h1>
+</header>
+<div id="join-status" class="join-status" hx-get="/ui/join/status" hx-trigger="every 2s" hx-swap="innerHTML">
+{{template "join-status-content" .}}
+</div>
+</section>
+{{end}}

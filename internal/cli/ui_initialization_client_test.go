@@ -15,10 +15,9 @@ import (
 
 	"ssh-manager-mcp/internal/roles"
 	"ssh-manager-mcp/internal/store"
-	"ssh-manager-mcp/internal/webui"
 )
 
-func TestUICommandClientBranchGuidesExitsAndWritesNothing(t *testing.T) {
+func TestUICommandClientBranchOpensJoinFlowAndWritesNothing(t *testing.T) {
 	prepareUninitializedUIEnv(t)
 	urlCh, stdout, stderr, finish := startUICommand(t, nil)
 	startupURL := waitUIStartupURL(t, urlCh)
@@ -81,30 +80,26 @@ func TestUICommandClientBranchGuidesExitsAndWritesNothing(t *testing.T) {
 	selected := postForm("/ui/init/role", hiddenInputValueForUITest(t, choice), "client")
 	selectedBody, _ := io.ReadAll(selected.Body)
 	selected.Body.Close()
-	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/client" {
-		t.Fatalf("选客户端应进入配对指引，状态码=%d 跳转=%q 页面：\n%s", selected.StatusCode, selected.Header.Get("Location"), selectedBody)
+	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/join/" {
+		t.Fatalf("选加入中心机应进入加入页，状态码=%d 跳转=%q 页面：\n%s", selected.StatusCode, selected.Header.Get("Location"), selectedBody)
 	}
-	page := getPage("/ui/init/client")
-	for _, want := range webui.ClientInitializationGuideLines() {
+	page := getPage("/ui/join/")
+	for _, want := range []string{"加入中心机", "这台电脑叫什么", "正在找中心机…", "手动填写加入地址"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("客户端指引页应包含 %q：\n%s", want, page)
+			t.Fatalf("加入页应包含 %q：\n%s", want, page)
 		}
 	}
+	if strings.Contains(page, "客户端入网指引") || strings.Contains(page, "sshmgr pair") {
+		t.Fatalf("加入页不应再显示命令行指引：\n%s", page)
+	}
 
-	waitUIListenerClosed(t, startupURL.Host)
 	if err := finish(t); err != nil {
-		t.Fatalf("客户端指引返回后 ui 命令应自行成功退出：%v", err)
+		t.Fatalf("关闭标准输入后 ui 命令应成功退出：%v", err)
 	}
 	terminal := stdout.String() + stderr.String()
-	if !strings.Contains(terminal, "客户端入网指引") {
-		t.Fatalf("终端应打印客户端入网指引，实际输出：\n%s", terminal)
+	if strings.Contains(terminal, "客户端入网指引") || strings.Contains(terminal, "sshmgr pair") {
+		t.Fatalf("网页加入流程不应把命令行指引打印到终端，实际输出：\n%s", terminal)
 	}
-	for _, want := range webui.ClientInitializationGuideLines() {
-		if !strings.Contains(terminal, want) {
-			t.Fatalf("终端指引应与页面一致，缺少 %q，实际输出：\n%s", want, terminal)
-		}
-	}
-
 	state, err := roles.Load()
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +185,7 @@ func TestUICommandClientCacheOpensReadOnlyInterface(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("客户端正式首页状态码=%d，页面：\n%s", response.StatusCode, body)
 	}
-	for _, want := range []string{"客户端 · 只读", "这里只读，修改需到权威端 Web UI 去做。"} {
+	for _, want := range []string{"电脑 · 只读", "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。"} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("完成配对后应进入客户端只读界面，缺少 %q：\n%s", want, body)
 		}

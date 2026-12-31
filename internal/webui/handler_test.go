@@ -598,26 +598,26 @@ func TestStandaloneRoleShowsPlainUseLabelWithoutReadOnlyNotice(t *testing.T) {
 
 func TestClientRoleShowsReadOnlyNoticeWithoutWriteEntries(t *testing.T) {
 	page := loginAndGetList(t, RoleClient, []ServerRow{{Name: "web-1"}}, "")
-	if !strings.Contains(page, "客户端 · 只读") {
+	if !strings.Contains(page, "电脑 · 只读") {
 		t.Fatalf("客户端角色应显示只读角色标记：\n%s", page)
 	}
-	if !strings.Contains(page, "这里只读，修改需到权威端 Web UI 去做") {
-		t.Fatalf("客户端角色应显示权威端指引：\n%s", page)
+	if !strings.Contains(page, "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。") {
+		t.Fatalf("客户端角色应显示中心机指引：\n%s", page)
 	}
-	for _, word := range []string{"编辑", "删除", "新增", "添加"} {
-		if strings.Contains(page, word) {
-			t.Fatalf("客户端角色页面不得出现写操作入口 %q：\n%s", word, page)
+	for _, path := range []string{`href="/ui/servers/new"`, `href="/ui/access/"`} {
+		if strings.Contains(page, path) {
+			t.Fatalf("客户端角色页面不得出现写操作入口 %q：\n%s", path, page)
 		}
 	}
 }
 
 func TestVersionHintShownOnlyWhenPresent(t *testing.T) {
 	shown := loginAndGetList(t, RoleClient, nil, "客户端 1.0.0 落后于权威端 1.1.0，运行 `sshmgr update` 升级")
-	if !strings.Contains(shown, "客户端 1.0.0 落后于权威端 1.1.0") {
+	if !strings.Contains(shown, "这台电脑 1.0.0 落后于中心机 1.1.0") {
 		t.Fatalf("版本提示来源非空时页面应显示该文字：\n%s", shown)
 	}
 	hidden := loginAndGetList(t, RoleClient, nil, "")
-	if strings.Contains(hidden, "落后于") || strings.Contains(hidden, "比权威端新") {
+	if strings.Contains(hidden, "落后于") || strings.Contains(hidden, "比中心机新") {
 		t.Fatalf("版本提示来源为空串时页面不应显示提示：\n%s", hidden)
 	}
 }
