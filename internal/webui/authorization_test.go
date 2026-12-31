@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// authorizationSecretSource 是授权页测试用的机密项读取来源，额外实现
+// authorizationSecretSource 是授权页测试用的密码与密钥读取来源，额外实现
 // 缺备注查询，用于验证提示与主页待办。
 type authorizationSecretSource struct {
 	rows            []SecretRow
@@ -73,6 +73,10 @@ func (authorizationShareWriter) AddShare(ShareAddForm, ShareWriteSource) (*Share
 	return nil, nil
 }
 
+func (authorizationShareWriter) AddShareSetup(ShareSetupForm, ShareWriteSource) (*ShareRow, error) {
+	return nil, nil
+}
+
 func (authorizationShareWriter) EditShare(string, ShareEditForm, ShareWriteSource) (*ShareRow, error) {
 	return nil, nil
 }
@@ -88,6 +92,12 @@ type authorizationSecretWriter struct {
 
 func (w *authorizationSecretWriter) AddSecret(string, string, string, []byte, SecretWriteSource) error {
 	return nil
+}
+
+func (w *authorizationSecretWriter) AddSecretWithServers(
+	_, _, _ string, _ []byte, _ []string, _ SecretWriteSource,
+) (string, error) {
+	return "secret-new", nil
 }
 
 func (w *authorizationSecretWriter) SetSecretValue(string, []byte, SecretWriteSource) error {
@@ -137,7 +147,7 @@ func newAuthorizationTestHandler(t *testing.T) (http.Handler, *stubAccessStore, 
 		Access: access,
 		Secrets: authorizationSecretSource{
 			rows: []SecretRow{{
-				ID: "secret-1", Name: "MATRIX_TOKEN", Note: "浏览器测试机密项",
+				ID: "secret-1", Name: "MATRIX_TOKEN", Note: "浏览器测试密码与密钥",
 				AllowedServers: []string{"web-1"},
 			}, {
 				ID: "secret-2", Name: "EMPTY_NOTE", Note: " ",
@@ -180,7 +190,7 @@ func TestAuthorizationSubpagesShowCardsAndClientCounts(t *testing.T) {
 	}
 	for _, want := range []string{
 		`href="/ui/authorization/profiles"`, `href="/ui/authorization/secrets"`, `href="/ui/authorization/shares"`,
-		"运维", "1 台服务器", "1 个电脑", "新建", `href="/ui/authorization/profiles/profile-1"`,
+		"运维", "1 台服务器", "1 台电脑", "新建分组", `href="/ui/authorization/profiles/profile-1"`,
 	} {
 		if !strings.Contains(profileBody, want) {
 			t.Fatalf("权限分组（Profile）子页应包含 %q：\n%s", want, profileBody)
@@ -190,14 +200,14 @@ func TestAuthorizationSubpagesShowCardsAndClientCounts(t *testing.T) {
 	secretPage := doGetWithCookie(t, handler, cookie, "/ui/authorization/secrets")
 	secretBody := readResponseBody(t, secretPage)
 	if secretPage.StatusCode != http.StatusOK {
-		t.Fatalf("机密项子页状态码=%d 页面：\n%s", secretPage.StatusCode, secretBody)
+		t.Fatalf("密码与密钥子页状态码=%d 页面：\n%s", secretPage.StatusCode, secretBody)
 	}
 	for _, want := range []string{
-		"MATRIX_TOKEN", "浏览器测试机密项", "授权 1 台", "1 个电脑能拿到",
-		"1 个机密项缺备注", "去补充", `href="/ui/authorization/secrets/secret-1"`,
+		"MATRIX_TOKEN", "浏览器测试密码与密钥", "能用 1 台", "还没有服务器能用它",
+		"1 个密码或密钥缺用途说明", "去补充", `href="/ui/authorization/secrets/secret-1"`,
 	} {
 		if !strings.Contains(secretBody, want) {
-			t.Fatalf("机密项子页应包含 %q：\n%s", want, secretBody)
+			t.Fatalf("密码与密钥子页应包含 %q：\n%s", want, secretBody)
 		}
 	}
 
@@ -206,17 +216,49 @@ func TestAuthorizationSubpagesShowCardsAndClientCounts(t *testing.T) {
 	if sharePage.StatusCode != http.StatusOK {
 		t.Fatalf("共享存储子页状态码=%d 页面：\n%s", sharePage.StatusCode, shareBody)
 	}
-	for _, want := range []string{"datasets", "临时数据", "工作站 提供", "可挂载 1 台", "1 个电脑能拿到"} {
+	for _, want := range []string{"datasets", "临时数据", "工作站 提供", "可挂载 1 台"} {
 		if !strings.Contains(shareBody, want) {
 			t.Fatalf("共享存储子页应包含 %q：\n%s", want, shareBody)
 		}
 	}
 	for _, forbidden := range authorizationForbiddenWords() {
-		for name, body := range map[string]string{"权限分组（Profile）": profileBody, "机密项": secretBody, "共享存储": shareBody} {
+		for name, body := range map[string]string{"权限分组（Profile）": profileBody, "密码与密钥": secretBody, "共享存储": shareBody} {
 			if strings.Contains(body, forbidden) {
 				t.Fatalf("%s 子页不应出现 %q：\n%s", name, forbidden, body)
 			}
 		}
+	}
+}
+
+func TestAuthorizationProfileCreateSubmitsServersInOneRequest(t *testing.T) {
+	handler, access, _, cookie := newAuthorizationTestHandler(t)
+
+	page := doGetWithCookie(t, handler, cookie, "/ui/authorization/profiles")
+	body := readResponseBody(t, page)
+	if page.StatusCode != http.StatusOK || !strings.Contains(body, `name="server" value="server-db"`) {
+		t.Fatalf("新建表单应列出服务器勾选框，状态码=%d 页面：\n%s", page.StatusCode, body)
+	}
+	csrfToken := hiddenInputValue(t, body, "csrf_token")
+	form := url.Values{
+		"csrf_token": {csrfToken}, "name": {"夜间值班"}, "server": {"server-web", "server-db"},
+	}
+	request := httptest.NewRequest(http.MethodPost, "/ui/access/profiles", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Host = "127.0.0.1:18080"
+	request.Header.Set("Origin", "http://127.0.0.1:18080")
+	request.RemoteAddr = "127.0.0.1:12345"
+	request.AddCookie(cookie)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	responseBody := recorder.Body.String()
+	if recorder.Code != http.StatusSeeOther || recorder.Header().Get("Location") != "/ui/authorization/profiles" {
+		t.Fatalf("一页新建后应回列表，状态码=%d 跳转=%q 页面：\n%s",
+			recorder.Code, recorder.Header().Get("Location"), responseBody)
+	}
+	if access.addName != "夜间值班" ||
+		strings.Join(access.grantDesired, ",") != "server-web,server-db" ||
+		access.addSrc.RemoteAddress != "127.0.0.1" {
+		t.Fatalf("一页新建应把名称、服务器与来源交给同一个入口：%+v", access)
 	}
 }
 
@@ -226,14 +268,13 @@ func TestAuthorizationDetailPagesShowClientAccess(t *testing.T) {
 	secretPage := doGetWithCookie(t, handler, cookie, "/ui/authorization/secrets/secret-1")
 	secretBody := readResponseBody(t, secretPage)
 	if secretPage.StatusCode != http.StatusOK {
-		t.Fatalf("机密项详情状态码=%d 页面：\n%s", secretPage.StatusCode, secretBody)
+		t.Fatalf("密码与密钥详情状态码=%d 页面：\n%s", secretPage.StatusCode, secretBody)
 	}
 	for _, want := range []string{
-		"浏览器测试机密项", "实际能拿到它的电脑", `href="/ui/clients/client-1"`, "笔记本",
-		"经 web-1", `href="/ui/authorization/secrets/secret-1/servers"`, "调整服务器",
+		"浏览器测试密码与密钥", "怎么用", `href="/ui/authorization/secrets/secret-1/servers"`, "一次调整多个",
 	} {
 		if !strings.Contains(secretBody, want) {
-			t.Fatalf("机密项详情应包含 %q：\n%s", want, secretBody)
+			t.Fatalf("密码与密钥详情应包含 %q：\n%s", want, secretBody)
 		}
 	}
 
@@ -243,8 +284,7 @@ func TestAuthorizationDetailPagesShowClientAccess(t *testing.T) {
 		t.Fatalf("共享存储详情状态码=%d 页面：\n%s", sharePage.StatusCode, shareBody)
 	}
 	for _, want := range []string{
-		"临时数据", "实际能拿到它的电脑", `href="/ui/clients/client-1"`, "笔记本", "经 web-1",
-		`href="/ui/authorization/shares/share-1/servers"`, "调整服务器",
+		"临时数据", "能用它的服务器", `href="/ui/authorization/shares/share-1/servers"`, "一次调整多个",
 	} {
 		if !strings.Contains(shareBody, want) {
 			t.Fatalf("共享存储详情应包含 %q：\n%s", want, shareBody)
@@ -267,7 +307,7 @@ func TestServerSelectionPageRendersReusableComponent(t *testing.T) {
 	}
 	for _, want := range []string{
 		"搜索服务器", "按地点筛选", "按网络筛选", "按权限分组筛选",
-		"全选当前筛选结果", "新增 0 台、移除 0 台", "下一步",
+		"全选当前筛选结果", "新增 0 台、移除 0 台", "看看改了什么",
 		`data-server-selection`, `data-server-site="site-home"`, `data-server-network="network-home"`,
 		`data-server-profile="profile-1"`, `name="server" value="server-web" checked`,
 		`name="expected" value="server-web"`, `name="resource_kind" value="secret"`,
@@ -303,7 +343,7 @@ func TestServerSelectionConfirmReusesSecretAuthorizationPreview(t *testing.T) {
 		t.Fatalf("确认页状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
-		"机密项授权预览", "新增 1 个授权，移除 1 个授权。", "db-1", "web-1",
+		"密码与密钥授权预览", "新增 1 个授权，移除 1 个授权。", "db-1", "web-1",
 		"实际能拿到它的电脑如何变化", "笔记本", "经 web-1", "提交后无法拿到",
 		`action="/ui/secrets/authorization/confirm"`, `value="secret-1 server-db 1"`,
 	} {
@@ -312,7 +352,7 @@ func TestServerSelectionConfirmReusesSecretAuthorizationPreview(t *testing.T) {
 		}
 	}
 	if len(writer.target) == 0 {
-		t.Fatalf("确认页应经机密项授权预览来源计算差异")
+		t.Fatalf("确认页应经密码与密钥授权预览来源计算差异")
 	}
 }
 
@@ -390,7 +430,7 @@ func TestServerSelectionAddModeKeepsSecretAndShareTargets(t *testing.T) {
 		selectionURL string
 	}{
 		{
-			name: "机密项", kind: "secret", id: "secret-1",
+			name: "密码与密钥", kind: "secret", id: "secret-1",
 			selectionURL: "/ui/authorization/secrets/secret-1/servers",
 		},
 		{
@@ -526,14 +566,14 @@ func TestNewSecretFormRequiresNote(t *testing.T) {
 	response := doGetWithCookie(t, handler, cookie, "/ui/authorization/secrets/new")
 	body := readResponseBody(t, response)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("新建机密项状态码=%d 页面：\n%s", response.StatusCode, body)
+		t.Fatalf("新建密码与密钥状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
 		`<textarea id="secret-note" name="note" required`, `data-note-submit disabled`,
-		"agent 只能靠备注判断这个机密项的用途。",
+		"AI 靠这句话判断用途。",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("新建机密项表单应包含 %q：\n%s", want, body)
+			t.Fatalf("新建密码与密钥表单应包含 %q：\n%s", want, body)
 		}
 	}
 }
@@ -561,7 +601,7 @@ func TestHomeShowsMissingNoteTask(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("主页状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
-	for _, hidden := range []string{"1 个资源缺备注", "1 个机密项缺备注", `href="/ui/authorization/"`} {
+	for _, hidden := range []string{"1 个资源缺备注", "1 个密码或密钥缺用途说明", `href="/ui/authorization/"`} {
 		if strings.Contains(body, hidden) {
 			t.Fatalf("单机三步未完成时，主页应隐藏待办 %q：\n%s", hidden, body)
 		}

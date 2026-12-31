@@ -24,7 +24,8 @@ async function openSoftwareInventory(
 
 test("地点和网络筛选即选即生效并保留地址与表单状态", async ({ page, softwareInventoryUI }) => {
   await openSoftwareInventory(page, softwareInventoryUI);
-  const deviceList = page.locator("h2:has-text('设备清单') + ul.record-cards");
+  await page.getByText("更多条件").click();
+  const deviceList = page.locator("h2:has-text('服务器') + ul.inventory-server-grid");
   await expect(deviceList).toContainText("工作站");
   await expect(deviceList).toContainText("虚拟网设备");
   await expect(deviceList).toContainText("分部过期设备");
@@ -40,64 +41,64 @@ test("地点和网络筛选即选即生效并保留地址与表单状态", async
   await expect(page).toHaveURL(/site=/);
   await expect(page).toHaveURL(/network=/);
 
-  await page.getByLabel("软件名（子串）").fill("openssl");
-  await page.getByLabel("精确版本（可选）").fill("3.0.2-0ubuntu1.18");
+  await page.getByLabel("软件名").fill("openssl");
+  await page.getByLabel("精确版本").fill("3.0.2-0ubuntu1.18");
   await page.locator("#software-inventory-search-form").getByRole("button", { name: "搜索" }).click();
-  const searchResults = page.locator("h2:has-text('跨设备搜索结果') + ul.record-cards");
+  const searchResults = page.locator(".inventory-table");
   await expect(searchResults).toContainText("工作站");
   await expect(searchResults).not.toContainText("分部过期设备");
 
   await page.reload();
   await expect(page.getByLabel("地点")).toHaveValue("公司");
   await expect(page.getByLabel("网络")).toHaveValue("总部物理局域网");
-  await expect(page.getByLabel("软件名（子串）")).toHaveValue("openssl");
-  await expect(page.getByLabel("精确版本（可选）")).toHaveValue("3.0.2-0ubuntu1.18");
+  await expect(page.getByLabel("软件名")).toHaveValue("openssl");
+  await expect(page.getByLabel("精确版本")).toHaveValue("3.0.2-0ubuntu1.18");
   await expect(searchResults).toContainText("工作站");
 });
 
-test("全局搜索支持精确版本并默认折叠全部软件包", async ({ page, softwareInventoryUI }) => {
+test("全局搜索用表格展示精确版本结果", async ({ page, softwareInventoryUI }) => {
   await openSoftwareInventory(page, softwareInventoryUI);
-  const searchResults = page.locator("h2:has-text('跨设备搜索结果') + ul.record-cards");
-  await page.getByLabel("软件名（子串）").fill("openssl");
-  await page.getByLabel("精确版本（可选）").fill("3.0.2-0ubuntu1.18");
+  await page.getByText("更多条件").click();
+  const searchResults = page.locator(".inventory-table");
+  await page.getByLabel("软件名").fill("openssl");
+  await page.getByLabel("精确版本").fill("3.0.2-0ubuntu1.18");
   await page.locator("#software-inventory-search-form").getByRole("button", { name: "搜索" }).click();
 
-  await expect(searchResults.locator("li.record-card")).toHaveCount(2);
+  await expect(searchResults.locator("tbody tr")).toHaveCount(3);
   await expect(searchResults).toContainText("工作站");
   await expect(searchResults).toContainText("分部过期设备");
   await expect(searchResults).not.toContainText("虚拟网设备");
   await expect(searchResults).toContainText("3.0.2-0ubuntu1.18");
 
+  await page.getByText("更多条件").click();
   await page.getByLabel("地点").selectOption({ label: "公司" });
   await expect(searchResults).toContainText("工作站");
   await expect(searchResults).not.toContainText("分部过期设备");
 
   await page.getByLabel("地点").selectOption({ label: "全部地点" });
-  await page.getByLabel("精确版本（可选）").fill("");
+  await page.getByLabel("精确版本").fill("");
   await page.locator("#software-inventory-search-form").getByRole("button", { name: "搜索" }).click();
-  await expect(searchResults.locator("li.record-card")).toHaveCount(3);
+  await expect(searchResults.locator("tbody tr")).toHaveCount(5);
   await expect(searchResults).toContainText("虚拟网设备");
-
-  const virtualCard = searchResults.locator("li.record-card").filter({ hasText: "虚拟网设备" });
-  await expect(virtualCard).toContainText("OpenSSL");
-  await expect(virtualCard.getByText("openssl-library")).toBeHidden();
-  await virtualCard.getByText("展开全部软件包").click();
-  await expect(virtualCard.getByText("openssl-library")).toBeVisible();
+  await expect(searchResults).toContainText("openssl-library");
+  await expect(searchResults).toContainText("OpenSSL");
+  await expect(searchResults.getByRole("columnheader", { name: "来源" })).toBeVisible();
 });
 
-test("导出当前筛选下载 CSV 且页面保留筛选状态", async ({ page, softwareInventoryUI }) => {
+test("导出表格文件（CSV）下载 CSV 且页面保留筛选状态", async ({ page, softwareInventoryUI }) => {
   await openSoftwareInventory(page, softwareInventoryUI);
+  await page.getByText("更多条件").click();
   await page.getByLabel("地点").selectOption({ label: "公司" });
   await page.getByLabel("网络").selectOption({ label: "总部物理局域网（物理局域网）" });
-  await page.getByLabel("软件名（子串）").fill("openssl");
-  await page.getByLabel("精确版本（可选）").fill("3.0.2-0ubuntu1.18");
+  await page.getByLabel("软件名").fill("openssl");
+  await page.getByLabel("精确版本").fill("3.0.2-0ubuntu1.18");
   await page.locator("#software-inventory-search-form").getByRole("button", { name: "搜索" }).click();
-  const searchResults = page.locator("h2:has-text('跨设备搜索结果') + ul.record-cards");
+  const searchResults = page.locator(".inventory-table");
   await expect(searchResults).toContainText("工作站");
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("link", { name: "导出当前筛选" }).click(),
+    page.getByRole("link", { name: "导出表格文件（CSV）" }).click(),
   ]);
   expect(download.suggestedFilename()).toBe("software-inventory.csv");
   const downloadPath = await download.path();
@@ -109,17 +110,18 @@ test("导出当前筛选下载 CSV 且页面保留筛选状态", async ({ page, 
 
   await expect(page).toHaveURL(/site=/);
   await expect(page).toHaveURL(/network=/);
-  await expect(page.getByLabel("软件名（子串）")).toHaveValue("openssl");
-  await expect(page.getByLabel("精确版本（可选）")).toHaveValue("3.0.2-0ubuntu1.18");
+  await expect(page.getByLabel("软件名")).toHaveValue("openssl");
+  await expect(page.getByLabel("精确版本")).toHaveValue("3.0.2-0ubuntu1.18");
 
   // 换成重点清单里的 nginx 重新导出，核对筛选后的导出行与九列表头含义一致。
-  await page.getByLabel("软件名（子串）").fill("nginx");
-  await page.getByLabel("精确版本（可选）").fill("1.24.0-2ubuntu7");
+  await page.getByLabel("软件名").fill("nginx");
+  await page.getByText("更多条件").click();
+  await page.getByLabel("精确版本").fill("1.24.0-2ubuntu7");
   await page.locator("#software-inventory-search-form").getByRole("button", { name: "搜索" }).click();
   await expect(searchResults).toContainText("工作站");
   const [nginxDownload] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("link", { name: "导出当前筛选" }).click(),
+    page.getByRole("link", { name: "导出表格文件（CSV）" }).click(),
   ]);
   const nginxRows = parseDownloadedCSV(await readFile(await nginxDownload.path(), "utf8"));
   expect(nginxRows[0]).toEqual(header);
@@ -131,14 +133,14 @@ test("导出当前筛选下载 CSV 且页面保留筛选状态", async ({ page, 
   expect(nginxRows[1][8]).toBe("");
 });
 
-test("设备详情导出这台设备的 CSV", async ({ page, softwareInventoryUI }) => {
+test("设备详情导出表格文件（CSV）的 CSV", async ({ page, softwareInventoryUI }) => {
   await openSoftwareInventory(page, softwareInventoryUI);
   await gotoUIPath(page, "/ui/software-inventory/devices?device=工作站");
-  await page.getByRole("link", { name: "导出这台设备" }).waitFor();
+  await page.getByRole("link", { name: "导出表格文件（CSV）" }).waitFor();
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("link", { name: "导出这台设备" }).click(),
+    page.getByRole("link", { name: "导出表格文件（CSV）" }).click(),
   ]);
   expect(download.suggestedFilename()).toBe("software-inventory-device.csv");
   const downloadPath = await download.path();
@@ -176,17 +178,18 @@ test("设备详情导出这台设备的 CSV", async ({ page, softwareInventoryUI
   }
 });
 
-test("每天采集时间持久保存且立即全部采集登记电脑设备", async ({ page, softwareInventoryScheduleUI }) => {
+test("自动检查时间持久保存且全部查一遍登记电脑设备", async ({ page, softwareInventoryScheduleUI }) => {
   await openSoftwareInventory(page, softwareInventoryScheduleUI);
-  const dailyTime = page.getByLabel("每天采集时间");
+  await page.getByText("自动检查").click();
+  const dailyTime = page.getByLabel("每天几点自动查");
   await expect(dailyTime).toHaveValue("01:00");
   await dailyTime.fill("02:30");
   await page.getByRole("button", { name: "保存时间" }).click();
-  await expect(page.getByText("每天采集时间已保存。")).toBeVisible();
+  await expect(page.getByText("自动检查时间已保存。")).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("每天采集时间")).toHaveValue("02:30");
+  await expect(page.getByLabel("每天几点自动查")).toHaveValue("02:30");
 
-  await page.getByRole("button", { name: "立即全部采集" }).click();
+  await page.getByRole("button", { name: "全部查一遍" }).click();
   await expect(page).toHaveURL(/\/ui\/software-inventory\/round$/);
   const round = page.locator("section.software-inventory-round");
   for (const device of ["工作站", "虚拟网设备", "分部过期设备", "分部失败设备", "old-1"]) {
@@ -199,7 +202,7 @@ test("每天采集时间持久保存且立即全部采集登记电脑设备", as
 
 test("软件清单区域撤下旧流程入口", async ({ page, softwareInventoryUI }) => {
   await openSoftwareInventory(page, softwareInventoryUI);
-  const area = page.locator("section.software-inventory");
+  const area = page.locator("section.inventory-panel");
   for (const forbidden of ["声明", "认领", "草稿", "待办", "对不上", "待确认暴露", "采集设置"]) {
     await expect(area).not.toContainText(forbidden);
   }

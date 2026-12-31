@@ -102,7 +102,7 @@ func (h *handler) handleAccessProjects(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderPage(w, r, http.StatusOK, "projects.tmpl", pageData{
-		Title: "MCP 访问令牌", AccessProjects: projects, AccessProfiles: profiles,
+		Title: "访问令牌（MCP）", AccessProjects: projects, AccessProfiles: profiles,
 		AccessProjectIncludeRevoked: includeRevoked,
 		AccessProjectNotice:         projectReverifyNotice(r.URL.Query()),
 		AccessProjectFormName:       r.URL.Query().Get("add_name"),

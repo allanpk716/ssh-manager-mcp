@@ -197,7 +197,7 @@ func TestDefaultHintSharedStorageInvisibleServerIsNotRevoked(t *testing.T) {
 	fresh.SharedStorages = []store.SnapshotSharedStorage{sharedStorageHintShare(2, "旧说明")}
 
 	got := Default().Hint(old, fresh)
-	want := "权威端配置已更新（修订号 10 → 11）：删除服务器 web；机密项 NAS_MOUNT_PASSWORD 的可写入服务器列表已变化：删除 web"
+	want := "权威端配置已更新（修订号 10 → 11）：不能再用服务器 web（已删除，或权限已收回）；机密项 NAS_MOUNT_PASSWORD 的可写入服务器列表已变化：删除 web"
 	if got != want {
 		t.Fatalf("变更提示 = %q，应为 %q", got, want)
 	}

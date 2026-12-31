@@ -77,7 +77,7 @@ func TestServerListCardsShowFiltersAndBatchEntrances(t *testing.T) {
 		"root@192.0.2.10:22", "root@192.0.2.11:22",
 		"家A", "家A局域网", "同机 2 个账号",
 		"server-attention-tags", "未挂凭据", "未设角色", "需要注意",
-		"还没有 AI 助手能用它", "加入权限分组", "授权机密项", "授权共享存储", "导入 SSH 配置",
+		"还没有 AI 助手能用它", "加入权限分组", "授权密码与密钥", "授权共享存储", "导入 SSH 配置",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("服务器列表缺少 %q：\n%s", want, page)

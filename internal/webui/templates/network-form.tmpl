@@ -14,6 +14,7 @@
 <label class="grant-choice"><input type="radio" name="type" value="physical"{{if eq .NetworkForm.Type "physical"}} checked{{end}}>物理局域网</label>
 <label class="grant-choice"><input type="radio" name="type" value="virtual"{{if eq .NetworkForm.Type "virtual"}} checked{{end}}>虚拟局域网</label>
 </fieldset>
+<p class="network-type-help">{{if eq .NetworkForm.Type "physical"}}同一个路由器下的机器。{{else}}用 Tailscale、NetBird 这类软件连起来的机器。{{end}}</p>
 {{else}}
 <dl class="field-list">
 <dt>网络类型</dt><dd>{{if eq .NetworkForm.Type "physical"}}物理局域网{{else}}虚拟局域网{{end}}（登记后不可修改）</dd>

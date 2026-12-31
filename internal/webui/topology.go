@@ -322,7 +322,14 @@ func (h *handler) handleTopologyPage(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "网络拓扑页只接受 GET 请求。")
 		return
 	}
-	h.renderPage(w, r, http.StatusOK, "topology.tmpl", pageData{Title: "网络拓扑", TopologyPage: true})
+	data, err := h.cfg.Topology.Topology(h.requestClientInstance(r), "")
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取网络拓扑失败", "读取网络拓扑失败，请稍后重试。")
+		return
+	}
+	h.renderPage(w, r, http.StatusOK, "topology.tmpl", pageData{
+		Title: "网络拓扑", TopologyPage: true, TopologyEmpty: len(data.Networks) == 0,
+	})
 }
 
 // handleTopologyData 返回拓扑图使用的只读 JSON。接口要求会话；非 GET 请求

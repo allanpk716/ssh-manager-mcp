@@ -1,0 +1,282 @@
+/* 备份页与操作记录页的专用样式。通用控件基础样式仍在 app.css。 */
+
+.backup-first-time,
+.backup-restore {
+  margin-top: var(--space-large);
+  padding: var(--space-large);
+  background: var(--color-panel);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+}
+
+.backup-first-time form,
+.backup-restore {
+  max-width: 720px;
+}
+
+.backup-first-time .backup-config-form {
+  grid-template-columns: 1fr;
+  gap: var(--space-small);
+}
+
+.backup-first-time .backup-config-form .operation-refusal,
+.backup-first-time .backup-config-form button {
+  grid-column: 1;
+}
+
+.backup-first-time .backup-config-form .primary-button {
+  color: #ffffff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.backup-config-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.backup-passphrase-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-small);
+}
+
+.backup-advanced,
+.record-details {
+  margin-top: var(--space-medium);
+}
+
+.backup-advanced summary,
+.record-details summary,
+.audit-more-filters summary {
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.backup-advanced[open],
+.record-details[open],
+.audit-more-filters[open] {
+  padding-bottom: var(--space-small);
+}
+
+.backup-advanced .backup-config-form,
+.audit-more-filters div {
+  margin-top: var(--space-small);
+}
+
+.backup-restore ol {
+  padding-left: 1.25rem;
+}
+
+.backup-restore code,
+.record-command,
+.record-raw {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.backup-restore code {
+  overflow-wrap: anywhere;
+}
+
+.audit-intro {
+  margin-top: calc(-1 * var(--space-small));
+  color: var(--color-muted);
+}
+
+.audit-more-filters {
+  grid-column: 1 / -1;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.record-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-panel);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.record-card {
+  min-width: 0;
+  display: block;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--color-panel-border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.record-card:last-child {
+  border-bottom: 0;
+}
+
+.record-main {
+  min-width: 0;
+}
+
+.record-main p,
+.record-content,
+.record-status {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.record-time,
+.record-actor,
+.record-server,
+.record-action,
+.record-detail-facts dt,
+.record-raw-label {
+  color: var(--color-muted);
+}
+
+.record-heading {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.record-heading-actions {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  margin-left: auto;
+}
+
+.record-time,
+.record-actor,
+.record-server {
+  margin: 0;
+}
+
+.record-actor,
+.record-server {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.record-status {
+  margin: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-background);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.record-status-success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.record-status-danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.record-status-warning {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.record-body {
+  margin-top: 4px;
+}
+
+.record-command-details summary,
+.record-details summary {
+  color: var(--color-accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.record-heading .record-details {
+  max-width: 100%;
+}
+
+.record-heading .record-details[open] {
+  flex-basis: 100%;
+}
+
+.record-command,
+.record-raw {
+  margin: 0;
+  padding: var(--space-small);
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-background);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+}
+
+.record-status {
+  align-self: center;
+}
+
+@media (min-width: 760px) {
+  .audit-filter {
+    grid-template-columns: repeat(4, minmax(120px, 1fr)) auto;
+  }
+}
+
+.record-detail-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-small) var(--space-medium);
+  margin: var(--space-small) 0;
+}
+
+.record-detail-facts div {
+  min-width: 0;
+}
+
+.record-detail-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .backup-first-time,
+  .backup-restore {
+    padding: var(--space-medium);
+  }
+
+  .record-main {
+    grid-template-columns: 1fr;
+  }
+
+  .record-command,
+  .record-raw {
+    overflow-x: auto;
+  }
+
+  .backup-passphrase-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+.record-command-details > summary {
+  color: var(--color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

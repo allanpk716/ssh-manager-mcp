@@ -148,7 +148,7 @@ xattr -d com.apple.quarantine sshmgr       # 解除系统拦截，只需要做�
 
 ![AI 助手页面](images/tutorial/11-assistants.png)
 
-「更多」里的「高级功能」（权限分组、机密项、共享存储、软件清单、网络拓扑等）**一般用不到**，全部忽略也不影响使用。
+「更多」里的其他功能**不设置也能正常用**。想让 AI 做某些事之前先问你、让程序用上密钥又不给 AI 看、查哪台装了什么软件，看[单机版高级教程](./advanced-single-machine.md)（图文 + 视频）。
 
 ## 三件要记住的事
 

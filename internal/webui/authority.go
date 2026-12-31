@@ -92,6 +92,7 @@ func NewAuthority(cfg Config) (http.Handler, AuthorityController, error) {
 	h.registerAccessRoutes()
 	h.registerServerRoutes()
 	h.registerSecretRoutes()
+	h.registerCommandPolicyRoutes()
 	h.registerShareRoutes()
 	h.registerSoftwareInventoryRoutes()
 	h.registerOpsRoutes()

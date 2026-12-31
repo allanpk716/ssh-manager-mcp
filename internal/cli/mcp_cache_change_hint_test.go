@@ -131,7 +131,7 @@ func TestCacheChangeHintE2E_RevokedGrantReportedAsRemoved(t *testing.T) {
 	env.pullNow()
 
 	first := callToolTexts(t, env.sess, "list_servers", map[string]any{})
-	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：删除服务器 target", before, after)
+	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：不能再用服务器 target（已删除，或权限已收回）", before, after)
 	if len(first) != 2 || first[0] != want || !strings.HasPrefix(first[1], `{"servers":`) {
 		t.Fatalf("撤销授权后的工具结果 = %#v,应为提示 %q + 原结果", first, want)
 	}
@@ -166,7 +166,7 @@ func TestCacheChangeHintE2E_ServerDeleted(t *testing.T) {
 	env.pullNow()
 
 	texts := callToolTexts(t, env.sess, "list_servers", map[string]any{})
-	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：删除服务器 target", before, after)
+	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：不能再用服务器 target（已删除，或权限已收回）", before, after)
 	if len(texts) != 2 || texts[0] != want || !strings.HasPrefix(texts[1], `{"servers":`) {
 		t.Fatalf("删除服务器后的工具结果 = %#v,应为提示 %q + 原结果", texts, want)
 	}
@@ -297,7 +297,7 @@ func TestCacheChangeHintE2E_SecretChanges(t *testing.T) {
 	}
 	after = env.revision(t)
 	env.pullNow()
-	want = fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：删除机密项 DB_PASSWORD，引用它的模板将被拒绝", before, after)
+	want = fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：不能再用机密项 DB_PASSWORD（已删除，或权限已收回），引用它的模板将被拒绝", before, after)
 	if got := step("删除机密项"); got != want {
 		t.Fatalf("删除机密项提示 = %q,应为 %q", got, want)
 	}
@@ -339,7 +339,7 @@ func TestCacheChangeHintE2E_SecretChanges(t *testing.T) {
 	}
 	after = env.revision(t)
 	env.pullNow()
-	want = fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：删除机密项 DB_PASSWORD，引用它的模板将被拒绝", before, after)
+	want = fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：不能再用机密项 DB_PASSWORD（已删除，或权限已收回），引用它的模板将被拒绝", before, after)
 	if got := step("可写入服务器移出授权后消失"); got != want {
 		t.Fatalf("可写入服务器移出授权后消失提示 = %q,应与删除提示 %q 相同", got, want)
 	}
@@ -385,7 +385,7 @@ func TestCacheChangeHintE2E_SecretDisappearsWhenServerLeavesProfile(t *testing.T
 	env.pullNow()
 
 	want := fmt.Sprintf(
-		"权威端配置已更新（修订号 %d → %d）：删除服务器 profile-only；删除机密项 PROFILE_ONLY_TOKEN，引用它的模板将被拒绝",
+		"权威端配置已更新（修订号 %d → %d）：不能再用服务器 profile-only（已删除，或权限已收回）；不能再用机密项 PROFILE_ONLY_TOKEN（已删除，或权限已收回），引用它的模板将被拒绝",
 		before, after,
 	)
 	texts := callToolTexts(t, env.sess, "list_servers", map[string]any{})
@@ -502,7 +502,7 @@ func TestCacheChangeHintE2E_CombinedChangesSingleHint(t *testing.T) {
 	env.pullNow()
 
 	texts := callToolTexts(t, env.sess, "list_servers", map[string]any{})
-	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：新增服务器 new-box；删除服务器 target；命令策略已变化，此前被拒绝或允许的命令可能不同", before, after)
+	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：新增服务器 new-box；不能再用服务器 target（已删除，或权限已收回）；命令策略已变化，此前被拒绝或允许的命令可能不同", before, after)
 	if len(texts) != 2 || texts[0] != want || !strings.HasPrefix(texts[1], `{"servers":`) {
 		t.Fatalf("一次换快照应只有一条合并提示,实际为 %#v,应为 %q", texts, want)
 	}
@@ -525,7 +525,7 @@ func TestCacheChangeHintE2E_DeleteThenAddSameServerTwoHints(t *testing.T) {
 	env.pullNow()
 
 	// 第一步:删除后的下一次工具调用看到「删除」提示。
-	wantRemove := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：删除服务器 target", firstBefore, firstAfter)
+	wantRemove := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：不能再用服务器 target（已删除，或权限已收回）", firstBefore, firstAfter)
 	texts := callToolTexts(t, env.sess, "list_servers", map[string]any{})
 	if len(texts) != 2 || texts[0] != wantRemove || !strings.HasPrefix(texts[1], `{"servers":`) {
 		t.Fatalf("删除后的第一条提示 = %#v,应为 %q + 原结果", texts, wantRemove)
@@ -624,7 +624,7 @@ func TestCacheChangeHintE2E_MultiplePendingHintsKeptInOrder(t *testing.T) {
 	}
 
 	wantAdd := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：新增服务器 extra", baseRevision, baseRevision+1)
-	wantRemove := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：删除服务器 target", baseRevision+1, baseRevision+2)
+	wantRemove := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：不能再用服务器 target（已删除，或权限已收回）", baseRevision+1, baseRevision+2)
 	texts := callToolTexts(t, sess, "list_servers", map[string]any{})
 	if len(texts) != 3 || texts[0] != wantAdd || texts[1] != wantRemove || !strings.HasPrefix(texts[2], `{"servers":`) {
 		t.Fatalf("两条先后到来的提示都应按顺序出现,实际为 %#v,应为 %q 与 %q", texts, wantAdd, wantRemove)

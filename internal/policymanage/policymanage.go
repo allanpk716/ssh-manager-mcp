@@ -184,19 +184,36 @@ func buildRuleViews(src ruleSources) []RuleView {
 // 失败时把审计错误作为命令错误上抛(照抄 cache-tokens 的收尾模式)。
 // 返回值即 opErr(可能被审计错误替换)。
 func writeAuditAfter(st *store.Store, action string, summary map[string]any, opErr error) error {
+	return writeAuditAfterWithSource(st, action, summary, opErr, store.WriteSource{})
+}
+
+// writeAuditAfterWithSource 是带来源的审计收尾；空来源保持既有命令行审计形态。
+func writeAuditAfterWithSource(st *store.Store, action string, summary map[string]any, opErr error, source store.WriteSource) error {
 	if opErr == nil {
-		return st.WriteOwnerAudit(action, summary)
+		return st.WriteAudit(ownerAuditRow(action, summary, "ok", source))
 	}
-	row := store.OwnerAuditRow(action, summary)
-	row.Status = "error"
+	row := ownerAuditRow(action, summary, "error", source)
 	_ = st.WriteAudit(row)
 	return opErr
+}
+
+// ownerAuditRow 构造带来源的 owner 审计行。
+func ownerAuditRow(action string, summary map[string]any, status string, source store.WriteSource) store.AuditRow {
+	row := store.OwnerAuditRow(action, summary)
+	row.Status = status
+	row.Source, row.SourceIP = source.AuditFields()
+	return row
 }
 
 // AddCustomRule 增加一条自定义规则并写审计(policy-rule.add)。校验:
 // 规则自描述完整(policy.CustomRule.Validate)、编号不得撞内置默认规则、
 // 编号不得与已有自定义规则重复。
 func AddCustomRule(st *store.Store, rule policy.CustomRule) error {
+	return AddCustomRuleWithSource(st, rule, store.WriteSource{})
+}
+
+// AddCustomRuleWithSource 与 AddCustomRule 相同，并把传入来源写进审计行。
+func AddCustomRuleWithSource(st *store.Store, rule policy.CustomRule, source store.WriteSource) error {
 	if err := rule.Validate(); err != nil {
 		return err
 	}
@@ -217,30 +234,40 @@ func AddCustomRule(st *store.Store, rule policy.CustomRule) error {
 		summary["shells"] = shellStrings(rule.Shells)
 	}
 	err := st.AddPolicyRule(rule)
-	return writeAuditAfter(st, actionRuleAdd, summary, err)
+	return writeAuditAfterWithSource(st, actionRuleAdd, summary, err, source)
 }
 
 // DeleteCustomRule 按编号删除一条自定义规则并写审计(policy-rule.rm)。
 // 编号不存在时报错(宁拒勿默)。
 func DeleteCustomRule(st *store.Store, id string) error {
+	return DeleteCustomRuleWithSource(st, id, store.WriteSource{})
+}
+
+// DeleteCustomRuleWithSource 与 DeleteCustomRule 相同，并把传入来源写进审计行。
+func DeleteCustomRuleWithSource(st *store.Store, id string, source store.WriteSource) error {
 	summary := map[string]any{"id": id}
 	deleted, err := st.DeletePolicyRule(id)
 	if err == nil && !deleted {
 		err = fmt.Errorf("no custom rule with id %q", id)
 	}
-	return writeAuditAfter(st, actionRuleRm, summary, err)
+	return writeAuditAfterWithSource(st, actionRuleRm, summary, err, source)
 }
 
 // DisableDefaultRule 按编号停用一条内置默认规则并写审计
 // (policy-rule.disable)。编号必须是已知默认规则编号;已停用时幂等
 // 成功。停用是 owner 自担风险的放开(ADR 0007),审计留痕。
 func DisableDefaultRule(st *store.Store, id string) (bool, error) {
+	return DisableDefaultRuleWithSource(st, id, store.WriteSource{})
+}
+
+// DisableDefaultRuleWithSource 与 DisableDefaultRule 相同，并把传入来源写进审计行。
+func DisableDefaultRuleWithSource(st *store.Store, id string, source store.WriteSource) (bool, error) {
 	if err := requireDefaultRuleID(id); err != nil {
 		return false, err
 	}
 	summary := map[string]any{"id": id}
 	inserted, err := st.DisableDefaultRule(id)
-	if aerr := writeAuditAfter(st, actionRuleDisable, summary, err); aerr != nil {
+	if aerr := writeAuditAfterWithSource(st, actionRuleDisable, summary, err, source); aerr != nil {
 		return inserted, aerr
 	}
 	return inserted, nil
@@ -250,17 +277,22 @@ func DisableDefaultRule(st *store.Store, id string) (bool, error) {
 // (policy-rule.enable)。未停用时幂等成功且不写审计行(无事发生,
 // 与 host key 清理命令的幂等语义一致)。
 func EnableDefaultRule(st *store.Store, id string) (bool, error) {
+	return EnableDefaultRuleWithSource(st, id, store.WriteSource{})
+}
+
+// EnableDefaultRuleWithSource 与 EnableDefaultRule 相同，并把传入来源写进审计行。
+func EnableDefaultRuleWithSource(st *store.Store, id string, source store.WriteSource) (bool, error) {
 	if err := requireDefaultRuleID(id); err != nil {
 		return false, err
 	}
 	removed, err := st.EnableDefaultRule(id)
 	if err != nil {
-		return removed, writeAuditAfter(st, actionRuleEnable, map[string]any{"id": id}, err)
+		return removed, writeAuditAfterWithSource(st, actionRuleEnable, map[string]any{"id": id}, err, source)
 	}
 	if !removed {
 		return false, nil
 	}
-	return true, writeAuditAfter(st, actionRuleEnable, map[string]any{"id": id}, nil)
+	return true, writeAuditAfterWithSource(st, actionRuleEnable, map[string]any{"id": id}, nil, source)
 }
 
 // requireDefaultRuleID 校验编号属于内置默认规则清单——停用/恢复只认

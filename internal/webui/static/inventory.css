@@ -1,0 +1,322 @@
+/* 软件清单、地点与网络页的共用样式。控件沿用全站配色与圆角，不引入
+   新的视觉体系；窄屏先纵向排列，表格放在自己的横向滚动容器里。 */
+.inventory-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-medium);
+}
+
+.inventory-panel > h1 {
+  margin: 0;
+}
+
+.inventory-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-small);
+}
+
+.inventory-form,
+.inventory-card {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+
+.inventory-form h2,
+.inventory-card h2 {
+  margin: 0 0 var(--space-small);
+}
+
+.inventory-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: var(--space-small);
+}
+
+.inventory-search-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin-bottom: var(--space-small);
+}
+
+.inventory-search-row > label {
+  grid-column: 1 / -1;
+}
+
+.inventory-form-field > label,
+.inventory-check-label {
+  color: var(--color-muted);
+}
+
+.inventory-form input:where(:not([type="checkbox"], [type="radio"])),
+.inventory-form select,
+.inventory-panel button {
+  padding: 7px 10px;
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.inventory-panel button {
+  cursor: pointer;
+}
+
+.inventory-panel button[type="submit"] {
+  color: #ffffff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.inventory-panel button[type="submit"]:hover,
+.inventory-panel button[type="submit"]:focus {
+  filter: brightness(0.94);
+}
+
+.inventory-panel .button-link {
+  padding: 7px 10px;
+  color: var(--color-accent);
+  background: transparent;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+}
+
+.inventory-more {
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+
+.inventory-more > summary {
+  padding: 10px var(--space-medium);
+  cursor: pointer;
+  color: var(--color-accent);
+}
+
+.inventory-more > div {
+  padding: 0 var(--space-medium) var(--space-medium);
+}
+
+.inventory-server-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-medium);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inventory-server-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-small);
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+
+.inventory-server-card h3,
+.inventory-server-card p {
+  margin: 0;
+}
+
+.inventory-server-card .field-list {
+  margin: 0;
+}
+
+.inventory-server-card form {
+  margin-top: auto;
+}
+
+.inventory-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+
+.inventory-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+}
+
+.inventory-table th,
+.inventory-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--color-panel-border);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.inventory-table th {
+  color: var(--color-muted);
+  background: var(--color-accent-soft);
+}
+
+.inventory-table tr:last-child td {
+  border-bottom: none;
+}
+
+.inventory-empty {
+  margin: 0;
+  padding: var(--space-medium);
+  border: 1px dashed var(--color-panel-border);
+  border-radius: 8px;
+  color: var(--color-muted);
+  background: var(--color-panel);
+}
+
+.inventory-section {
+  margin: 0;
+}
+
+.inventory-section.inventory-search-results {
+  margin-bottom: 28px;
+}
+
+.inventory-section > h2 {
+  margin: 0 0 var(--space-small);
+}
+
+.software-port-list,
+.software-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-medium);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.software-port-item,
+.software-item {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+
+.software-port-item h3,
+.software-item h3 {
+  margin: 0 0 var(--space-small);
+}
+
+.software-port-item .field-list,
+.software-item .field-list {
+  margin: 0;
+}
+
+.software-history-list {
+  display: grid;
+  gap: var(--space-medium);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.software-history-item {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+
+.software-history-item > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.software-history-item .record-cards {
+  margin-top: var(--space-medium);
+}
+
+.inventory-failure {
+  margin: 0;
+  padding: var(--space-small) var(--space-medium);
+  border: 1px solid var(--color-warning-border);
+  border-radius: 8px;
+  background: var(--color-warning-background);
+  color: var(--color-warning-text);
+}
+
+.quick-network-form {
+  padding: var(--space-medium);
+  border: 1px solid var(--color-accent);
+  border-radius: 8px;
+  background: var(--color-panel);
+}
+
+.quick-network-form h2 {
+  margin: 0 0 var(--space-small);
+}
+
+.quick-network-options {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 var(--space-medium);
+  padding: 0;
+  border: 0;
+}
+
+.quick-network-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text);
+}
+
+.quick-network-option input {
+  width: auto;
+}
+
+.network-type-help {
+  margin: 6px 0 var(--space-medium);
+  color: var(--color-muted);
+}
+
+.locations-networks .network-groups h2 {
+  margin-top: 20px;
+}
+
+.locations-networks .network-groups .network-list-help {
+  margin-top: 20px;
+}
+
+@media (max-width: 720px) {
+  .inventory-top-actions,
+  .inventory-form,
+  .inventory-card,
+  .inventory-server-card {
+    align-items: stretch;
+  }
+
+  .inventory-form input:where(:not([type="checkbox"], [type="radio"])),
+  .inventory-form select,
+  .inventory-panel button,
+  .inventory-panel .button-link {
+    width: 100%;
+  }
+
+  .inventory-top-actions {
+    flex-direction: column;
+  }
+
+  .inventory-table {
+    min-width: 560px;
+  }
+}
+
+@media (min-width: 721px) {
+  .inventory-search-row {
+    grid-template-columns: minmax(0, 1fr) 96px;
+  }
+}

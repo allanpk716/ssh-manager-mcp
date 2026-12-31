@@ -180,7 +180,7 @@ func callListShares(t *testing.T, session *mcp.ClientSession, args map[string]an
 // 结果不含挂载密码，并带固定的「不检测挂载」说明。
 func TestListSharesSingleVaultReturnsRegistration(t *testing.T) {
 	fixture := seedListSharesVault(t)
-	server, tunnels, tasks, err := NewServer(fixture.source, fixture.profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, fixture.source, fixture.profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestListSharesSurvivesProfileSnapshotRoundTrip(t *testing.T) {
 // 返回空列表。
 func TestListSharesServerFilterNarrowsToOneServer(t *testing.T) {
 	fixture := seedListSharesVault(t)
-	server, tunnels, tasks, err := NewServer(fixture.source, fixture.profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, fixture.source, fixture.profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}

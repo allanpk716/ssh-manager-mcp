@@ -136,9 +136,9 @@ func TestShareReselectBestAddressShowsSafeResultAndAudit(t *testing.T) {
 
 	detail := body(t, f.handler.do(http.MethodGet, "/ui/shares/"+f.shareID, nil))
 	for _, want := range []string{
-		"重选地址", `href="` + f.confirmPath(f.linuxID) + `"`,
-		"优先切回物理局域网地址",
-		"Windows 服务器不提供重选", "每条命令执行前本来就会重新选址",
+		"重新选网络地址", `href="` + f.confirmPath(f.linuxID) + `"`,
+		"优先把能连通的 Linux 与 macOS 服务器切回本地网络地址",
+		"Windows 每次执行命令前本来就会重新选地址",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("详情页的重选地址区域缺少 %q：\n%s", want, detail)
@@ -146,7 +146,7 @@ func TestShareReselectBestAddressShowsSafeResultAndAudit(t *testing.T) {
 	}
 	if strings.Contains(detail, `href="`+f.confirmPath(f.windowsID)+`"`) ||
 		strings.Contains(detail, "DATASETS_MOUNT_PASSWORD-value-不回显") {
-		t.Fatalf("详情页不得给 Windows 重选入口或显示机密项值：\n%s", detail)
+		t.Fatalf("详情页不得给 Windows 重选入口或显示密码或密钥内容：\n%s", detail)
 	}
 
 	confirm := body(t, f.handler.do(http.MethodGet, f.confirmPath(f.linuxID), nil))

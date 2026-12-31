@@ -27,7 +27,7 @@ func TestSharesListOffersAllSharesResidueWithoutAnyShare(t *testing.T) {
 
 	list := body(t, h.do(http.MethodGet, "/ui/shares/", nil))
 	for _, want := range []string{
-		`action="/ui/shares/residue"`, "检查全部共享残留",
+		`action="/ui/shares/residue"`, "检查有没有没清理干净的旧挂载",
 	} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("共享存储列表为空时仍应提供全部共享残留检查入口 %q：\n%s", want, list)
@@ -161,7 +161,7 @@ func TestClientSharesListHidesAllSharesResidueEntry(t *testing.T) {
 	h := sessionHandler{handler: handler, cookie: *cookies[0], host: "127.0.0.1:18088"}
 
 	list := body(t, h.do(http.MethodGet, "/ui/shares/", nil))
-	if strings.Contains(list, "检查全部共享残留") {
+	if strings.Contains(list, "检查有没有没清理干净的旧挂载") {
 		t.Fatalf("客户端共享存储列表不得显示全部共享残留入口：\n%s", list)
 	}
 	resp := h.do(http.MethodPost, "/ui/shares/residue", url.Values{"csrf_token": {csrfToken(t, h)}})

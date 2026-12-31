@@ -25,6 +25,8 @@
 |---|---|
 | [quickstart-single-machine.md](./quickstart-single-machine.md) | **单机版新手教程（图文 + 视频）**：第一次用先看这篇。从下载、启动、添加服务器到让 AI 真正查一次，全程用浏览器页面操作，不需要任何基础。 |
 | [quickstart-multi-machine.md](./quickstart-multi-machine.md) | **多台电脑共用新手教程（图文 + 视频）**：一台机器当中心机保存服务器和密码，其他电脑批准后加入，全程用浏览器页面操作。 |
+| [advanced-single-machine.md](./advanced-single-machine.md) | **单机版高级教程（图文 + 视频）**：危险命令保护、密码与密钥、后台任务、传大文件、共享存储、软件清单、备份——每个功能解决什么问题、怎么用。 |
+| [advanced-multi-machine.md](./advanced-multi-machine.md) | **多台电脑共用高级教程（图文 + 视频）**：在中心机上设一次，所有电脑生效——权限分组、规则、密钥、共享、清单、备份。 |
 | [agent-install.md](./agent-install.md) | **给 AI agent 的安装教程**：让你手上的 AI 帮你下载、校验、启动，密码由你自己在页面里填。 |
 | [agent-quickstart.md](./agent-quickstart.md) | **给 AI agent 的使用教程**：两分钟读完，讲清楚用哪个工具、哪些事不能做、报错怎么办，附可贴进 CLAUDE.md 的规则。 |
 | [deployment-modes.md](./deployment-modes.md) | **部署形态全景（选型总览）**：单机 / 多机部署 + 管理面——一共几种部署方案、各自优劣、怎么选。第一次选部署方式先看这篇。 |

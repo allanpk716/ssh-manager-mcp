@@ -2,6 +2,7 @@ package sshbroker
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -153,8 +154,8 @@ func TestConnectServerEntryReleasesAddressTimeoutWhenHostKeyArrives(t *testing.T
 }
 
 // TestConnectServerEntryAddressTimeoutAndSingleCandidate: 多候选时每个地址
-// 在主机密钥校验完成前都有独立短超时，超时后继续下一个地址；唯一候选不套
-// 用短超时，仍只受调用方上下文约束。
+// 在主机密钥校验完成前都有独立短超时，超时后继续下一个地址；唯一候选也
+// 有从建立连接到主机密钥校验的时限。这里用显式请求值让测试快速结束。
 func TestConnectServerEntryAddressTimeoutAndSingleCandidate(t *testing.T) {
 	t.Run("multiple candidates", func(t *testing.T) {
 		fixtureAddr, fixtureKey, cleanup := testsshd.Start(t, testsshd.Options{Password: "pw"})
@@ -217,42 +218,64 @@ func TestConnectServerEntryAddressTimeoutAndSingleCandidate(t *testing.T) {
 	})
 
 	t.Run("single candidate", func(t *testing.T) {
-		fixtureAddr, _, cleanup := testsshd.Start(t, testsshd.Options{Password: "pw"})
-		defer cleanup()
-		entered, release := make(chan struct{}), make(chan struct{})
 		original := lowLevelDial
-		lowLevelDial = func(ctx context.Context, host string, port int, user string, auth ssh.AuthMethod, hostKeyCb ssh.HostKeyCallback, ka keepAliveSpec, _ []string) (*Client, error) {
-			if _, hasDeadline := ctx.Deadline(); hasDeadline {
-				t.Error("the only candidate must inherit the caller context without an address deadline")
-			}
-			close(entered)
-			<-release
-			return connectWith(ctx, hostOf(fixtureAddr), portOf(fixtureAddr), user, auth, hostKeyCb, ka, nil)
+		lowLevelDial = func(ctx context.Context, _ string, _ int, _ string, _ ssh.AuthMethod, _ ssh.HostKeyCallback, _ keepAliveSpec, _ []string) (*Client, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
 		}
 		t.Cleanup(func() { lowLevelDial = original })
 
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			cli, _, err := ConnectServerEntry(context.Background(), ServerDialRequest{
+			started := time.Now()
+			_, _, err := ConnectServerEntry(context.Background(), ServerDialRequest{
 				Server: entryAt("srv-a", "192.0.2.10", 2202), Auth: PasswordAuth("pw"),
-				HostKeys: &fakeHostKeyStore{}, AddressTimeout: 10 * time.Millisecond,
+				HostKeys: &fakeHostKeyStore{pins: map[string]*store.Pin{
+					"srv-a": {Blob: []byte("anchor"), Format: store.PinFormatBlob},
+				}}, AddressTimeout: 10 * time.Millisecond,
 			})
-			if err != nil {
-				t.Errorf("single candidate must succeed after release: %v", err)
-				return
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("single candidate must return a connection timeout, got %v", err)
 			}
-			cli.Close()
+			if time.Since(started) < 5*time.Millisecond {
+				t.Error("single candidate returned before the explicit timeout could elapse")
+			}
 		}()
-		<-entered
-		select {
-		case <-done:
-			t.Fatal("the single candidate must not be cut off by the address timeout")
-		case <-time.After(80 * time.Millisecond):
-		}
-		close(release)
 		<-done
 	})
+}
+
+// TestAddressTimeoutForCandidate 固定不同候选的默认时限；用户显式设置时，
+// 所有来源和单一候选都必须使用用户给的值。
+func TestAddressTimeoutForCandidate(t *testing.T) {
+	common := DialAddress{Source: DialAddressPhysical}
+	fallback := DialAddress{Source: DialAddressFallback}
+	registered := DialAddress{Source: DialAddressRegistered}
+	cases := []struct {
+		name      string
+		candidate DialAddress
+		count     int
+		resolved  time.Duration
+		explicit  bool
+		want      time.Duration
+	}{
+		{"common multiple", common, 2, AddressTimeoutDefault, false, AddressTimeoutDefault},
+		{"fallback multiple", fallback, 2, AddressTimeoutDefault, false, 5 * time.Second},
+		{"registered multiple", registered, 2, AddressTimeoutDefault, false, 5 * time.Second},
+		{"single", fallback, 1, AddressTimeoutDefault, false, 15 * time.Second},
+		{"explicit", registered, 1, 2 * time.Second, true, 2 * time.Second},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			got := addressTimeoutForCandidate(
+				testCase.candidate, testCase.count, testCase.resolved, testCase.explicit,
+			)
+			if got != testCase.want {
+				t.Fatalf("timeout = %s, want %s", got, testCase.want)
+			}
+		})
+	}
 }
 
 // TestConnectServerEntryAddressTimeoutEndsAtHostKeyVerification: 多地址短

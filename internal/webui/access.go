@@ -18,6 +18,22 @@ type AccessProfileSummary struct {
 	DeviceCodes []AccessReference
 }
 
+// ServerNamesSummary 返回卡片摘要里的服务器名，最多列出 limit 个。
+func (p AccessProfileSummary) ServerNamesSummary(limit int) string {
+	if limit <= 0 || len(p.Servers) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(p.Servers))
+	for _, server := range p.Servers {
+		names = append(names, server.Name)
+	}
+	if len(names) > limit {
+		names = names[:limit]
+		return strings.Join(names, "、") + " 等"
+	}
+	return strings.Join(names, "、")
+}
+
 // AccessServerRef 是访问管理结果里的一台服务器：标识符加名字。
 type AccessServerRef struct {
 	ID   string
@@ -234,6 +250,12 @@ type AccessStore interface {
 	RejectPairing(id string, source AccessWriteSource) error
 }
 
+// AccessProfileSetupStore 支持一页新建权限分组并直接授权服务器。生产适
+// 配器必须提供；测试桩按需模拟。
+type AccessProfileSetupStore interface {
+	AddProfileWithServers(name string, serverIDs []string, source AccessWriteSource) (string, error)
+}
+
 // AccessWriteSource 描述一次 Web UI 写请求的来源；访问管理适配器把它换算
 // 成审计行里的 Web UI 来源和来源地址。
 type AccessWriteSource struct {
@@ -336,7 +358,13 @@ func (h *handler) handleAccessProfileAdd(w http.ResponseWriter, r *http.Request)
 		http.Redirect(w, r, reverifyPath(authorizationProfilesPath), http.StatusSeeOther)
 		return
 	}
-	if _, err := h.cfg.Access.AddProfile(name, AccessWriteSource{RemoteAddress: remoteIP(r)}); err != nil {
+	setup, ok := h.cfg.Access.(AccessProfileSetupStore)
+	if !ok {
+		h.renderError(w, r, http.StatusInternalServerError, "新增权限分组失败", "当前入口不支持一页新建权限分组。")
+		return
+	}
+	serverIDs := trimmedFormValues(r.PostForm["server"])
+	if _, err := setup.AddProfileWithServers(name, serverIDs, AccessWriteSource{RemoteAddress: remoteIP(r)}); err != nil {
 		h.renderError(w, r, http.StatusInternalServerError, "新增权限分组失败", "新增权限分组失败，请稍后重试。")
 		return
 	}

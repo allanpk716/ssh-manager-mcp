@@ -93,6 +93,7 @@ func TestManagerAdapterBackupStatusCreateAndVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	if status.TotalBackups != 1 || status.LatestBackup != created.File ||
+		status.LatestPath != filepath.Join(backupDir, created.File) || status.LatestSize <= 0 ||
 		status.Verify == nil || !status.Verify.OK || !status.Verify.At.After(time.Now().Add(-time.Minute)) {
 		t.Fatalf("备份后状态应显示新文件与校验结果：%+v", status)
 	}

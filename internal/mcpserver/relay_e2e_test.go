@@ -68,10 +68,14 @@ func newRelayE2EEnv(t *testing.T) *relayE2EEnv {
 	dstID := seedRealServer(t, st, "rdst", addr, hk, "")
 	pid, _ := st.AddProfile("agent-profile")
 	_ = st.GrantServers(pid, []string{srcID, dstID})
+	projectID, _, err := st.AddProject("proj-relay-e2e", pid)
+	if err != nil {
+		t.Fatal(err)
+	}
 	root := toSlash(t.TempDir())
 	return &relayE2EEnv{
 		st: st, pid: pid, srcID: srcID, dstID: dstID,
-		root: root, local: filepath.FromSlash(root), projID: "proj-relay-e2e",
+		root: root, local: filepath.FromSlash(root), projID: projectID,
 	}
 }
 

@@ -1,6 +1,7 @@
 package webuishares
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/sharemount"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/testsshd"
 	"ssh-manager-mcp/internal/webui"
@@ -69,10 +71,10 @@ func TestShareCheckTaskStartsPollsAndShowsEveryConclusion(t *testing.T) {
 
 	detail := body(t, h.do(http.MethodGet, "/ui/shares/"+datasetsID, nil))
 	for _, want := range []string{
-		"现场运维", `action="/ui/shares/` + datasetsID + `/check"`, "现场探测",
+		"能用它的服务器", `action="/ui/shares/` + datasetsID + `/check"`, "检查现在的状态",
 		`action="/ui/shares/` + datasetsID + `/mount"`, `name="server_id" value="` + linuxID + `"`,
-		`name="server_id" value="` + darwinID + `"`, "Windows 服务器不提供挂载按钮",
-		"盘符由每条命令执行前的会话内注入提供",
+		`name="server_id" value="` + darwinID + `"`, "挂上",
+		"Windows 不用挂。执行命令时会自动出现盘符。",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("详情页现场运维区缺少 %q：\n%s", want, detail)
@@ -108,6 +110,29 @@ func TestShareCheckTaskStartsPollsAndShowsEveryConclusion(t *testing.T) {
 	}
 	if strings.Contains(completed, "NAS_MOUNT_PASSWORD-value-不回显") || strings.Contains(completed, "127.0.0.1:") {
 		t.Fatalf("现场探测结果不得包含机密值或地址：\n%s", completed)
+	}
+}
+
+func TestShareMountFailureHelpCoversCommonCauses(t *testing.T) {
+	cases := []struct {
+		class string
+		want  string
+	}{
+		{sharemount.MountClassMissingSudo, "设置 sudo 密码"},
+		{sharemount.MountClassMissingSoftware, "sudo apt install cifs-utils"},
+		{sharemount.MountClassProtocolFailed, "用户名或密码不对"},
+		{sharemount.MountClassProtocolFailed, "445 端口"},
+		{sharemount.MountClassNoDevice, "没有共同网络"},
+	}
+	for _, testCase := range cases {
+		err := &sharemount.MountFailure{Class: testCase.class, Err: errors.New("technical detail")}
+		help, technical := shareMountFailureHelp(err)
+		if !strings.Contains(help, testCase.want) {
+			t.Fatalf("挂载失败 %s 应包含 %q，实际 %q", testCase.class, testCase.want, help)
+		}
+		if technical != "technical detail" {
+			t.Fatalf("技术细节应保留原始错误：%q", technical)
+		}
 	}
 }
 
@@ -246,7 +271,7 @@ func TestSuccessfulMountBecomesOutOfScopeRevokeEvidence(t *testing.T) {
 
 	detail := body(t, h.do(http.MethodGet, "/ui/shares/"+datasetsID, nil))
 	for _, want := range []string{
-		"已移出范围、远端可能仍有配置",
+		"已移出范围、远端可能有残留",
 		"linux-web",
 		"最近登记：已挂载，且已有 sshmgr 挂载配置",
 		`href="/ui/shares/` + datasetsID + `/revoke?server=` + serverID + `"`,

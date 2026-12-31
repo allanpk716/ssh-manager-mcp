@@ -278,15 +278,15 @@ func TestSecretsPageListsFiltersAndNeverShowsValue(t *testing.T) {
 	page := h.do(http.MethodGet, "/ui/secrets/", nil)
 	pageBody := body(t, page)
 	if page.StatusCode != http.StatusOK {
-		t.Fatalf("机密项列表状态码 = %d，页面：\n%s", page.StatusCode, pageBody)
+		t.Fatalf("密码与密钥列表状态码 = %d，页面：\n%s", page.StatusCode, pageBody)
 	}
-	for _, want := range []string{"机密项", "DEPLOY_TOKEN", "部署网站", "DEPLOY_TOKEN_FILE", "web-1"} {
+	for _, want := range []string{"密码与密钥", "DEPLOY_TOKEN", "部署网站", "DEPLOY_TOKEN_FILE", "web-1"} {
 		if !strings.Contains(pageBody, want) {
 			t.Fatalf("列表缺少 %q：\n%s", want, pageBody)
 		}
 	}
 	if strings.Contains(pageBody, "value-must-not-appear") {
-		t.Fatalf("列表不得显示机密项值：\n%s", pageBody)
+		t.Fatalf("列表不得显示密码或密钥内容：\n%s", pageBody)
 	}
 
 	filtered := h.do(http.MethodGet, "/ui/secrets/?query=数据库&server=web-1", nil)
@@ -295,7 +295,7 @@ func TestSecretsPageListsFiltersAndNeverShowsValue(t *testing.T) {
 		t.Fatalf("搜索与服务器筛选应过滤列表，状态码=%d 页面：\n%s", filtered.StatusCode, filteredBody)
 	}
 	if !strings.Contains(pageBody, `href="/ui/authorization/secrets/`) {
-		t.Fatalf("列表应提供机密项详情链接：\n%s", pageBody)
+		t.Fatalf("列表应提供密码与密钥详情链接：\n%s", pageBody)
 	}
 }
 
@@ -318,8 +318,9 @@ func TestSecretAddWritesValueWithoutEchoAndAuditsWebUISource(t *testing.T) {
 		"value": {"web-secret-value"},
 	})
 	formBody := body(t, form)
-	if form.StatusCode != http.StatusSeeOther || form.Header.Get("Location") != "/ui/authorization/secrets" {
-		t.Fatalf("新增应跳回列表，状态码=%d 跳转=%q 页面：\n%s", form.StatusCode, form.Header.Get("Location"), formBody)
+	if form.StatusCode != http.StatusSeeOther || !strings.HasPrefix(form.Header.Get("Location"), "/ui/authorization/secrets/") ||
+		!strings.HasSuffix(form.Header.Get("Location"), "?saved=1") {
+		t.Fatalf("新增应跳回详情页并带已保存标记，状态码=%d 跳转=%q 页面：\n%s", form.StatusCode, form.Header.Get("Location"), formBody)
 	}
 	list := h.do(http.MethodGet, "/ui/secrets/", nil)
 	listBody := body(t, list)
@@ -387,7 +388,7 @@ func TestSecretDetailSupportsEditValueAndDelete(t *testing.T) {
 	}
 	views, err := manager.List(secretmanage.ListFilter{})
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备机密项失败：%v %+v", err, views)
+		t.Fatalf("准备密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	h := newIntegrationHandler(t, st)
@@ -428,8 +429,8 @@ func TestSecretDetailSupportsEditValueAndDelete(t *testing.T) {
 	if valuePage.StatusCode != http.StatusOK || strings.Contains(valuePageBody, "old-secret-value") {
 		t.Fatalf("换值页不得显示旧值，状态码=%d：\n%s", valuePage.StatusCode, valuePageBody)
 	}
-	if !strings.Contains(valuePageBody, "上一个值仍会参与输出遮蔽") ||
-		!strings.Contains(valuePageBody, `autocomplete="off"`) {
+	if !strings.Contains(valuePageBody, "自动换成名字") ||
+		!strings.Contains(valuePageBody, `autocomplete="new-password"`) {
 		t.Fatalf("换值页应说明遮蔽并关闭自动填充：\n%s", valuePageBody)
 	}
 	invalidValue := h.do(http.MethodPost, detailTarget+"/value", url.Values{
@@ -437,15 +438,15 @@ func TestSecretDetailSupportsEditValueAndDelete(t *testing.T) {
 	})
 	invalidValueBody := body(t, invalidValue)
 	if invalidValue.StatusCode != http.StatusBadRequest || strings.Contains(invalidValueBody, "short") ||
-		!strings.Contains(invalidValueBody, `autocomplete="off"`) {
+		!strings.Contains(invalidValueBody, `autocomplete="new-password"`) {
 		t.Fatalf("换值校验失败应重新渲染空值框，状态码=%d：\n%s", invalidValue.StatusCode, invalidValueBody)
 	}
 	changed := h.do(http.MethodPost, detailTarget+"/value", url.Values{
 		"csrf_token": {csrf}, "value": {"new-secret-value"},
 	})
 	changedBody := body(t, changed)
-	if changed.StatusCode != http.StatusSeeOther || changed.Header.Get("Location") != detailTarget {
-		t.Fatalf("换值应跳回详情，状态码=%d 跳转=%q 页面：\n%s", changed.StatusCode, changed.Header.Get("Location"), changedBody)
+	if changed.StatusCode != http.StatusSeeOther || changed.Header.Get("Location") != detailTarget+"?changed=1" {
+		t.Fatalf("换值应跳回详情并带提示，状态码=%d 跳转=%q 页面：\n%s", changed.StatusCode, changed.Header.Get("Location"), changedBody)
 	}
 	snapshot, err := st.ExportSnapshot()
 	if err != nil {
@@ -478,8 +479,8 @@ func TestSecretDetailSupportsEditValueAndDelete(t *testing.T) {
 	}
 }
 
-// TestSecretDetailShowsDeliveryRecords 覆盖机密项详情页的下发记录区：展示
-// 引用记录与详情字段，说明可能缺漏，并保持机密项值不出现在页面里。
+// TestSecretDetailShowsDeliveryRecords 覆盖密码与密钥详情页的写入记录区：展示
+// 引用记录与详情字段，说明可能缺漏，并保持密码或密钥内容不出现在页面里。
 func TestSecretDetailShowsDeliveryRecords(t *testing.T) {
 	st := newIntegrationStore(t)
 	serverID := mustServer(t, st, "web-1")
@@ -533,41 +534,41 @@ func TestSecretDetailShowsDeliveryRecords(t *testing.T) {
 
 	detail := body(t, h.do(http.MethodGet, "/ui/secrets/"+ids["API_TOKEN"], nil))
 	for _, want := range []string{
-		"下发记录", "登记失败的历史写入会缺漏，不承诺完整",
+		"写到过哪些文件", "AI 把它写进过哪些文件。换新内容后，照着这里更新那些文件。少数情况下可能漏记。",
 		"web-1", "/etc/app/config.yml", "office-laptop / agent-a",
 		"模板原文", "token: {{sshmgr-secret:API_TOKEN}}", "文件 SHA-256 哈希", fileHash,
-		"API_TOKEN · 值版本 2", "RETIRED_TOKEN（已删除） · 值版本 1",
+		"API_TOKEN · 内容版本 2", "RETIRED_TOKEN（已删除） · 内容版本 1",
 	} {
 		if !strings.Contains(detail, want) {
-			t.Fatalf("机密项详情页缺少 %q：\n%s", want, detail)
+			t.Fatalf("密码与密钥详情页缺少 %q：\n%s", want, detail)
 		}
 	}
 	for _, value := range []string{"web-secret-value", "retired-secret-value", "empty-secret-value"} {
 		if strings.Contains(detail, value) {
-			t.Fatalf("机密项详情页不得出现机密项值 %q：\n%s", value, detail)
+			t.Fatalf("密码与密钥详情页不得出现密码或密钥内容 %q：\n%s", value, detail)
 		}
 	}
 	if strings.Contains(detail, " style=") || regexp.MustCompile(`<script\s*>`).MatchString(detail) {
-		t.Fatalf("机密项详情页不得新增内联样式或内联脚本：\n%s", detail)
+		t.Fatalf("密码与密钥详情页不得新增内联样式或内联脚本：\n%s", detail)
 	}
 
 	emptyDetail := body(t, h.do(http.MethodGet, "/ui/secrets/"+ids["EMPTY_TOKEN"], nil))
-	if !strings.Contains(emptyDetail, "该机密项没有下发记录。") {
-		t.Fatalf("无记录机密项应有明确空状态：\n%s", emptyDetail)
+	if !strings.Contains(emptyDetail, "没有写到文件的记录。") {
+		t.Fatalf("无记录密码与密钥应有明确空状态：\n%s", emptyDetail)
 	}
 
 	deletePage := body(t, h.do(http.MethodGet, "/ui/secrets/"+ids["API_TOKEN"]+"/delete", nil))
 	for _, want := range []string{
-		"引用该机密项的下发记录", "web-1", "/etc/app/config.yml",
-		"删除机密项后记录保留并标注已删除",
+		"写到过哪些文件（引用这个密码或密钥的写入记录）", "web-1", "/etc/app/config.yml",
+		"删除后记录保留并标注已删除",
 	} {
 		if !strings.Contains(deletePage, want) {
 			t.Fatalf("删除确认页缺少 %q：\n%s", want, deletePage)
 		}
 	}
 	emptyDeletePage := body(t, h.do(http.MethodGet, "/ui/secrets/"+ids["EMPTY_TOKEN"]+"/delete", nil))
-	if !strings.Contains(emptyDeletePage, "该机密项没有下发记录。") {
-		t.Fatalf("删除确认页应有下发记录空状态：\n%s", emptyDeletePage)
+	if !strings.Contains(emptyDeletePage, "没有写到文件的记录。") {
+		t.Fatalf("删除确认页应有写入记录空状态：\n%s", emptyDeletePage)
 	}
 	for _, page := range []string{deletePage, emptyDeletePage} {
 		for _, value := range []string{
@@ -575,7 +576,7 @@ func TestSecretDetailShowsDeliveryRecords(t *testing.T) {
 			"token: {{sshmgr-secret:API_TOKEN}}", "file SHA-256",
 		} {
 			if strings.Contains(page, value) {
-				t.Fatalf("删除确认页不得展示模板或机密项值 %q：\n%s", value, page)
+				t.Fatalf("删除确认页不得展示模板或密码或密钥内容 %q：\n%s", value, page)
 			}
 		}
 		if strings.Contains(page, " style=") || regexp.MustCompile(`<script\s*>`).MatchString(page) {
@@ -617,7 +618,7 @@ func TestAuthoritySecretWritesRequireReverifyAndPreserveSubmittedState(t *testin
 	}
 	views, err := manager.List(secretmanage.ListFilter{})
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备机密项失败：%v %+v", err, views)
+		t.Fatalf("准备密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	now := time.Now()
@@ -673,7 +674,7 @@ func TestAuthoritySecretWritesRequireReverifyAndPreserveSubmittedState(t *testin
 		t.Fatal(err)
 	}
 	if len(rows) != 0 {
-		t.Fatalf("未重新验证前不应写机密项审计：%+v", rows)
+		t.Fatalf("未重新验证前不应写密码与密钥审计：%+v", rows)
 	}
 
 	reverifyPage := h.do(http.MethodGet, "/ui/reverify?next="+url.QueryEscape(confirmNext), nil)
@@ -711,7 +712,7 @@ func TestAuthoritySecretWritesRequireReverifyAndPreserveSubmittedState(t *testin
 	})
 	addedBody := body(t, added)
 	if added.StatusCode != http.StatusSeeOther {
-		t.Fatalf("重新验证后应能新增机密项，状态码=%d：\n%s", added.StatusCode, addedBody)
+		t.Fatalf("重新验证后应能新增密码与密钥，状态码=%d：\n%s", added.StatusCode, addedBody)
 	}
 	rows, err = st.QueryAudit(store.AuditFilter{OwnerOnly: true, Source: store.AuditSourceWebUI, Actions: []string{"secret-add", "secret-allow-change"}})
 	if err != nil {
@@ -735,7 +736,7 @@ func TestAuthoritySecretMetadataEditRequiresReverifyAndPreservesSubmittedState(t
 	}
 	views, err := manager.List(secretmanage.ListFilter{})
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备机密项失败：%v %+v", err, views)
+		t.Fatalf("准备密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	now := time.Now()
@@ -768,7 +769,7 @@ func TestAuthoritySecretMetadataEditRequiresReverifyAndPreservesSubmittedState(t
 		t.Fatal(err)
 	}
 	if len(rows) != 0 {
-		t.Fatalf("未重新验证前不应写机密项元数据审计：%+v", rows)
+		t.Fatalf("未重新验证前不应写密码与密钥元数据审计：%+v", rows)
 	}
 
 	reverifyPage := h.do(http.MethodGet, "/ui/reverify?next="+url.QueryEscape(resume), nil)
@@ -777,7 +778,7 @@ func TestAuthoritySecretMetadataEditRequiresReverifyAndPreservesSubmittedState(t
 		"csrf_token": {reverifyCSRF}, "password": {"correct-password"}, "next": {resume},
 	})
 	if reverified.StatusCode != http.StatusSeeOther || reverified.Header.Get("Location") != resume {
-		t.Fatalf("重新验证后应回到机密项详情页，状态码=%d 跳转=%q",
+		t.Fatalf("重新验证后应回到密码与密钥详情页，状态码=%d 跳转=%q",
 			reverified.StatusCode, reverified.Header.Get("Location"))
 	}
 	resumedPage := body(t, h.do(http.MethodGet, resume, nil))
@@ -847,11 +848,11 @@ func TestClientSecretsPageIsReadOnlyFromSnapshotAndWriteRoutesAreAbsent(t *testi
 	page := body(t, h.do(http.MethodGet, "/ui/secrets/", nil))
 	for _, want := range []string{"CLIENT_TOKEN", "客户端备注", "CLIENT_TOKEN_FILE", "web-1", "只显示本电脑可用的部分，修改请到中心机。"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("客户端机密项页缺少 %q：\n%s", want, page)
+			t.Fatalf("客户端密码与密钥页缺少 %q：\n%s", want, page)
 		}
 	}
 	if strings.Contains(page, "client-secret-value") || strings.Contains(page, "创建时间") || strings.Contains(page, "值最后更改") ||
-		strings.Contains(page, "新增机密项") || strings.Contains(page, "授权矩阵") {
+		strings.Contains(page, "新增密码与密钥") || strings.Contains(page, "授权矩阵") {
 		t.Fatalf("客户端页不得显示值、时间或写入口：\n%s", page)
 	}
 	morePage := body(t, h.do(http.MethodGet, "/ui/more/", nil))
@@ -908,7 +909,7 @@ func TestSecretAuthorizationMatrixPreviewsConfirmsAndDetectsConflict(t *testing.
 	}
 	views, err := manager.List(secretmanage.ListFilter{})
 	if err != nil || len(views) != 2 {
-		t.Fatalf("准备机密项失败：%v %+v", err, views)
+		t.Fatalf("准备密码与密钥失败：%v %+v", err, views)
 	}
 	secretIDs := map[string]string{}
 	for _, view := range views {
@@ -921,7 +922,7 @@ func TestSecretAuthorizationMatrixPreviewsConfirmsAndDetectsConflict(t *testing.
 	if matrix.StatusCode != http.StatusOK {
 		t.Fatalf("授权矩阵状态码 = %d：\n%s", matrix.StatusCode, matrixBody)
 	}
-	for _, want := range []string{"WEB_TOKEN", "DB_TOKEN", "web-1", "db-1", "预览授权变更", "secrets-matrix."} {
+	for _, want := range []string{"WEB_TOKEN", "DB_TOKEN", "web-1", "db-1", "看看改了什么", "secrets-matrix."} {
 		if !strings.Contains(matrixBody, want) {
 			t.Fatalf("授权矩阵缺少 %q：\n%s", want, matrixBody)
 		}
@@ -999,7 +1000,7 @@ func TestSecretAuthorizationScopeCoversOnlyVisibleMatrixAndDetailCells(t *testin
 	}
 	views, err := manager.List(secretmanage.ListFilter{})
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备机密项失败：%v %+v", err, views)
+		t.Fatalf("准备密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	h := newIntegrationHandler(t, st)
@@ -1016,8 +1017,8 @@ func TestSecretAuthorizationScopeCoversOnlyVisibleMatrixAndDetailCells(t *testin
 
 	detail := h.do(http.MethodGet, "/ui/secrets/"+secretID, nil)
 	detailBody := body(t, detail)
-	if !strings.Contains(detailBody, "调整服务器") {
-		t.Fatalf("详情页应有调整服务器入口：\n%s", detailBody)
+	if !strings.Contains(detailBody, "一次调整多个") {
+		t.Fatalf("详情页应有一次调整多个入口：\n%s", detailBody)
 	}
 	selection := h.do(http.MethodGet, "/ui/authorization/secrets/"+secretID+"/servers", nil)
 	selectionBody := body(t, selection)
@@ -1031,7 +1032,7 @@ func TestSecretAuthorizationScopeCoversOnlyVisibleMatrixAndDetailCells(t *testin
 	})
 	previewBody := body(t, preview)
 	if preview.StatusCode != http.StatusOK || !strings.Contains(previewBody, "新增 2") {
-		t.Fatalf("单个机密项勾选清单应能预览授权，状态码=%d：\n%s", preview.StatusCode, previewBody)
+		t.Fatalf("单个密码与密钥勾选清单应能预览授权，状态码=%d：\n%s", preview.StatusCode, previewBody)
 	}
 }
 
@@ -1050,13 +1051,14 @@ func TestSecretUploadExactlyAtLimitSucceedsOnNewAndValuePages(t *testing.T) {
 		"environment_name": "LIMIT_TOKEN_FILE", "value": "",
 	}, "value_file", longFileName, 64*1024)
 	addedBody := body(t, added)
-	if added.StatusCode != http.StatusSeeOther || added.Header.Get("Location") != "/ui/authorization/secrets" {
+	if added.StatusCode != http.StatusSeeOther || !strings.HasPrefix(added.Header.Get("Location"), "/ui/authorization/secrets/") ||
+		!strings.HasSuffix(added.Header.Get("Location"), "?saved=1") {
 		t.Fatalf("新增页上传恰好 64 KiB 应成功，状态码=%d 跳转=%q 页面：\n%s", added.StatusCode, added.Header.Get("Location"), addedBody)
 	}
 	manager := secretmanage.New(st)
 	views, err := manager.List(secretmanage.ListFilter{})
 	if err != nil || len(views) != 1 {
-		t.Fatalf("读取新增后的机密项失败：%v %+v", err, views)
+		t.Fatalf("读取新增后的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	snapshot, err := st.ExportSnapshot()
@@ -1071,7 +1073,7 @@ func TestSecretUploadExactlyAtLimitSucceedsOnNewAndValuePages(t *testing.T) {
 		"csrf_token": csrfToken(t, h), "value": "",
 	}, "value_file", longFileName, 64*1024)
 	replacedBody := body(t, replaced)
-	if replaced.StatusCode != http.StatusSeeOther || replaced.Header.Get("Location") != "/ui/secrets/"+secretID {
+	if replaced.StatusCode != http.StatusSeeOther || replaced.Header.Get("Location") != "/ui/secrets/"+secretID+"?changed=1" {
 		t.Fatalf("换值页上传恰好 64 KiB 应成功，状态码=%d 跳转=%q 页面：\n%s", replaced.StatusCode, replaced.Header.Get("Location"), replacedBody)
 	}
 	snapshot, err = st.ExportSnapshot()
@@ -1095,12 +1097,12 @@ func TestSecretUploadExactlyAtLimitSucceedsOnNewAndValuePages(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(leftovers) != 0 {
-		t.Fatalf("上传解析不得把机密项值写进磁盘临时文件：%v", leftovers)
+		t.Fatalf("上传解析不得把密码或密钥内容写进磁盘临时文件：%v", leftovers)
 	}
 }
 
 // TestSecretAuthorizationConfirmDeletedSecretReturnsConflictWithLatestPreview
-// 覆盖审查第 2 项：预览之后相关机密项被删除，确认页面应返回 409 并展示按
+// 覆盖审查第 2 项：预览之后相关密码与密钥被删除，确认页面应返回 409 并展示按
 // 剩余格子重新计算的最新预览，而不是 500。
 func TestSecretAuthorizationConfirmDeletedSecretReturnsConflictWithLatestPreview(t *testing.T) {
 	st := newIntegrationStore(t)
@@ -1146,7 +1148,7 @@ func TestSecretAuthorizationConfirmDeletedSecretReturnsConflictWithLatestPreview
 	conflict := h.do(http.MethodPost, "/ui/secrets/authorization/confirm", confirmForm)
 	conflictBody := body(t, conflict)
 	if conflict.StatusCode != http.StatusConflict {
-		t.Fatalf("机密项被删除后确认应返回 409，实际 %d：\n%s", conflict.StatusCode, conflictBody)
+		t.Fatalf("密码与密钥被删除后确认应返回 409，实际 %d：\n%s", conflict.StatusCode, conflictBody)
 	}
 	for _, want := range []string{"授权状态已被其他入口修改", "DB_TOKEN", "db-1"} {
 		if !strings.Contains(conflictBody, want) {
@@ -1154,7 +1156,7 @@ func TestSecretAuthorizationConfirmDeletedSecretReturnsConflictWithLatestPreview
 		}
 	}
 	if strings.Contains(conflictBody, "WEB_TOKEN") {
-		t.Fatalf("最新预览不应再包含已删除的机密项：\n%s", conflictBody)
+		t.Fatalf("最新预览不应再包含已删除的密码与密钥：\n%s", conflictBody)
 	}
 	latestSummary := hiddenValue(t, conflictBody, "summary")
 	confirmForm.Set("summary", latestSummary)
@@ -1166,7 +1168,7 @@ func TestSecretAuthorizationConfirmDeletedSecretReturnsConflictWithLatestPreview
 	}
 }
 
-// pruneDeletedTargets 从确认表单里去掉属于已删除机密项的目标，模拟操作者
+// pruneDeletedTargets 从确认表单里去掉属于已删除密码与密钥的目标，模拟操作者
 // 使用最新预览页面重新确认。
 func pruneDeletedTargets(form url.Values, deletedSecretID string) url.Values {
 	out := url.Values{}
@@ -1195,7 +1197,7 @@ func TestSecretMetadataEditWithoutChangeWritesNothing(t *testing.T) {
 	}
 	views, err := manager.List(secretmanage.ListFilter{})
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备机密项失败：%v %+v", err, views)
+		t.Fatalf("准备密码与密钥失败：%v %+v", err, views)
 	}
 	detailTarget := "/ui/secrets/" + views[0].ID
 	h := newIntegrationHandler(t, st)
@@ -1248,7 +1250,7 @@ func TestSecretMetadataEditWithoutChangeWritesNothing(t *testing.T) {
 	}
 }
 
-// webUISecretAuditRows 只取 Web UI 来源的机密项审计行，排除测试准备阶段
+// webUISecretAuditRows 只取 Web UI 来源的密码与密钥审计行，排除测试准备阶段
 // 命令行写入的审计。
 func webUISecretAuditRows(st *store.Store, actions ...string) ([]store.AuditRow, error) {
 	return st.QueryAudit(store.AuditFilter{OwnerOnly: true, Source: store.AuditSourceWebUI, Actions: actions})
@@ -1274,7 +1276,7 @@ func TestSecretNoteRequiredWebUI(t *testing.T) {
 	})
 	blankAddBody := body(t, blankAdd)
 	if blankAdd.StatusCode != http.StatusBadRequest ||
-		!strings.Contains(blankAddBody, "机密项备注不能为空") {
+		!strings.Contains(blankAddBody, "密码与密钥备注不能为空") {
 		t.Fatalf("空白备注新增应被拒绝并显示原因，状态码=%d：\n%s", blankAdd.StatusCode, blankAddBody)
 	}
 	if !strings.Contains(blankAddBody, `value="API_TOKEN"`) {
@@ -1286,7 +1288,7 @@ func TestSecretNoteRequiredWebUI(t *testing.T) {
 	}
 	rows, err := st.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(rows) != 1 {
-		t.Fatalf("读取机密项失败：%v %+v", err, rows)
+		t.Fatalf("读取密码与密钥失败：%v %+v", err, rows)
 	}
 	detailTarget := "/ui/secrets/" + rows[0].ID
 	blankEdit := h.do(http.MethodPost, detailTarget+"/edit", url.Values{
@@ -1294,7 +1296,7 @@ func TestSecretNoteRequiredWebUI(t *testing.T) {
 	})
 	blankEditBody := body(t, blankEdit)
 	if blankEdit.StatusCode != http.StatusBadRequest ||
-		!strings.Contains(blankEditBody, "机密项备注不能为空") {
+		!strings.Contains(blankEditBody, "密码与密钥备注不能为空") {
 		t.Fatalf("编辑成空白备注应被拒绝并显示原因，状态码=%d：\n%s", blankEdit.StatusCode, blankEditBody)
 	}
 }

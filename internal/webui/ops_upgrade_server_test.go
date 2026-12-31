@@ -165,7 +165,7 @@ func TestOpsUpgradeServerRouteAndEntryOnlyForStandalone(t *testing.T) {
 	}
 }
 
-func TestStandaloneOpsAuditPageShowsUpgradeServerEntry(t *testing.T) {
+func TestStandaloneOpsAuditPageHidesUpgradeServerEntry(t *testing.T) {
 	handler, startup, err := New(Config{
 		Role:        RoleStandalone,
 		Servers:     &stubServerSource{},
@@ -182,10 +182,10 @@ func TestStandaloneOpsAuditPageShowsUpgradeServerEntry(t *testing.T) {
 	session.Body.Close()
 
 	page := readResponseBody(t, doGetWithCookie(t, handler, cookie, opsAuditPath))
-	if !strings.Contains(page, `id="ops-upgrade-server-entry"`) ||
-		!strings.Contains(page, `href="/ui/ops/upgrade-server"`) ||
-		!strings.Contains(page, "让多台电脑共用这份服务器") {
-		t.Fatalf("单机运维页应提供共用服务器入口：\n%s", page)
+	if strings.Contains(page, `id="ops-upgrade-server-entry"`) ||
+		strings.Contains(page, `href="/ui/ops/upgrade-server"`) ||
+		strings.Contains(page, "让多台电脑共用这份服务器") {
+		t.Fatalf("操作记录页不应显示共用服务器入口：\n%s", page)
 	}
 }
 

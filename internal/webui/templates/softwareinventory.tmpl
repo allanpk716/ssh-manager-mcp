@@ -1,116 +1,130 @@
 {{define "content"}}
-<section class="software-inventory">
+<section class="inventory-panel">
 <h1>软件清单</h1>
-<p>先看设备，再用全局搜索跨设备找软件。</p>
-<div class="inline-form" aria-label="全局采集与导出位置">
-<form method="post" action="/ui/software-inventory/schedule">
-<div class="form-field">
-<label for="software-inventory-daily-time">每天采集时间</label>
-<input id="software-inventory-daily-time" type="time" step="60" name="daily_time" value="{{.SoftwareInventory.DailyCollectionTime}}">
-</div>
-<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<button type="submit">保存时间</button>
-</form>
-<form method="post" action="/ui/software-inventory/collect-all">
-<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<button type="submit">立即全部采集</button>
-</form>
-<a class="button-link" href="/ui/software-inventory/export?query={{.SoftwareInventory.Filter.Name | urlquery}}&amp;exact_version={{.SoftwareInventory.Filter.ExactVersion | urlquery}}&amp;site={{.SoftwareInventory.Filter.Site | urlquery}}&amp;network={{.SoftwareInventory.Filter.Network | urlquery}}">导出当前筛选</a>
-</div>
-{{if .SoftwareInventory.Round}}
-<p class="collection-round-entry"><a href="/ui/software-inventory/round">{{if .SoftwareInventory.Round.Running}}采集进行中{{else}}最近一轮采集{{end}}</a>：{{.SoftwareInventory.Round.StartedAt | formatTime}}，{{if .SoftwareInventory.Round.ScopeText}}{{.SoftwareInventory.Round.ScopeText}}，{{end}}{{.SoftwareInventory.Round.SummaryText}}</p>
-{{end}}
-{{if .SoftwareInventory.ScheduleNotice}}<p class="flash-ok">{{.SoftwareInventory.ScheduleNotice}}</p>{{end}}
-{{if .SoftwareInventory.ScheduleError}}<p class="flash-error">{{.SoftwareInventory.ScheduleError}}</p>{{end}}
+{{template "feature-intro" (.FeatureIntro "software_inventory")}}
 
-<form id="software-inventory-search-form" class="software-inventory-filter" method="get" action="/ui/software-inventory/">
-<h2>全局软件搜索</h2>
-<div class="form-field">
-<label for="software-inventory-query">软件名（子串）</label>
-<input id="software-inventory-query" type="search" name="query" value="{{.SoftwareInventory.Filter.Name}}" placeholder="例如：openssl、xz-utils、nginx" autocomplete="off">
+<form id="software-inventory-search-form" class="inventory-form" method="get" action="/ui/software-inventory/">
+<h2>查一个软件</h2>
+<div class="inventory-form-field inventory-search-row">
+<label for="software-inventory-query">软件名</label>
+<input id="software-inventory-query" type="search" name="query" value="{{.SoftwareInventory.Filter.Name}}" placeholder="例如：openssl、nginx" autocomplete="off">
+<button type="submit">搜索</button>
 </div>
-<div class="form-field">
-<label for="software-inventory-exact-version">精确版本（可选）</label>
+<details class="inventory-more">
+<summary>更多条件</summary>
+<div>
+<div class="inventory-form-field">
+<label for="software-inventory-exact-version">精确版本</label>
 <input id="software-inventory-exact-version" name="exact_version" value="{{.SoftwareInventory.Filter.ExactVersion}}" placeholder="留空表示不筛选版本" autocomplete="off">
 </div>
-<p>搜索范围始终包含全部软件包和底层库。</p>
-<div class="form-field">
+{{if .SoftwareInventory.SiteOptions}}
+<div class="inventory-form-field">
 <label for="software-inventory-site">地点</label>
 <select id="software-inventory-site" name="site" hx-get="/ui/software-inventory/" hx-trigger="change" hx-target="#software-inventory-results" hx-select="#software-inventory-results" hx-swap="outerHTML" hx-push-url="true" hx-include="closest form">
 <option value="">全部地点</option>
 {{range .SoftwareInventory.SiteOptions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
 </select>
 </div>
-<div class="form-field">
+{{end}}
+{{if .SoftwareInventory.NetworkOptions}}
+<div class="inventory-form-field">
 <label for="software-inventory-network">网络</label>
 <select id="software-inventory-network" name="network" hx-get="/ui/software-inventory/" hx-trigger="change" hx-target="#software-inventory-results" hx-select="#software-inventory-results" hx-swap="outerHTML" hx-push-url="true" hx-include="closest form">
 <option value="">全部网络</option>
 {{range .SoftwareInventory.NetworkOptions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
 </select>
 </div>
-<button type="submit">搜索</button>
+{{end}}
+<p class="form-help">搜索会包含系统软件包和底层库。</p>
+</div>
+</details>
 </form>
+
+{{if .SoftwareInventory.ScheduleNotice}}<p class="form-success">{{.SoftwareInventory.ScheduleNotice}}</p>{{end}}
+{{if .SoftwareInventory.ScheduleError}}<p class="form-error">{{.SoftwareInventory.ScheduleError}}</p>{{end}}
+
+<div class="inventory-top-actions">
+<form method="post" action="/ui/software-inventory/collect-all">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button type="submit">全部查一遍</button>
+</form>
+<a class="button-link" href="/ui/software-inventory/export?query={{.SoftwareInventory.Filter.Name | urlquery}}&amp;exact_version={{.SoftwareInventory.Filter.ExactVersion | urlquery}}&amp;site={{.SoftwareInventory.Filter.Site | urlquery}}&amp;network={{.SoftwareInventory.Filter.Network | urlquery}}">导出表格文件（CSV）</a>
+</div>
+
+{{if .SoftwareInventory.Round}}
+<p class="form-help"><a href="/ui/software-inventory/round">{{if .SoftwareInventory.Round.Running}}检查进行中{{else}}最近一次检查{{end}}</a>：{{.SoftwareInventory.Round.StartedAt | formatTime}}，{{if .SoftwareInventory.Round.ScopeText}}{{.SoftwareInventory.Round.ScopeText}}，{{end}}{{.SoftwareInventory.Round.SummaryText}}</p>
+{{end}}
 
 <div id="software-inventory-results">
 {{if .SoftwareInventory.HasSearch}}
-<h2>跨设备搜索结果</h2>
-<ul class="record-cards">
-{{range .SoftwareInventory.SearchDevices}}
-<li class="record-card">
-<h3><a href="/ui/software-inventory/devices?device={{.DeviceName | urlquery}}">{{.DeviceName}}</a> · {{len .Rows}} 条</h3>
-{{range .Rows}}{{if ne .Item.CategoryCode "system_package"}}
-<article class="software-search-item">
-<strong>{{.Item.Name}}</strong>
-<dl class="field-list">
-<dt>精确版本</dt><dd>{{.Item.Version}}</dd>
-<dt>类别</dt><dd>{{.Item.SearchCategoryLabel}}</dd>
-<dt>监听端口与暴露级别</dt><dd>{{if .Item.ListeningPorts}}{{range .Item.ListeningPorts}}<div>{{if .Address}}{{.Address}}:{{else}}*:{{end}}{{.Port}}/{{.Protocol}} · {{.ExposureLabel}}</div>{{end}}{{else}}未登记监听端口{{end}}</dd>
-<dt>采集时间</dt><dd>{{formatOptionalTime .Item.CollectedAt}}</dd>
-</dl>
-</article>
+<section class="inventory-section inventory-search-results">
+<h2>搜索结果（{{.SoftwareInventory.SearchMatchCount}} 条）</h2>
+{{if .SoftwareInventory.SearchMatchCount}}
+<div class="inventory-table-wrap">
+<table class="inventory-table">
+<thead><tr><th scope="col">服务器</th><th scope="col">软件</th><th scope="col">版本</th><th scope="col">来源</th></tr></thead>
+<tbody>
+{{range .SoftwareInventory.SearchDevices}}{{range .Rows}}
+<tr>
+<td><a href="/ui/software-inventory/devices?device={{.DeviceName | urlquery}}">{{.DeviceName}}</a></td>
+<td>{{.Item.Name}}</td>
+<td>{{if .Item.MissingVersion}}缺版本{{else}}{{.Item.Version}}{{end}}</td>
+<td>{{.Item.Source}}</td>
+</tr>
 {{end}}{{end}}
-<h4>全部软件包（{{.SystemPackageCount}} 条，默认折叠）</h4>
-<details>
-<summary>展开全部软件包</summary>
-{{range .Rows}}{{if eq .Item.CategoryCode "system_package"}}
-<article class="software-search-item">
-<strong>{{.Item.Name}}</strong>
-<dl class="field-list">
-<dt>精确版本</dt><dd>{{.Item.Version}}</dd>
-<dt>类别</dt><dd>{{.Item.CategoryLabel}}</dd>
-<dt>采集时间</dt><dd>{{formatOptionalTime .Item.CollectedAt}}</dd>
-</dl>
-</article>
-{{end}}{{end}}
-</details>
-</li>
-{{else}}<li class="empty-text">没有匹配的软件。</li>{{end}}
-</ul>
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="inventory-empty">{{.SoftwareInventory.SearchEmptyText}}</p>
+{{end}}
+</section>
 {{end}}
 
-<h2>设备清单</h2>
-<ul class="record-cards">
+<section class="inventory-section">
+<h2>服务器</h2>
+{{if .SoftwareInventory.Devices}}
+<ul class="inventory-server-grid">
 {{range .SoftwareInventory.Devices}}
-<li class="record-card">
+<li class="inventory-server-card">
 <h3><a href="/ui/software-inventory/devices?device={{.Name | urlquery}}">{{.Name}}</a></h3>
-<p class="status-badges">{{range .StatusLabels}}<span class="status-badge">{{.}}</span>{{end}}</p>
+<p class="form-help">{{if .KernelName}}{{if .SystemName}}{{.SystemName}} {{.SystemVersion}}{{else}}系统未知{{end}}；{{.KernelName}} {{.KernelVersion}}{{else if .SystemName}}{{.SystemName}} {{.SystemVersion}}{{else}}系统还没查到{{end}}</p>
 <dl class="field-list">
-<dt>系统与内核</dt><dd>{{if .KernelName}}{{if .SystemName}}{{.SystemName}} {{.SystemVersion}}{{else}}-{{end}}；{{.KernelName}} {{.KernelVersion}}{{else if .SystemName}}{{.SystemName}} {{.SystemVersion}}{{else}}-{{end}}</dd>
-<dt>重点软件</dt><dd>{{.ImportantSoftwareCount}}</dd>
-<dt>全部软件</dt><dd>{{.AllSoftwareCount}}</dd>
-<dt>未识别进程</dt><dd>{{.UnidentifiedProcessCount}}</dd>
-<dt>采集时间</dt><dd>{{formatOptionalTime .Status.LastSuccessAt}}</dd>
-{{if .Status.LastFailureReason}}<dt>上次失败原因</dt><dd>{{.Status.LastFailureReason}}</dd>{{end}}
+<dt>软件数量</dt><dd>{{.AllSoftwareCount}}</dd>
+<dt>待装安全更新</dt><dd>{{.Status.PendingSecurityUpdatesText}}</dd>
+<dt>上次检查</dt><dd>{{.Status.LastCheckedText}}</dd>
 </dl>
+{{if .Status.FailureHelp}}<p class="inventory-failure">{{.Status.FailureHelp}}</p>{{end}}
 {{if .Status.Managed}}
 <form method="post" action="/ui/software-inventory/collect?device={{.Name | urlquery}}">
 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-<button type="submit">立即采集</button>
+<button type="submit">{{if .Status.NeverCollected}}现在查{{else}}再查一遍{{end}}</button>
 </form>
+{{else}}
+<p class="form-help">这台设备没有登记可登录的服务器，所以不能自动查。</p>
 {{end}}
 </li>
-{{else}}<li class="empty-text">暂无设备。</li>{{end}}
+{{end}}
 </ul>
+{{else}}
+<p class="inventory-empty">还没有能查软件清单的服务器。先在「服务器」页添加一台。</p>
+{{end}}
+</section>
 </div>
+
+<details class="inventory-more" id="software-inventory-schedule">
+<summary>自动检查</summary>
+<div>
+<p class="form-help">{{.SoftwareInventory.AutoCollectionText}}</p>
+<form method="post" action="/ui/software-inventory/schedule">
+<div class="inventory-form-field">
+<label for="software-inventory-daily-time">每天几点自动查</label>
+<input id="software-inventory-daily-time" type="time" step="60" name="daily_time" value="{{.SoftwareInventory.DailyCollectionTime}}">
+</div>
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button type="submit">保存时间</button>
+</form>
+</div>
+</details>
 </section>
 {{end}}

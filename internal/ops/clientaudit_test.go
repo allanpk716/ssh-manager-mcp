@@ -57,6 +57,36 @@ func TestReadClientAuditReturnsNewestFirstAndHonorsLimit(t *testing.T) {
 	}
 }
 
+func TestReadClientAuditMatchingKeepsNewestLimitedRows(t *testing.T) {
+	directory := t.TempDir()
+	t.Setenv("SSHMGR_CACHE_DIR", directory)
+	writeClientAuditSidecar(t, directory,
+		`{"action":"exec","command":"old","id":1,"ts":1800000000}`,
+		`{"action":"cache.pull","command":"sync","id":2,"ts":1800000100}`,
+		`{"action":"exec","command":"new","id":3,"ts":1800000200}`,
+	)
+
+	rows, err := ReadClientAuditMatching("", func(row store.AuditRow) bool {
+		return row.Action == "exec"
+	}, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Command != "new" || rows[0].ID != 3 {
+		t.Fatalf("条件读取应只保留最新一条匹配记录：%+v", rows)
+	}
+
+	older, err := ReadClientAuditMatching("", func(row store.AuditRow) bool {
+		return row.Action == "exec"
+	}, 3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(older) != 1 || older[0].Command != "old" {
+		t.Fatalf("编号翻页应返回更早的匹配记录：%+v", older)
+	}
+}
+
 func TestReadClientAuditMissingFileReturnsNoRows(t *testing.T) {
 	directory := t.TempDir()
 	t.Setenv("SSHMGR_CACHE_DIR", directory)

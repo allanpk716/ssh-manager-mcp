@@ -18,7 +18,11 @@ import (
 // 不进入提示来源内部。
 func localChangeHintSession(t *testing.T, st *store.Store, profileID string) *mcp.ClientSession {
 	t.Helper()
-	server, tunnels, tasks, err := newLocalVaultServer(st, profileID, "proj-local-change")
+	projectID, _, err := st.AddProject("proj-local-change", profileID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, tunnels, tasks, err := newLocalVaultServer(st, projectID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +152,7 @@ func TestLocalVaultChangeHint_ServerDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：删除服务器 removed", before, after)
+	want := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：不能再用服务器 removed（已删除，或权限已收回）", before, after)
 	texts := localChangeHintTexts(t, session)
 	if len(texts) != 2 || texts[0] != want || !strings.HasPrefix(texts[1], `{"servers":`) {
 		t.Fatalf("删除服务器后的工具结果 = %#v，开头应为 %q 再接原结果", texts, want)

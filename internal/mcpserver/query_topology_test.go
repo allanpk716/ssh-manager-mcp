@@ -25,7 +25,7 @@ import (
 // 探测，现场结论应改调 probe_connectivity。
 func TestQueryTopologyToolRegistration(t *testing.T) {
 	st := newStore(t)
-	server, tunnels, tasks, err := NewServer(st, "profile-query", "project-query")
+	server, tunnels, tasks, err := newServerWithProject(t, st, "profile-query", "project-query")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func newQueryTopologyFixture(t *testing.T) *queryTopologyFixture {
 		t.Fatal(err)
 	}
 
-	server, tunnels, tasks, err := NewServer(st, profileID, "project-query")
+	server, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-query")
 	if err != nil {
 		t.Fatal(err)
 	}

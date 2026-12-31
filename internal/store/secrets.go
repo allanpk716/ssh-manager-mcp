@@ -343,35 +343,73 @@ func (s *Store) AddSecretWithEnvironmentName(name, note string, value []byte, en
 	if s.readOnly {
 		return ErrReadOnly
 	}
-	if err := ValidateSecretName(name); err != nil {
-		return err
-	}
-	if err := validateSecretValue(value); err != nil {
-		return err
-	}
-	// 备注必填：agent 只能靠备注判断机密项用途，空白备注等于无法推断。
-	if strings.TrimSpace(note) == "" {
-		return ErrSecretNoteEmpty
-	}
-	if err := ValidateSecretEnvironmentName(environmentName); err != nil {
-		return err
-	}
-	blob, err := seal(s.masterKey, value)
-	if err != nil {
-		return err
-	}
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := s.addSecretTx(tx, name, note, value, environmentName, source); err != nil {
+		return err
+	}
+	return s.commitSecretChange(tx)
+}
+
+// AddSecretWithServers 在同一个事务里新增机密项并授权给定服务器条目。
+// 返回值是机密项标识符，供页面创建成功后跳转详情页使用；错误时整个事务
+// 回滚，不会留下「机密项已创建但授权失败」的半成品。
+func (s *Store) AddSecretWithServers(
+	name, note, environmentName string, value []byte, serverIDs []string, source WriteSource,
+) (string, error) {
+	if s.readOnly {
+		return "", ErrReadOnly
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	secretID, err := s.addSecretTx(tx, name, note, value, environmentName, source)
+	if err != nil {
+		return "", err
+	}
+	if err := s.allowSecretForServerIDsTx(tx, secretID, name, serverIDs, source); err != nil {
+		return "", err
+	}
+	if err := s.commitSecretChange(tx); err != nil {
+		return "", err
+	}
+	return secretID, nil
+}
+
+// addSecretTx 在调用方事务里新增机密项。名字、值与环境变量名全部校验通
+// 过后才写入；数据与审计行随外层事务提交或回滚。
+func (s *Store) addSecretTx(
+	tx *sql.Tx, name, note string, value []byte, environmentName string, source WriteSource,
+) (string, error) {
+	if err := ValidateSecretName(name); err != nil {
+		return "", err
+	}
+	if err := validateSecretValue(value); err != nil {
+		return "", err
+	}
+	// 备注必填：agent 只能靠备注判断机密项用途，空白备注等于无法推断。
+	if strings.TrimSpace(note) == "" {
+		return "", ErrSecretNoteEmpty
+	}
+	if err := ValidateSecretEnvironmentName(environmentName); err != nil {
+		return "", err
+	}
+	blob, err := seal(s.masterKey, value)
+	if err != nil {
+		return "", err
+	}
 	var existing string
 	err = tx.QueryRow(`SELECT name FROM secrets WHERE name_lower=?`, strings.ToLower(name)).Scan(&existing)
 	if err == nil {
-		return fmt.Errorf("%w：%s", ErrSecretNameExists, existing)
+		return "", fmt.Errorf("%w：%s", ErrSecretNameExists, existing)
 	}
-	if err != sql.ErrNoRows {
-		return err
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", err
 	}
 	if environmentName != "" {
 		var existingSecret string
@@ -380,10 +418,10 @@ func (s *Store) AddSecretWithEnvironmentName(name, note string, value []byte, en
 			strings.ToLower(environmentName),
 		).Scan(&existingSecret)
 		if err == nil {
-			return secretEnvironmentNameExistsError(existingSecret, environmentName)
+			return "", secretEnvironmentNameExistsError(existingSecret, environmentName)
 		}
-		if err != sql.ErrNoRows {
-			return err
+		if !errors.Is(err, sql.ErrNoRows) {
+			return "", err
 		}
 	}
 	ts := s.nowTime()
@@ -392,22 +430,19 @@ func (s *Store) AddSecretWithEnvironmentName(name, note string, value []byte, en
 		`INSERT INTO secrets (id,name,name_lower,note,env_name,env_name_lower,value_blob,previous_value_blob,value_version,created_at,value_updated_at)
 		 VALUES (?,?,?,?,?,?,?,?,1,?,?)`,
 		id, name, strings.ToLower(name), note, environmentName, strings.ToLower(environmentName), blob, nil, ts.Unix(), ts.Unix()); err != nil {
-		return err
+		return "", err
 	}
 	if err := writeSecretAuditTx(tx, ts, "secret-add", map[string]any{"name": name}, source); err != nil {
-		return err
+		return "", err
 	}
 	if environmentName != "" {
 		if err := writeSecretAuditTx(tx, ts, "secret-env", map[string]any{
 			"name": name, "before": "", "after": environmentName,
 		}, source); err != nil {
-			return err
+			return "", err
 		}
 	}
-	if err := s.commitSecretChange(tx); err != nil {
-		return err
-	}
-	return nil
+	return id, nil
 }
 
 // SetSecretEnvironmentName 设置或清除一个机密项的环境变量名。空值表示清

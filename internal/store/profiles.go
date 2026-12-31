@@ -31,6 +31,74 @@ func (s *Store) AddProfile(name string) (string, error) {
 	return id, nil
 }
 
+// ProfileSetupInput 是权限分组一页新建的完整输入。AddAudit 与 GrantAudit
+// 由访问管理模块按原有 profile.add / profile.grant 摘要生成；这里只负责
+// 把数据与审计放进同一个事务。
+type ProfileSetupInput struct {
+	Name       string
+	ServerIDs  []string
+	AddAudit   AuditRow
+	GrantAudit AuditRow
+}
+
+// AddProfileWithSetup 在一个数据库事务里新增权限分组并授权服务器。没有
+// 服务器时只写 profile.add；有服务器时再写 profile.grant。任何一步失败，
+// 权限分组、授权与审计都整体回滚。
+func (s *Store) AddProfileWithSetup(input ProfileSetupInput) (string, error) {
+	if s.readOnly {
+		return "", ErrReadOnly
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	serverIDs := NormalizeIDSet(input.ServerIDs)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	for _, serverID := range serverIDs {
+		var one int
+		if err := tx.QueryRow(`SELECT 1 FROM servers WHERE id=?`, serverID).Scan(&one); err == sql.ErrNoRows {
+			return "", fmt.Errorf("server %s not found (profile setup aborted, nothing changed)", serverID)
+		} else if err != nil {
+			return "", err
+		}
+	}
+	id := newID()
+	ts := now()
+	if _, err := tx.Exec(
+		`INSERT INTO profiles (id,name,created_at,updated_at) VALUES (?,?,?,?)`,
+		id, input.Name, ts, ts,
+	); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE constraint failed: profiles.name") {
+			return "", fmt.Errorf("profile name %q already exists", input.Name)
+		}
+		return "", err
+	}
+	for _, serverID := range serverIDs {
+		if _, err := tx.Exec(
+			`INSERT OR IGNORE INTO profile_servers (profile_id, server_id) VALUES (?,?)`,
+			id, serverID,
+		); err != nil {
+			return "", err
+		}
+	}
+	if input.AddAudit.TS.IsZero() {
+		input.AddAudit.TS = time.Unix(ts, 0)
+	}
+	if err := writeAuditTx(tx, input.AddAudit); err != nil {
+		return "", err
+	}
+	if len(serverIDs) > 0 {
+		if input.GrantAudit.TS.IsZero() {
+			input.GrantAudit.TS = time.Unix(ts, 0)
+		}
+		if err := writeAuditTx(tx, input.GrantAudit); err != nil {
+			return "", err
+		}
+	}
+	return id, tx.Commit()
+}
+
 func (s *Store) GetProfile(id string) (*models.Profile, error) {
 	var (
 		p       models.Profile

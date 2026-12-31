@@ -136,6 +136,23 @@ func (s *Store) AddSharedStorage(input SharedStorageInput, source WriteSource) (
 	if s.readOnly {
 		return nil, ErrReadOnly
 	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	share, err := s.addSharedStorageTx(tx, input, source)
+	if err != nil {
+		return nil, err
+	}
+	return share, tx.Commit()
+}
+
+// addSharedStorageTx 在调用方事务里登记一处 SMB 共享存储。数据行与审计行
+// 随外层事务提交或回滚，供共享存储一页新建的组合写入复用。
+func (s *Store) addSharedStorageTx(
+	tx *sql.Tx, input SharedStorageInput, source WriteSource,
+) (*models.SharedStorage, error) {
 	name := strings.TrimSpace(input.Name)
 	if err := validateTopologyName("共享", name); err != nil {
 		return nil, sharedStorageValidation(err)
@@ -161,11 +178,6 @@ func (s *Store) AddSharedStorage(input SharedStorageInput, source WriteSource) (
 		return nil, &SharedStorageValidationError{Err: errors.New("共享存储备注不能为空：agent 靠备注判断用途")}
 	}
 
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
 	device, err := sharedStorageDeviceTx(tx, input.Device)
 	if err != nil {
 		return nil, err
@@ -209,7 +221,7 @@ func (s *Store) AddSharedStorage(input SharedStorageInput, source WriteSource) (
 	if err != nil {
 		return nil, err
 	}
-	return loaded, tx.Commit()
+	return loaded, nil
 }
 
 // GetSharedStorage 按共享名查询登记；共享名比较不区分大小写。

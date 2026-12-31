@@ -1,8 +1,8 @@
 {{define "server-selection"}}
 <section class="server-selection-page" data-server-selection>
 <p><a href="{{.Authorization.Selection.ReturnPath}}">返回</a></p>
-<h1>调整 {{.Authorization.Selection.Resource.Name}} 的服务器</h1>
-<p class="page-note">{{.Authorization.Selection.Resource.KindLabel}}当前授权 {{len .Authorization.Selection.Resource.CurrentServerIDs}} 台。搜索与筛选只影响当前可见行，不会丢失未显示服务器的勾选。</p>
+<h1>一次调整多个</h1>
+<p class="page-note">{{if eq .Authorization.Selection.Resource.Kind "profile"}}勾选：这个权限分组里有哪台服务器。{{else}}勾选：哪台服务器能用这个{{.Authorization.Selection.Resource.KindLabel}}。{{end}}改完点「看看改了什么」，确认后才生效。</p>
 <form method="post" action="/ui/authorization/selection/preview" class="server-selection-form">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="resource_kind" value="{{.Authorization.Selection.Resource.Kind}}">
@@ -52,7 +52,7 @@
 <footer class="selection-summary-bar">
 <div class="selection-summary-inner">
 <p data-selection-summary>新增 {{.Authorization.Selection.InitialAddedCount}} 台、移除 {{len .Authorization.Selection.InitialRemoved}} 台</p>
-<button type="submit" class="primary-button" data-selection-next{{if not .Authorization.Selection.InitialAddedCount}}{{if not .Authorization.Selection.InitialRemoved}} disabled{{end}}{{end}}>下一步</button>
+<button type="submit" class="primary-button" data-selection-next{{if not .Authorization.Selection.InitialAddedCount}}{{if not .Authorization.Selection.InitialRemoved}} disabled{{end}}{{end}}>看看改了什么</button>
 </div>
 </footer>
 </form>

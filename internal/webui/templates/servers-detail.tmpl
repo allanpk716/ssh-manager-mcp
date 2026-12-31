@@ -1,22 +1,45 @@
-{{define "serverDetailConnectionAdvancedRows"}}
-<div class="info-row"><dt>标签</dt><dd>{{if .ServerDetail.Tags}}{{joinTags .ServerDetail.Tags}}{{else}}-{{end}}</dd></div>
-<div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}主机地址{{else}}主机可见性{{end}}</dt><dd>{{if .ServerDetailPage.Standalone}}{{if .ServerDetail.ExposeHost}}告诉 AI 助手真实地址{{else}}不告诉 AI 助手真实地址{{end}}{{else}}{{if .ServerDetail.ExposeHost}}向 agent 展示主机地址{{else}}对 agent 隐藏主机地址{{end}}{{end}}</dd></div>
+{{define "serverDetailConnectionCard"}}
+<section aria-label="连接" id="server-card-connection">
+<article class="shared-card">
+<div class="card-heading"><h2>连接</h2>
+{{if .Caps.CanWrite}}<a class="small-button" href="/ui/servers/{{.ServerDetail.ID}}?edit=connection" data-detail-edit-button="connection">编辑</a>{{end}}
+</div>
+<dl class="info-list">
+<div class="info-row"><dt>名称</dt><dd>{{.ServerDetail.Name}}</dd></div>
+<div class="info-row"><dt>登录用户</dt><dd class="mono">{{.ServerDetail.User}}</dd></div>
+<div class="info-row"><dt>端口</dt><dd class="mono">{{.ServerDetail.Port}}</dd></div>
+<div class="info-row"><dt>登录方式</dt><dd>{{credentialLabel .ServerDetail.CredentialType}}{{if and (eq .ServerDetail.CredentialType "private_key") .ServerDetail.HasKeyPassphrase}}（已设私钥口令）{{end}}</dd></div>
+<div class="info-row"><dt>管理员密码（sudo）</dt><dd>{{if .ServerDetail.HasSudoPassword}}已保存{{else}}没有保存{{end}}</dd></div>
+{{if .ServerDetail.Tags}}<div class="info-row"><dt>标签</dt><dd>{{joinTags .ServerDetail.Tags}}</dd></div>{{end}}
+<div class="info-row"><dt>AI 能不能看到地址</dt><dd>{{if .ServerDetail.ExposeHost}}能看到{{else}}看不到{{end}}</dd></div>
+</dl>
+{{template "serverDetailConnectionTestArea" .}}
+<details class="server-identity-details" id="server-identity-info">
+<summary>服务器身份与技术信息</summary>
+<p class="card-help">第一次连接时会记下这台服务器的身份。以后身份对不上就拒绝连接，防止连到冒充的机器。</p>
+{{if and .ServerDetail.ShowHostKeyAnchor (not .Caps.CanWrite)}}<p class="readonly-notice">仅显示本地资料中的服务器身份，修改请到中心机。</p>{{end}}
+<dl class="info-list">
+<div class="info-row"><dt>系统类型</dt><dd>{{.ServerDetail.ShellTypeLabel}}</dd></div>
 {{if .ServerDetail.ShowHostKeyAnchor}}
-{{if not .Caps.CanWrite}}<p class="readonly-notice">仅显示本地资料中的主机密钥锚，修改请到中心机。</p>{{end}}
-<div class="info-row"><dt>主机密钥指纹</dt><dd class="mono">{{if .ServerDetail.HostKeyAnchor}}{{.ServerDetail.HostKeyAnchor.Fingerprint}}{{else}}尚未锚定。首次信任或锚定转发会记录这台服务器条目的主机密钥。{{end}}</dd></div>
+<div class="info-row"><dt>服务器身份指纹</dt><dd class="mono">{{if .ServerDetail.HostKeyAnchor}}{{.ServerDetail.HostKeyAnchor.Fingerprint}}{{else}}还没有记录。第一次连接时会自动记下。{{end}}</dd></div>
 {{if .ServerDetail.HostKeyAnchor}}
-<div class="info-row"><dt>主机密钥算法</dt><dd>{{.ServerDetail.HostKeyAnchor.KeyAlgorithm}}</dd></div>
-<div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}指纹来源{{else}}锚来源{{end}}</dt><dd>{{.ServerDetail.HostKeyAnchor.SourceLabel}}{{if .ServerDetail.HostKeyAnchor.HandshakeAddr}} · {{if .ServerDetailPage.Standalone}}学到指纹的地址{{else}}学到锚的地址{{end}} {{.ServerDetail.HostKeyAnchor.HandshakeAddr}}{{end}}</dd></div>
-<div class="info-row"><dt>转发设备</dt><dd>{{or .ServerDetail.HostKeyAnchor.Device "-"}}</dd></div>
-<div class="info-row"><dt>{{if .ServerDetailPage.Standalone}}记录时间{{else}}锚定时间{{end}}</dt><dd>{{formatTime .ServerDetail.HostKeyAnchor.PinnedAt}}</dd></div>
+<div class="info-row"><dt>指纹算法</dt><dd>{{.ServerDetail.HostKeyAnchor.KeyAlgorithm}}</dd></div>
+<div class="info-row"><dt>第一次确认身份时用的地址</dt><dd class="mono">{{or .ServerDetail.HostKeyAnchor.HandshakeAddr "-"}}</dd></div>
+{{if .ServerDetail.HostKeyAnchor.Device}}<div class="info-row"><dt>由哪台电脑确认的</dt><dd>{{.ServerDetail.HostKeyAnchor.Device}}</dd></div>{{end}}
+<div class="info-row"><dt>确认时间</dt><dd>{{formatTime .ServerDetail.HostKeyAnchor.PinnedAt}}</dd></div>
 {{end}}
 {{end}}
+</dl>
+</details>
+{{template "serverDetailHostKeyActions" .}}
+</article>
+</section>
 {{end}}
 
 {{define "serverDetailHostKeyActions"}}
 {{if and .Caps.CanWrite .ServerDetail.ShowHostKeyAnchor .ServerDetail.HostKeyAnchor}}
 <details class="hostkey-actions">
-<summary>覆盖或删除主机密钥指纹</summary>
+<summary>服务器重装过？重新确认它的身份</summary>
 <form method="post" action="/ui/servers/{{.ServerDetail.ID}}/hostkey-pin" class="inline-form">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <label for="server-hostkey-fingerprint">新主机密钥指纹（SHA256 开头的完整指纹）</label>
@@ -72,14 +95,14 @@
 <div class="card-heading"><h2>地址</h2>{{if .CanEditAddresses}}<a class="small-button" href="/ui/servers/{{$.ServerDetail.ID}}?edit=address" data-detail-edit-button="address">编辑</a>{{end}}</div>
 <p class="card-help">sshmgr 连接时会按自己所在的网络自动选择地址。</p>
 <div class="address-card-list">
-{{range .Addresses}}
+{{range .Addresses}}{{if not .HideInAddressCard}}
 <div class="address-card-row">
 <span class="address-network">{{.NetworkName}}</span>
 <span class="type-tag">{{.TypeLabel}}</span>
 <span class="address-value mono">{{.Address}}</span>
 {{range .RangeSuggestions}}<p class="address-range-hint">这个地址落在 {{.NetworkName}} 的登记网段 {{.NetworkRange}} 内。{{if $.ServerDetailPage.Topology.CanEditAddresses}}可在『编辑』里确认归属，不会自动归入。{{else}}到中心机确认归属，不会自动归入。{{end}}</p>{{end}}
 </div>
-{{end}}
+{{end}}{{end}}
 {{if not .Addresses}}<p class="empty-inline">暂无可用地址。</p>{{end}}
 </div>
 </article>
@@ -153,7 +176,7 @@
 </div>
 {{else}}<p class="empty-inline">暂无可选权限分组。</p>{{end}}
 {{end}}
-<div class="form-actions"><button type="submit">{{if .ServerDetailPage.Standalone}}下一步：核对改动{{else}}预览权限分组授权变更{{end}}</button></div>
+<div class="form-actions"><button type="submit">看看改了什么</button></div>
 </form>
 {{end}}
 </article>
@@ -162,7 +185,7 @@
 {{define "serverDetailSecretsSharesSection"}}
 {{if .Caps.CanWrite}}
 <article class="shared-card">
-<h3>机密项</h3>
+<h3>密码与密钥</h3>
 <form method="post" action="/ui/secrets/authorization/preview" class="server-secret-authorization" data-auto-submit>
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="return_to" value="/ui/servers/{{.ServerDetail.ID}}">
@@ -174,8 +197,8 @@
 <input type="hidden" name="{{secretCellName .ID $.ServerDetail.ID}}" value="0">
 <label class="switch-control"><input type="checkbox" name="{{secretCellName .ID $.ServerDetail.ID}}" value="1"{{if .Checked}} checked{{end}}><span class="switch-track"></span><span class="switch-label">{{if .Checked}}可写入{{else}}不可写入{{end}}</span></label>
 </div>
-{{else}}<p class="empty-inline">暂无可写入的机密项。</p>{{end}}
-<div class="form-actions"><button type="submit">预览机密项授权变更</button></div>
+{{else}}<p class="empty-inline">暂无可写入的密码与密钥。</p>{{end}}
+<div class="form-actions"><button type="submit">看看改了什么</button></div>
 </form>
 </article>
 
@@ -188,24 +211,24 @@
 <input type="hidden" name="server_id" value="{{.ServerDetail.ID}}">
 {{range .ServerDetailPage.ShareRows}}
 <div class="auth-row">
-<div class="auth-copy"><strong class="resource-name">{{range .SharedStorages}}{{.Name}} {{end}}</strong><span class="resource-note">{{range .SharedStorages}}{{.NoteFirstLine}} {{end}}</span><span class="resource-detail">{{range .SharedStorages}}由 {{or .ProviderDeviceName "-"}} 提供 · 挂载于 {{.MountPoint}}；{{end}}共用同一个挂载密码机密项，一起变化</span></div>
+<div class="auth-copy"><strong class="resource-name">{{range .SharedStorages}}{{.Name}} {{end}}</strong><span class="resource-note">{{range .SharedStorages}}{{.NoteFirstLine}} {{end}}</span><span class="resource-detail">{{range .SharedStorages}}由 {{or .ProviderDeviceName "-"}} 提供 · 挂载于 {{.MountPoint}}；{{end}}共用同一个挂载密码，一起变化</span></div>
 <input type="hidden" name="secret_id" value="{{.PasswordSecretID}}">
 <label class="switch-control"><input type="checkbox" name="{{secretCellName .PasswordSecretID $.ServerDetail.ID}}" value="1"{{if .Checked}} checked{{end}}><span class="switch-track"></span><span class="switch-label">{{if .Checked}}可挂载{{else}}不可挂载{{end}}</span></label>
 </div>
 {{else}}<p class="empty-inline">暂无可挂载的共享存储。</p>{{end}}
-<div class="form-actions"><button type="submit">预览共享存储授权变更</button></div>
+<div class="form-actions"><button type="submit">看看改了什么</button></div>
 </form>
 </article>
 
 {{if .ServerDetail.ShowDeliveryRecords}}
 <article class="shared-card">
-<h3>下发记录</h3>
+<h3>写入记录</h3>
 <table class="server-table">
-<thead><tr><th scope="col">路径</th><th scope="col">机密项</th><th scope="col">写入时间</th><th scope="col">发起设备</th><th scope="col">电脑</th><th scope="col">详情</th></tr></thead>
+<thead><tr><th scope="col">路径</th><th scope="col">密码与密钥</th><th scope="col">写入时间</th><th scope="col">发起设备</th><th scope="col">电脑</th><th scope="col">详情</th></tr></thead>
 <tbody>
 {{range .ServerDetail.DeliveryRecords}}
-<tr><td>{{.Path}}</td><td>{{range .Secrets}}{{.Name}}{{if .Deleted}}（引用的机密项已删除）{{end}} {{end}}</td><td>{{formatTime .WrittenAt}}</td><td>{{.InitiatingDeviceName}}</td><td>{{.InitiatingInstanceName}}</td><td><details><summary>展开详情</summary><dl><dt>模板原文</dt><dd><pre>{{.Template}}</pre></dd><dt>文件 SHA-256 哈希</dt><dd>{{.FileSHA256}}</dd><dt>值版本号</dt><dd>{{range .Secrets}}{{.Name}}：{{.ValueVersion}} {{end}}</dd></dl></details></td></tr>
-{{else}}<tr><td colspan="6">暂无写到这台服务器的下发记录。</td></tr>{{end}}
+<tr><td>{{.Path}}</td><td>{{range .Secrets}}{{.Name}}{{if .Deleted}}（引用的密码或密钥已删除）{{end}} {{end}}</td><td>{{formatTime .WrittenAt}}</td><td>{{.InitiatingDeviceName}}</td><td>{{.InitiatingInstanceName}}</td><td><details><summary>展开详情</summary><dl><dt>模板原文</dt><dd><pre>{{.Template}}</pre></dd><dt>文件 SHA-256 哈希</dt><dd>{{.FileSHA256}}</dd><dt>值版本号</dt><dd>{{range .Secrets}}{{.Name}}：{{.ValueVersion}} {{end}}</dd></dl></details></td></tr>
+{{else}}<tr><td colspan="6">暂无写到这台服务器的写入记录。</td></tr>{{end}}
 </tbody>
 </table>
 </article>
@@ -214,10 +237,10 @@
 <article class="shared-card"><p class="readonly-notice">仅显示本电脑可用的部分，修改请到中心机。</p></article>
 {{range .ServerDetailPage.SecretRows}}<article class="shared-card"><strong class="resource-name">{{.Name}}</strong><span class="resource-note">{{.NoteFirstLine}}</span><span class="resource-detail">环境变量 {{if .EnvironmentName}}${{.EnvironmentName}}{{else}}-{{end}}</span></article>{{end}}
 {{if .ServerDetail.SiblingSharedStorages}}
-<article class="shared-card"><h3>同一台机器上的其他账号带来的共享存储</h3><table class="server-table"><thead><tr><th scope="col">来源账号</th><th scope="col">共享名</th><th scope="col">提供方设备</th><th scope="col">挂载点</th></tr></thead><tbody>{{range .ServerDetail.SiblingSharedStorages}}<tr><td>{{.SourceServerName}}</td><td>{{.Name}}</td><td>{{or .ProviderDeviceName "-"}}</td><td>{{.MountPoint}}</td></tr>{{end}}</tbody></table></article>
+<article class="shared-card"><h3>同一台机器上的其他账号带来的共享存储</h3><table class="server-table"><thead><tr><th scope="col">来源账号</th><th scope="col">共享名</th><th scope="col">网络硬盘</th><th scope="col">挂载点</th></tr></thead><tbody>{{range .ServerDetail.SiblingSharedStorages}}<tr><td>{{.SourceServerName}}</td><td>{{.Name}}</td><td>{{or .ProviderDeviceName "-"}}</td><td>{{.MountPoint}}</td></tr>{{end}}</tbody></table></article>
 {{end}}
 {{if .ServerDetail.SharedStorages}}
-<article class="shared-card"><h3>共享存储</h3><table class="server-table"><thead><tr><th scope="col">共享名</th><th scope="col">提供方设备</th><th scope="col">挂载点</th></tr></thead><tbody>{{range .ServerDetail.SharedStorages}}<tr><td>{{.Name}}</td><td>{{or .ProviderDeviceName "-"}}</td><td>{{.MountPoint}}</td></tr>{{end}}</tbody></table></article>
+<article class="shared-card"><h3>共享存储</h3><table class="server-table"><thead><tr><th scope="col">共享名</th><th scope="col">网络硬盘</th><th scope="col">挂载点</th></tr></thead><tbody>{{range .ServerDetail.SharedStorages}}<tr><td>{{.Name}}</td><td>{{or .ProviderDeviceName "-"}}</td><td>{{.MountPoint}}</td></tr>{{end}}</tbody></table></article>
 {{end}}
 {{end}}
 {{end}}
@@ -238,7 +261,7 @@
 <form method="post" action="/ui/software-inventory/collect?device={{$software.DeviceName | urlquery}}" class="inline-form">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="return_to" value="/ui/servers/{{.ServerDetail.ID}}">
-<button type="submit">立即采集</button>
+<button type="submit">现在查</button>
 </form>
 {{end}}
 <a class="secondary-link" href="/ui/software-inventory/devices?device={{$software.DeviceName | urlquery}}">查看软件清单</a>
@@ -280,22 +303,7 @@
 
 <div class="detail-section">
 {{if .ServerDetailPage.Standalone}}
-<section aria-label="连接" id="server-card-connection">
-<article class="shared-card">
-<div class="card-heading"><h2>连接</h2>
-{{if .Caps.CanWrite}}<a class="small-button" href="/ui/servers/{{.ServerDetail.ID}}?edit=connection" data-detail-edit-button="connection">编辑</a>{{end}}
-</div>
-<dl class="info-list">
-<div class="info-row"><dt>地址</dt><dd class="mono">{{if .ServerDetail.Host}}{{.ServerDetail.Host}}{{else if .ServerDetailPage.PreferredNetworkAddress}}{{.ServerDetailPage.PreferredNetworkAddress}}{{else}}-{{end}}</dd></div>
-<div class="info-row"><dt>端口</dt><dd class="mono">{{.ServerDetail.Port}}</dd></div>
-<div class="info-row"><dt>用户名</dt><dd class="mono">{{.ServerDetail.User}}</dd></div>
-<div class="info-row"><dt>登录方式</dt><dd>{{credentialLabel .ServerDetail.CredentialType}}{{if and (eq .ServerDetail.CredentialType "private_key") .ServerDetail.HasKeyPassphrase}}（已设私钥口令）{{end}}</dd></div>
-<div class="info-row"><dt>sudo 密码</dt><dd>{{if .ServerDetail.HasSudoPassword}}已设置（AI 需要管理员权限时使用）{{else}}未设置{{end}}</dd></div>
-<div class="info-row"><dt>系统类型</dt><dd>{{.ServerDetail.ShellTypeLabel}}</dd></div>
-</dl>
-{{template "serverDetailConnectionTestArea" .}}
-</article>
-</section>
+{{template "serverDetailConnectionCard" .}}
 
 <section aria-label="谁能用" id="server-card-who-can-use">
 {{if .Caps.CanWrite}}
@@ -332,15 +340,6 @@
 <details class="server-advanced-info" id="server-advanced-info" data-server-advanced-info{{if .ServerDetailPage.AdvancedOpen}} open{{end}}>
 <summary>高级信息与设置</summary>
 <div class="server-advanced-info-body">
-<section aria-label="连接的高级信息" id="server-card-connection-advanced">
-<article class="shared-card">
-<div class="card-heading"><h2>连接的高级信息</h2></div>
-<dl class="info-list">
-{{template "serverDetailConnectionAdvancedRows" .}}
-</dl>
-{{template "serverDetailHostKeyActions" .}}
-</article>
-</section>
 {{template "serverDetailLocationAddressSections" .}}
 {{template "serverDetailAccountsSection" .}}
 <section aria-label="授权" id="server-card-authorization">
@@ -351,24 +350,7 @@
 </div>
 </details>
 {{else}}
-<section aria-label="连接" id="server-card-connection">
-<article class="shared-card">
-<div class="card-heading"><h2>连接</h2>
-{{if .Caps.CanWrite}}<a class="small-button" href="/ui/servers/{{.ServerDetail.ID}}?edit=connection" data-detail-edit-button="connection">编辑</a>{{end}}
-</div>
-<dl class="info-list">
-<div class="info-row"><dt>名称</dt><dd>{{.ServerDetail.Name}}</dd></div>
-<div class="info-row"><dt>登录用户</dt><dd class="mono">{{.ServerDetail.User}}</dd></div>
-<div class="info-row"><dt>端口</dt><dd class="mono">{{.ServerDetail.Port}}</dd></div>
-<div class="info-row"><dt>认证方式</dt><dd>{{credentialLabel .ServerDetail.CredentialType}}{{if and (eq .ServerDetail.CredentialType "private_key") .ServerDetail.HasKeyPassphrase}}（已设私钥口令）{{end}}</dd></div>
-<div class="info-row"><dt>sudo 密码</dt><dd>{{if .ServerDetail.HasSudoPassword}}已设 sudo 密码{{else}}未设置{{end}}</dd></div>
-<div class="info-row"><dt>shell 类型</dt><dd>{{.ServerDetail.Shell}}</dd></div>
-{{template "serverDetailConnectionAdvancedRows" .}}
-</dl>
-{{template "serverDetailConnectionTestArea" .}}
-{{template "serverDetailHostKeyActions" .}}
-</article>
-</section>
+{{template "serverDetailConnectionCard" .}}
 
 {{template "serverDetailLocationAddressSections" .}}
 {{template "serverDetailDescriptionSection" .}}

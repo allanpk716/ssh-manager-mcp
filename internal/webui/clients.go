@@ -288,6 +288,8 @@ func (h *handler) handleClientDetail(w http.ResponseWriter, r *http.Request, ide
 	}
 	if notice := r.URL.Query().Get("notice"); notice == "servers" {
 		view.Notice = "已保存。"
+	} else if notice == "profile" {
+		view.Notice = "已换到「" + detail.ProfileName + "」。那台电脑上的 AI 下次查询时就按新分组工作。"
 	}
 	h.renderPage(w, r, http.StatusOK, "client-detail.tmpl", pageData{
 		Title: detail.Name + " · 电脑", Client: detail, ClientServers: view,

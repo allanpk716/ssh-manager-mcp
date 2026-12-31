@@ -39,8 +39,15 @@ type clientAuditRecord struct {
 // 数，负数报错。文件不存在表示还没有本机审计记录，返回空结果；单行损坏只
 // 跳过该行，不影响其余记录。
 func ReadClientAudit(instance string, limit int) ([]store.AuditRow, error) {
-	if limit < 0 {
-		return nil, fmt.Errorf("limit must be >= 0")
+	return ReadClientAuditMatching(instance, nil, 0, limit)
+}
+
+// ReadClientAuditMatching 读取一个电脑实例的本机记录，只保留 match 返回真
+// 的行；beforeID 大于 0 时只取编号更小的行。limit 为 0 表示不限条数，大
+// 于 0 时只保留最新的 limit 条，因此扫描大文件也不会把全部匹配行放进内存。
+func ReadClientAuditMatching(instance string, match func(store.AuditRow) bool, beforeID int64, limit int) ([]store.AuditRow, error) {
+	if limit < 0 || beforeID < 0 {
+		return nil, fmt.Errorf("limit and before id must be >= 0")
 	}
 	_, _, _, auditPath, err := clientcache.PathsFor(instance)
 	if err != nil {
@@ -55,7 +62,12 @@ func ReadClientAudit(instance string, limit int) ([]store.AuditRow, error) {
 	}
 	defer file.Close()
 
-	rows := make([]store.AuditRow, 0)
+	var rows []store.AuditRow
+	if limit == 0 {
+		rows = make([]store.AuditRow, 0)
+	} else {
+		rows = make([]store.AuditRow, 0, limit)
+	}
 	scanner := bufio.NewScanner(file)
 	// 单行是一条完整审计记录；摘要可能包含较长命令文本，缓冲上限放宽到
 	// 1MB，超过该长度的行按损坏处理。
@@ -69,7 +81,7 @@ func ReadClientAudit(instance string, limit int) ([]store.AuditRow, error) {
 		if err := json.Unmarshal(line, &record); err != nil {
 			continue
 		}
-		rows = append(rows, store.AuditRow{
+		row := store.AuditRow{
 			ID: record.ID, TS: time.Unix(record.TS, 0),
 			ProjectID: record.ProjectID, ServerID: record.ServerID,
 			Action: record.Action, Command: record.Command, Sudo: record.Sudo,
@@ -77,7 +89,19 @@ func ReadClientAudit(instance string, limit int) ([]store.AuditRow, error) {
 			Source: record.Source, SourceIP: record.SourceIP,
 			InjectedEnvironmentNames: record.InjectedEnvironmentNames,
 			InjectedShareNames:       record.InjectedShareNames,
-		})
+		}
+		if beforeID > 0 && row.ID >= beforeID {
+			continue
+		}
+		if match != nil && !match(row) {
+			continue
+		}
+		if limit > 0 && len(rows) == limit {
+			copy(rows, rows[1:])
+			rows[len(rows)-1] = row
+		} else {
+			rows = append(rows, row)
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("读取客户端本机审计日志文件失败：%w", err)
@@ -85,9 +109,6 @@ func ReadClientAudit(instance string, limit int) ([]store.AuditRow, error) {
 	// 日志按追加顺序写入（旧在前）；调用方需要最新记录在前。
 	for left, right := 0, len(rows)-1; left < right; left, right = left+1, right-1 {
 		rows[left], rows[right] = rows[right], rows[left]
-	}
-	if limit > 0 && len(rows) > limit {
-		rows = rows[:limit]
 	}
 	return rows, nil
 }

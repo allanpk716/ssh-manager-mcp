@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/roles"
 	"ssh-manager-mcp/internal/store"
 )
 
@@ -110,15 +111,24 @@ func TestInventoryHistoryCommand(t *testing.T) {
 // 是否清单过期。
 func TestInventoryStatusCommand(t *testing.T) {
 	seedInventoryHistoryVault(t)
+	if err := roles.Save(roles.State{Role: roles.RoleStandalone, SetupComplete: true}); err != nil {
+		t.Fatal(err)
+	}
 	output := mustInventoryCli(t, "", "inventory", "status")
 	for _, want := range []string{
-		"工作站", "权威端", "工作站入口", "上次成功", "命令集版本 posix-v2", "未过期",
+		"工作站", "本机", "工作站入口", "上次成功", "命令集版本 posix-v2", "未过期",
 		"上次失败：", "连接超时", "上次结果不完整",
-		"网络存储", "从未采集", "上次结果完整", "不受管设备不算过期",
+		"网络存储", "从未采集", "上次结果完整", "清单状态：还没查过",
 	} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("采集状态输出缺少 %q：\n%s", want, output)
 		}
+	}
+	if strings.Contains(output, "清单过期：是") || strings.Contains(output, "不受管设备不算过期") {
+		t.Fatalf("从未采集的设备不应显示清单过期：\n%s", output)
+	}
+	if strings.Contains(output, "权威端") {
+		t.Fatalf("单机版采集状态不应显示权威端：\n%s", output)
 	}
 
 	jsonOutput := mustInventoryCli(t, "", "inventory", "status", "工作站", "--json")
@@ -126,7 +136,7 @@ func TestInventoryStatusCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(jsonOutput)), &status); err != nil {
 		t.Fatalf("采集状态 --json 应输出一行 JSON：%v\n%s", err, jsonOutput)
 	}
-	if status["device_name"] != "工作站" || status["collector_label"] != "权威端" ||
+	if status["device_name"] != "工作站" || status["collector_label"] != "本机" ||
 		status["stale"] != false || status["never_collected"] != false {
 		t.Fatalf("采集状态 JSON 行 = %+v", status)
 	}

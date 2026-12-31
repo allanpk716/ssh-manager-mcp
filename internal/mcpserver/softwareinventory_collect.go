@@ -70,20 +70,24 @@ var softwareInventoryCollectService = func(s *store.Store) *softwareinventory.Se
 	return &softwareinventory.Service{Store: s}
 }
 
-// localSoftwareInventoryCollector 在权威端或单机上按 profile 可见范围立
+// localSoftwareInventoryCollector 在权威端或单机上按当前权限分组可见范围立
 // 即采集。
 type localSoftwareInventoryCollector struct {
 	storeFn   func() *store.Store
-	profileID string
+	projectID string
 }
 
 func (c localSoftwareInventoryCollector) CollectSoftwareInventory(
 	ctx context.Context, in CollectSoftwareInventoryInput,
 ) (CollectSoftwareInventoryOutput, error) {
 	st := c.storeFn()
-	granted, err := st.ServersForProfile(c.profileID)
+	profileID, err := sessionProfileID(st, c.projectID)
 	if err != nil {
-		return CollectSoftwareInventoryOutput{}, fmt.Errorf("读取 profile 授权失败: %w", err)
+		return CollectSoftwareInventoryOutput{}, err
+	}
+	granted, err := st.ServersForProfile(profileID)
+	if err != nil {
+		return CollectSoftwareInventoryOutput{}, fmt.Errorf("读取当前权限分组的服务器授权失败: %w", err)
 	}
 	outcome, err := softwareinventory.New(st).CollectForScope(
 		ctx, in.Device,
@@ -110,13 +114,13 @@ func registerSoftwareInventoryCollectionTool(
 	busy *BusyTracker,
 	storeFn func() *store.Store,
 	hkFn func() sshbroker.HostKeyStore,
-	profileID string,
+	projectID string,
 	inventory SoftwareInventoryQuerier,
 ) {
 	var collector SoftwareInventoryCollector
 	switch typed := inventory.(type) {
 	case nil:
-		collector = localSoftwareInventoryCollector{storeFn: storeFn, profileID: profileID}
+		collector = localSoftwareInventoryCollector{storeFn: storeFn, projectID: projectID}
 	case SoftwareInventoryCollector:
 		collector = typed
 	default:

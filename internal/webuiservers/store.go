@@ -815,7 +815,7 @@ func (w writerAdapter) ReplaceHostKeyPin(id, fingerprint string, force bool, sou
 				return &webui.ServerFormError{Message: fieldErr.Page}
 			}
 			if errors.Is(err, store.ErrPinExists) {
-				return &webui.ServerFormError{Message: "这台服务器条目已有主机密钥锚，请刷新页面核对现有锚后再覆盖。"}
+				return &webui.ServerFormError{Message: "这台服务器条目已有服务器身份，请刷新页面核对现有身份后再覆盖。"}
 			}
 			return err
 		}

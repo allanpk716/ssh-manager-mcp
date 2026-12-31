@@ -252,6 +252,9 @@ type SnapshotProject struct {
 	Status      string `json:"status"` // models.ProjectStatus string value
 	CreatedAt   int64  `json:"created_at"`
 	UpdatedAt   int64  `json:"updated_at"`
+	// PairGenerated 标记项目由电脑加入中心机时自动生成。只在完整备份里写入；
+	// 旧备份没有这个字段，导入时按项目名前缀判断。
+	PairGenerated *bool `json:"pair_generated,omitempty"`
 }
 
 type SnapshotHostKey struct {
@@ -570,13 +573,13 @@ func (s *Store) ExportSnapshot() (*Snapshot, error) {
 	}
 
 	// projects — RAW SQL for token_hash/salt (ListProjects/GetProject omit them)
-	rj, err := s.db.Query(`SELECT id,name,token_hash,token_salt,token_prefix,COALESCE(profile_id,''),status,created_at,updated_at FROM projects ORDER BY id`)
+	rj, err := s.db.Query(`SELECT id,name,token_hash,token_salt,token_prefix,COALESCE(profile_id,''),status,pair_generated,created_at,updated_at FROM projects ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	for rj.Next() {
 		var p SnapshotProject
-		if err := rj.Scan(&p.ID, &p.Name, &p.TokenHash, &p.TokenSalt, &p.TokenPrefix, &p.ProfileID, &p.Status, &p.CreatedAt, &p.UpdatedAt); err != nil {
+		if err := rj.Scan(&p.ID, &p.Name, &p.TokenHash, &p.TokenSalt, &p.TokenPrefix, &p.ProfileID, &p.Status, &p.PairGenerated, &p.CreatedAt, &p.UpdatedAt); err != nil {
 			rj.Close()
 			return nil, err
 		}
@@ -1538,10 +1541,14 @@ func (s *Store) importSnapshot(snap *Snapshot, ownerImport bool) error {
 
 	// 5. projects — hash/salt/prefix VERBATIM (original plaintext token keeps validating)
 	for _, p := range snap.Projects {
+		pairGenerated := strings.HasPrefix(p.Name, pairProjectPrefix)
+		if p.PairGenerated != nil {
+			pairGenerated = *p.PairGenerated
+		}
 		// 空的 profile 绑定（profile 删除后留下的已吊销项目令牌）按
 		// NULL 落库；空字符串过不了外部键。
-		if _, err := tx.Exec(`INSERT INTO projects(id,name,token_hash,token_salt,token_prefix,profile_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-			p.ID, p.Name, p.TokenHash, p.TokenSalt, p.TokenPrefix, nullableString(p.ProfileID), p.Status, p.CreatedAt, p.UpdatedAt); err != nil {
+		if _, err := tx.Exec(`INSERT INTO projects(id,name,token_hash,token_salt,token_prefix,profile_id,status,pair_generated,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			p.ID, p.Name, p.TokenHash, p.TokenSalt, p.TokenPrefix, nullableString(p.ProfileID), p.Status, pairGenerated, p.CreatedAt, p.UpdatedAt); err != nil {
 			return fmt.Errorf("insert project %s: %w", p.ID, err)
 		}
 	}

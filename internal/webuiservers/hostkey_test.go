@@ -140,6 +140,7 @@ func TestServerDetailOverwritesAndClearsHostKeyAnchor(t *testing.T) {
 	for _, want := range []string{
 		"/ui/servers/" + rootID + "/hostkey-pin", "覆盖主机密钥指纹",
 		"/ui/servers/" + rootID + "/hostkey-clear", "确认删除主机密钥指纹",
+		"服务器重装过？重新确认它的身份",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("详情页应提供主机密钥锚覆盖与删除表单 %q：\n%s", want, page)
@@ -148,7 +149,7 @@ func TestServerDetailOverwritesAndClearsHostKeyAnchor(t *testing.T) {
 
 	unconfirmed := hostKeyPost(t, handler, cookie, "/ui/servers/"+rootID+"/hostkey-clear", hostKeyForm(csrf))
 	unconfirmedBody := authorizationBody(t, unconfirmed)
-	if unconfirmed.StatusCode != http.StatusBadRequest || !strings.Contains(unconfirmedBody, "请先勾选确认删除主机密钥锚") {
+	if unconfirmed.StatusCode != http.StatusBadRequest || !strings.Contains(unconfirmedBody, "请先勾选确认删除服务器身份") {
 		t.Fatalf("未确认的删除应被拒绝，状态码=%d：\n%s", unconfirmed.StatusCode, unconfirmedBody)
 	}
 	if pin, err := st.GetEntryPinMeta(rootID); err != nil || pin == nil {
@@ -172,7 +173,7 @@ func TestServerDetailOverwritesAndClearsHostKeyAnchor(t *testing.T) {
 		t.Fatalf("覆盖锚后应回到详情页，状态码=%d 跳转=%q", overwritten.StatusCode, overwritten.Header.Get("Location"))
 	}
 	result := hostKeyPage(t, handler, cookie, overwritten.Header.Get("Location"))
-	for _, want := range []string{"已覆盖主机密钥锚。", newAnchor.fingerprint, "手工锚定"} {
+	for _, want := range []string{"已覆盖服务器身份。", newAnchor.fingerprint, "服务器身份指纹"} {
 		if !strings.Contains(result, want) {
 			t.Fatalf("覆盖后的详情页缺少 %q：\n%s", want, result)
 		}
@@ -200,7 +201,7 @@ func TestServerDetailOverwritesAndClearsHostKeyAnchor(t *testing.T) {
 		t.Fatalf("删除锚后应回到详情页，状态码=%d 跳转=%q", cleared.StatusCode, cleared.Header.Get("Location"))
 	}
 	clearedPage := hostKeyPage(t, handler, cookie, cleared.Header.Get("Location"))
-	for _, want := range []string{"已删除主机密钥锚。", "尚未锚定"} {
+	for _, want := range []string{"已删除服务器身份。", "还没有记录"} {
 		if !strings.Contains(clearedPage, want) {
 			t.Fatalf("删除后的详情页缺少 %q：\n%s", want, clearedPage)
 		}
@@ -220,7 +221,7 @@ func TestServerDetailOverwritesAndClearsHostKeyAnchor(t *testing.T) {
 		hostKeyForm(csrf, [2]string{"fingerprint", oldAnchor.fingerprint}))
 	createdBody := authorizationBody(t, created)
 	if created.StatusCode != http.StatusBadRequest ||
-		!strings.Contains(createdBody, "条目尚无主机密钥锚，不能覆盖") {
+		!strings.Contains(createdBody, "条目还没有服务器身份，不能覆盖") {
 		t.Fatalf("尚无锚时不应提供首次锚定入口，状态码=%d：\n%s", created.StatusCode, createdBody)
 	}
 	if rows = hostKeyAuditRows(t, st, "pin-manual"); len(rows) != 1 {
@@ -248,8 +249,13 @@ func TestServerDetailShowsOwnHostKeyAnchor(t *testing.T) {
 
 	rootPage := hostKeyPage(t, handler, cookie, "/ui/servers/"+rootID)
 	for _, want := range []string{
-		"主机密钥指纹", rootAnchor.fingerprint, "主机密钥算法", rootAnchor.key.Type(),
-		"首次信任", "学到指纹的地址", "192.0.2.10:22", "记录时间",
+		"服务器身份与技术信息",
+		"第一次连接时会记下这台服务器的身份。以后身份对不上就拒绝连接，防止连到冒充的机器。",
+		"系统类型", "Linux 或 macOS",
+		"服务器身份指纹", rootAnchor.fingerprint,
+		"指纹算法", rootAnchor.key.Type(),
+		"第一次确认身份时用的地址", "192.0.2.10:22",
+		"确认时间",
 	} {
 		if !strings.Contains(rootPage, want) {
 			t.Fatalf("root 条目详情页主机密钥锚信息缺少 %q：\n%s", want, rootPage)
@@ -270,15 +276,15 @@ func TestServerDetailShowsOwnHostKeyAnchor(t *testing.T) {
 	}
 
 	barePage := hostKeyPage(t, handler, cookie, "/ui/servers/"+bareID)
-	if !strings.Contains(barePage, "尚未锚定") {
-		t.Fatalf("尚无锚的条目必须明确显示尚未锚定：\n%s", barePage)
+	if !strings.Contains(barePage, "还没有记录") {
+		t.Fatalf("尚无身份的条目必须明确显示还没有记录：\n%s", barePage)
 	}
 	if strings.Contains(barePage, rootAnchor.fingerprint) {
 		t.Fatalf("尚无锚的条目不得显示兄弟条目的锚：\n%s", barePage)
 	}
-	if !strings.Contains(barePage, "尚未锚定。首次信任或锚定转发") ||
+	if !strings.Contains(barePage, "还没有记录。第一次连接时会自动记下") ||
 		strings.Contains(barePage, "首次连接即信任") {
-		t.Fatalf("尚无锚的说明必须使用领域词「首次信任」：\n%s", barePage)
+		t.Fatalf("尚无身份的说明必须说明第一次连接时会自动记下：\n%s", barePage)
 	}
 	for _, forbidden := range []string{"锚定主机密钥", "hostkey-pin"} {
 		if strings.Contains(barePage, forbidden) {
@@ -459,10 +465,11 @@ func TestClientServerDetailShowsReadOnlyHostKeyAnchorArea(t *testing.T) {
 	}
 	page := hostKeyPage(t, handler, cookies[0], "/ui/servers/srv-web")
 	for _, want := range []string{
-		"主机密钥指纹", "SHA256:" + strings.Repeat("a", 43), "主机密钥算法",
-		store.PinUndeterminedKeyAlgorithm, "首次信任",
-		"office-laptop", "192.0.2.10:22", "锚定时间",
-		"仅显示本地资料中的主机密钥锚，修改请到中心机。",
+		"服务器身份指纹", "SHA256:" + strings.Repeat("a", 43), "指纹算法",
+		store.PinUndeterminedKeyAlgorithm,
+		"由哪台电脑确认的", "office-laptop",
+		"第一次确认身份时用的地址", "192.0.2.10:22", "确认时间",
+		"仅显示本地资料中的服务器身份，修改请到中心机。",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("客户端详情页缺少只读主机密钥锚信息 %q：\n%s", want, page)

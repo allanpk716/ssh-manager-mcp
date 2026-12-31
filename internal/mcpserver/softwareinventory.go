@@ -69,19 +69,23 @@ func (failClosedSoftwareInventoryQuerier) QuerySoftwareInventory(
 	return softwareinventory.QueryResult{}, errSoftwareInventoryNotWired
 }
 
-// localSoftwareInventoryQuerier 在权威端或单机的 vault 上按 profile 查询。
+// localSoftwareInventoryQuerier 在权威端或单机的加密存储上按当前权限分组查询。
 type localSoftwareInventoryQuerier struct {
 	storeFn   func() *store.Store
-	profileID string
+	projectID string
 }
 
 func (q localSoftwareInventoryQuerier) QuerySoftwareInventory(
 	in QuerySoftwareInventoryInput,
 ) (softwareinventory.QueryResult, error) {
 	st := q.storeFn()
-	granted, err := st.ServersForProfile(q.profileID)
+	profileID, err := sessionProfileID(st, q.projectID)
 	if err != nil {
-		return softwareinventory.QueryResult{}, fmt.Errorf("读取 profile 授权失败: %w", err)
+		return softwareinventory.QueryResult{}, err
+	}
+	granted, err := st.ServersForProfile(profileID)
+	if err != nil {
+		return softwareinventory.QueryResult{}, fmt.Errorf("读取当前权限分组的服务器授权失败: %w", err)
 	}
 	result, err := softwareinventory.New(st).Query(softwareinventory.QueryOptions{
 		Device:                in.Device,
@@ -97,10 +101,10 @@ func (q localSoftwareInventoryQuerier) QuerySoftwareInventory(
 	if err != nil {
 		return softwareinventory.QueryResult{}, err
 	}
-	if profile, profileErr := st.GetProfile(q.profileID); profileErr == nil && profile != nil && profile.Name != "" {
+	if profile, profileErr := st.GetProfile(profileID); profileErr == nil && profile != nil && profile.Name != "" {
 		result.ProfileName = profile.Name
 	} else {
-		result.ProfileName = q.profileID
+		result.ProfileName = profileID
 	}
 	return result, nil
 }
@@ -113,11 +117,11 @@ func registerSoftwareInventoryTool(
 	busy *BusyTracker,
 	storeFn func() *store.Store,
 	hkFn func() sshbroker.HostKeyStore,
-	profileID string,
+	projectID string,
 	inventory SoftwareInventoryQuerier,
 ) {
 	if inventory == nil {
-		inventory = localSoftwareInventoryQuerier{storeFn: storeFn, profileID: profileID}
+		inventory = localSoftwareInventoryQuerier{storeFn: storeFn, projectID: projectID}
 	}
 	addTrackedTool(srv, busy, storeFn, hkFn,
 		&mcp.Tool{

@@ -72,7 +72,7 @@ func (s *stubServerStore) ServerDetail(_ string, identifier string) (*ServerDeta
 }
 
 // TestServerDetailShowsReverseReadGroups 校验详情页三组反向授权、空状态与
-// 同设备共享存储提示；页面只显示名字和备注，不显示机密项值。
+// 同设备共享存储提示；页面只显示名字和备注，不显示密码或密钥内容。
 func TestServerDetailShowsReverseReadGroups(t *testing.T) {
 	store := newStubServerStore()
 	store.details["srv-fine"].Secrets = []ServerDetailSecret{{
@@ -122,7 +122,7 @@ func TestServerDetailShowsReverseReadGroups(t *testing.T) {
 
 	page := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
-		"机密项", "API_TOKEN", "接口令牌", "环境变量",
+		"密码与密钥", "API_TOKEN", "接口令牌", "环境变量",
 		"共享存储", "datasets", "NAS", "/mnt/sshmgr/datasets",
 		"权限分组", "运维",
 	} {
@@ -131,19 +131,19 @@ func TestServerDetailShowsReverseReadGroups(t *testing.T) {
 		}
 	}
 	if strings.Contains(page, "ordinary-secret-value") {
-		t.Fatalf("服务器详情页不得显示机密项值：\n%s", page)
+		t.Fatalf("服务器详情页不得显示密码或密钥内容：\n%s", page)
 	}
 	if strings.Count(page, `name="cell__secret-dataset__srv-fine"`) != 1 {
-		t.Fatalf("同一密码机密项只应提交一个勾选框：\n%s", page)
+		t.Fatalf("同一密码对应的密码与密钥只应提交一个勾选框：\n%s", page)
 	}
-	if !strings.Contains(page, "共用同一个挂载密码机密项") ||
+	if !strings.Contains(page, "共用同一个挂载密码") ||
 		!strings.Contains(page, "models") || !strings.Contains(page, "NAS-B") ||
 		!strings.Contains(page, "/mnt/sshmgr/models") {
-		t.Fatalf("同一个密码机密项驱动的共享存储应逐项展示并说明一起变化：\n%s", page)
+		t.Fatalf("同一个挂载密码驱动的共享存储应逐项展示并说明一起变化：\n%s", page)
 	}
 
 	empty := serversGet(t, handler, cookie, "/ui/servers/srv-bare")
-	for _, want := range []string{"暂无可写入的机密项", "暂无可挂载的共享存储", "还没有权限分组"} {
+	for _, want := range []string{"暂无可写入的密码与密钥", "暂无可挂载的共享存储", "还没有权限分组"} {
 		if !strings.Contains(empty, want) {
 			t.Fatalf("服务器详情页空状态缺少 %q：\n%s", want, empty)
 		}
@@ -177,28 +177,28 @@ func TestServerDetailShowsReadOnlyDeliveryRecords(t *testing.T) {
 
 	page := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
 	for _, want := range []string{
-		"下发记录", "/etc/app/config.yml", "OLD_TOKEN", "引用的机密项已删除",
+		"写入记录", "/etc/app/config.yml", "OLD_TOKEN", "引用的密码或密钥已删除",
 		"写入时间", "office-laptop", "agent-a", "<details", "模板原文",
 		"token: {{sshmgr-secret:OLD_TOKEN}}", strings.Repeat("5", 64), "值版本号", "OLD_TOKEN：2",
 	} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("服务器详情页下发记录缺少 %q：\n%s", want, page)
+			t.Fatalf("服务器详情页写入记录缺少 %q：\n%s", want, page)
 		}
 	}
-	for _, forbidden := range []string{"编辑下发记录", "删除下发记录", "清理下发记录"} {
+	for _, forbidden := range []string{"编辑写入记录", "删除写入记录", "清理写入记录"} {
 		if strings.Contains(page, forbidden) {
-			t.Fatalf("下发记录组必须只读，页面不得包含 %q：\n%s", forbidden, page)
+			t.Fatalf("写入记录组必须只读，页面不得包含 %q：\n%s", forbidden, page)
 		}
 	}
 
 	empty := serversGet(t, handler, cookie, "/ui/servers/srv-bare")
-	if !strings.Contains(empty, "暂无写到这台服务器的下发记录。") {
-		t.Fatalf("服务器详情页下发记录空状态不明确：\n%s", empty)
+	if !strings.Contains(empty, "暂无写到这台服务器的写入记录。") {
+		t.Fatalf("服务器详情页写入记录空状态不明确：\n%s", empty)
 	}
 
 	clientHandler, clientCookie := newServersTestHandler(t, RoleClient, store, &stubServerWriter{})
 	clientPage := serversGet(t, clientHandler, clientCookie, "/ui/servers/srv-fine")
-	for _, forbidden := range []string{"下发记录", "预览机密项授权变更"} {
+	for _, forbidden := range []string{"写入记录", "看看改了什么"} {
 		if strings.Contains(clientPage, forbidden) {
 			t.Fatalf("电脑服务器详情不得显示 %q：\n%s", forbidden, clientPage)
 		}
@@ -486,7 +486,7 @@ func TestServersListFilterAndDetail(t *testing.T) {
 	}
 
 	detail := serversGet(t, h, cookie, "/ui/servers/srv-fine")
-	for _, want := range []string{"fine", "root@192.0.2.10:22", "密码", "已设置", "完整角色", "gpu", "告诉 AI 助手真实地址"} {
+	for _, want := range []string{"fine", "root@192.0.2.10:22", "密码", "已保存", "完整角色", "gpu", "能看到"} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("详情页缺少 %q：\n%s", want, detail)
 		}
@@ -588,7 +588,7 @@ func TestServersDeletePreviewConfirmAndCSRF(t *testing.T) {
 	preview := serversGet(t, h, cookie, "/ui/servers/srv-fine/delete")
 	for _, want := range []string{
 		"fine", "设备保留", "运维", "deploy_note", "登录凭据（密码）", "仍被 1 台服务器引用",
-		"会随之删除的下发记录", "fine：/etc/app/token.yml", "API_TOKEN", "确认删除",
+		"会随之删除的写入记录", "fine：/etc/app/token.yml", "API_TOKEN", "确认删除",
 	} {
 		if !strings.Contains(preview, want) {
 			t.Fatalf("删除预览缺少 %q：\n%s", want, preview)

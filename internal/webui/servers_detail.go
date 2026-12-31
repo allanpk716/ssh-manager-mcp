@@ -98,6 +98,10 @@ type serverDetailAddressRow struct {
 	TypeLabel        string
 	Address          string
 	RangeSuggestions []serverDetailAddressSuggestion
+	// HideInAddressCard 表示这是「其他地址」的兜底行，但同一个地址已经登记在
+	// 某个网络成员里；只读地址卡片不再重复展示这一行，编辑弹层仍保留它以便
+	// 提交时保留主地址。
+	HideInAddressCard bool
 }
 
 // serverDetailAddressSuggestion 是按登记网段算出的一个候选网络；只用于
@@ -157,7 +161,7 @@ type serverDetailSoftwareView struct {
 	Status     SoftwareInventoryStatus
 }
 
-// serverDetailSecretRow 是授权块里一个机密项的完整展示行。
+// serverDetailSecretRow 是授权块里一个密码与密钥的完整展示行。
 type serverDetailSecretRow struct {
 	ServerDetailSecretChoice
 	LatestDeliveryPath string
@@ -249,9 +253,9 @@ func (h *handler) handleServerDetail(w http.ResponseWriter, r *http.Request, id 
 	notice, noticeKind := serverDetailNotice(r, detail.DeviceName)
 	switch r.URL.Query().Get("hostkey") {
 	case "updated":
-		notice, noticeKind = "已覆盖主机密钥锚。", "success"
+		notice, noticeKind = "已覆盖服务器身份。", "success"
 	case "cleared":
-		notice, noticeKind = "已删除主机密钥锚。", "success"
+		notice, noticeKind = "已删除服务器身份。", "success"
 	}
 	options := serverDetailRenderOptions{status: http.StatusOK, notice: notice, noticeKind: noticeKind}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -545,10 +549,12 @@ func (h *handler) serverDetailTopologyView(
 		}
 		return suggestions
 	}
+	registeredAddresses := make(map[string]bool)
 	for _, membership := range data.Memberships {
 		if membership.DeviceID != device.ID {
 			continue
 		}
+		registeredAddresses[strings.ToLower(strings.TrimSpace(membership.Address))] = true
 		network := networkByID[membership.NetworkID]
 		view.Addresses = append(view.Addresses, serverDetailAddressRow{
 			NetworkName: network.Name, NetworkValue: network.Name,
@@ -557,11 +563,13 @@ func (h *handler) serverDetailTopologyView(
 		})
 	}
 	if detail.Host != "" {
-		view.Addresses = append(view.Addresses, serverDetailAddressRow{
+		otherRow := serverDetailAddressRow{
 			NetworkName: "其他（公网或未登记网络）", NetworkValue: ServerAddressNetworkOther,
 			TypeLabel: "其他地址", Address: detail.Host,
 			RangeSuggestions: rangeSuggestions(detail.Host, ServerAddressNetworkOther),
-		})
+		}
+		otherRow.HideInAddressCard = registeredAddresses[strings.ToLower(strings.TrimSpace(detail.Host))]
+		view.Addresses = append(view.Addresses, otherRow)
 	}
 	for _, network := range data.Networks {
 		view.AvailableNetworks = append(view.AvailableNetworks, serverDetailDeviceOption{
@@ -637,7 +645,7 @@ func (h *handler) serverDetailSoftwareView(r *http.Request, detail *ServerDetail
 	return view
 }
 
-// serverDetailSecretRows 把机密项选择与最近写入记录拼成展示行；电脑没
+// serverDetailSecretRows 把密码与密钥选择与最近写入记录拼成展示行；电脑没
 // 有选择数据时按已授权的只读清单展示。
 func serverDetailSecretRows(detail *ServerDetailView) []serverDetailSecretRow {
 	choices := detail.SecretChoices
@@ -661,7 +669,7 @@ func serverDetailSecretRows(detail *ServerDetailView) []serverDetailSecretRow {
 	return rows
 }
 
-// latestDeliveryBySecret 返回每个机密项最近一次写到这台服务器的文件。
+// latestDeliveryBySecret 返回每个密码与密钥最近一次写到这台服务器的文件。
 func latestDeliveryBySecret(records []SecretDeliveryRecordRow) map[string]SecretDeliveryRecordRow {
 	latest := map[string]SecretDeliveryRecordRow{}
 	for _, record := range records {

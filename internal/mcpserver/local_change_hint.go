@@ -11,12 +11,13 @@ import (
 	"ssh-manager-mcp/internal/store"
 )
 
-// localVaultChangeHints 在单机部署的每次工具调用后读取本地 vault 的快照
-// 修订号。第一次调用只保存当前 profile 的快照基线；之后修订号变化时重新
-// 导出同一 profile 的快照，并复用多机路径的同一个比较环节生成变更提示。
+// localVaultChangeHints 在单机部署的每次工具调用后读取本地加密存储的快照
+// 修订号。第一次调用只保存当前权限分组的快照基线；之后修订号变化时重新
+// 读取项目当前绑定的分组并导出该分组的快照，复用多机路径的同一个比较环
+// 节生成变更提示。
 type localVaultChangeHints struct {
 	store     *store.Store
-	profileID string
+	projectID string
 	changes   *snapshotdiff.Comparer
 
 	mu       sync.Mutex
@@ -46,7 +47,12 @@ func (h *localVaultChangeHints) notices() []string {
 	// 同样的变更提示。存储层用这个布尔参数表示客户端已声明版本,对当前
 	// 程序来说等价于导出时带上机密项。
 	const includeSecrets = true
-	snapshot, err := h.store.ExportSnapshotForProfile(h.profileID, includeSecrets, "")
+	profileID, err := sessionProfileID(h.store, h.projectID)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "sshmgr: read local vault permission group (skipping change hints): %v\n", err)
+		return nil
+	}
+	snapshot, err := h.store.ExportSnapshotForProfile(profileID, includeSecrets, "")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sshmgr: export local vault snapshot (skipping change hints): %v\n", err)
 		return nil
@@ -73,13 +79,13 @@ func effectiveSnapshotComparer(changes *snapshotdiff.Comparer) *snapshotdiff.Com
 	return changes
 }
 
-// newLocalVaultServer 构造直接读取本地 vault 的单机工具面，并只挂本地
+// newLocalVaultServer 构造直接读取本地加密存储的单机工具面，并只挂本地
 // 变更提示这一个提示来源。这里不启动快照轮询定时器。
-func newLocalVaultServer(st *store.Store, profileID, projectID string) (*mcp.Server, *TunnelManager, *TaskManager, error) {
-	hints := &localVaultChangeHints{store: st, profileID: profileID, changes: snapshotdiff.Default()}
+func newLocalVaultServer(st *store.Store, projectID string) (*mcp.Server, *TunnelManager, *TaskManager, error) {
+	hints := &localVaultChangeHints{store: st, projectID: projectID, changes: snapshotdiff.Default()}
 	return NewServerFromSourceWithHints(
 		func() *store.Store { return st },
-		profileID,
+		"",
 		projectID,
 		nil,
 		nil,

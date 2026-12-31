@@ -42,7 +42,7 @@ func seedSnap(t *testing.T, n int) (*store.Snapshot, string, string) {
 	return snap, token, pid
 }
 
-func newHolder(t *testing.T, snap *store.Snapshot, token, profileID string,
+func newHolder(t *testing.T, snap *store.Snapshot, token string,
 	reload func() (*store.Snapshot, bool, error)) *cacheStoreHolder {
 	t.Helper()
 	af, err := os.OpenFile(filepath.Join(t.TempDir(), "audit.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -50,7 +50,7 @@ func newHolder(t *testing.T, snap *store.Snapshot, token, profileID string,
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { af.Close() })
-	h := &cacheStoreHolder{reload: reload, token: token, auditFile: af, profileID: profileID}
+	h := &cacheStoreHolder{reload: reload, token: token, auditFile: af}
 	temporary, _, err := hydrateCacheStore(token, snap, af, "")
 	if err != nil {
 		t.Fatal(err)
@@ -128,24 +128,19 @@ func serverCount(t *testing.T, st *store.Store, pid string) int {
 }
 
 func TestHolder_NoChange_SameStorePointer(t *testing.T) {
-	snap, token, pid := seedSnap(t, 1)
-	h := newHolder(t, snap, token, pid, func() (*store.Snapshot, bool, error) { return nil, false, nil })
+	snap, token, _ := seedSnap(t, 1)
+	h := newHolder(t, snap, token, func() (*store.Snapshot, bool, error) { return nil, false, nil })
 	a, b, c := h.Current(), h.Current(), h.Current()
 	if a != b || b != c {
 		t.Fatal("unchanged reload must keep the same store pointer")
 	}
 }
 
-// TestHolder_ProductionConstruction_SetsProfileIDAndSwaps pins the CONSTRUCTION
+// TestHolder_ProductionConstruction_SwapsStore pins the CONSTRUCTION
 // SEAM: the holder is built through newCacheStoreHolderFromSnapshot — the exact
 // helper RunStdioCache uses — NOT through this file's hand-built newHolder.
-// Every other holder test passes profileID manually, so a regression that drops
-// the assignment in the production path would sail through them; here the
-// assignment is part of the shared constructor and a genuine same-profile change
-// MUST swap the store. This is the test that would have caught hot reload being
-// silently disabled in production (profileID == "" makes Current()'s drift guard
-// reject every change).
-func TestHolder_ProductionConstruction_SetsProfileIDAndSwaps(t *testing.T) {
+// path and a genuine change MUST swap the store.
+func TestHolder_ProductionConstruction_SwapsStore(t *testing.T) {
 	snap1, token, pid := seedSnap(t, 1)
 	snap2, _, _ := seedSnap(t, 2)
 	grafted := graftExtraServer(snap1, snap2, pid)
@@ -171,21 +166,17 @@ func TestHolder_ProductionConstruction_SetsProfileIDAndSwaps(t *testing.T) {
 	}
 	t.Cleanup(h.cleanup)
 
-	// (a) the drift-guard baseline must be pinned to the verified project's profile
-	if h.profileID != project.ProfileID {
-		t.Fatalf("h.profileID = %q, want verified project's %q", h.profileID, project.ProfileID)
+	if project.ProfileID != pid {
+		t.Fatalf("verified project profile = %q, want seed profile %q", project.ProfileID, pid)
 	}
-	if h.profileID != pid {
-		t.Fatalf("h.profileID = %q, want seed profile %q", h.profileID, pid)
-	}
-	// (b) a genuine same-profile change must swap the store (drift guard accepts)
+	// A genuine change must swap the store.
 	old := h.Current()
 	if got := serverCount(t, old, pid); got != 1 {
 		t.Fatalf("initial: %d servers, want 1", got)
 	}
 	cur := h.Current()
 	if cur == old {
-		t.Fatal("production-constructed holder must hot-reload a same-profile change (profileID unset would silently disable it)")
+		t.Fatal("production-constructed holder must hot-reload a change")
 	}
 	if got := serverCount(t, cur, pid); got != 2 {
 		t.Fatalf("after swap: %d servers, want 2", got)
@@ -200,7 +191,7 @@ func TestHolder_Changed_SwapsAndOldStaysUsable(t *testing.T) {
 	// fire the change on the SECOND reload consult: the first Current() call
 	// (old := h.Current()) is the pre-change baseline, the second one swaps.
 	calls := 0
-	h := newHolder(t, snap1, token, pid, func() (*store.Snapshot, bool, error) {
+	h := newHolder(t, snap1, token, func() (*store.Snapshot, bool, error) {
 		calls++
 		if calls == 2 {
 			return grafted, true, nil
@@ -225,9 +216,9 @@ func TestHolder_Changed_SwapsAndOldStaysUsable(t *testing.T) {
 }
 
 func TestHolder_ReloadErrorAndBadSnapshot_KeepOld(t *testing.T) {
-	snap, token, pid := seedSnap(t, 1)
+	snap, token, _ := seedSnap(t, 1)
 	// error path
-	h := newHolder(t, snap, token, pid, func() (*store.Snapshot, bool, error) {
+	h := newHolder(t, snap, token, func() (*store.Snapshot, bool, error) {
 		return nil, false, fmt.Errorf("stat failed")
 	})
 	old := h.Current()
@@ -237,7 +228,7 @@ func TestHolder_ReloadErrorAndBadSnapshot_KeepOld(t *testing.T) {
 	// revoked-token path: snapshot without the project → VerifyToken fails in hydrate
 	noProj := *snap
 	noProj.Projects = nil
-	h2 := newHolder(t, snap, token, pid, func() (*store.Snapshot, bool, error) {
+	h2 := newHolder(t, snap, token, func() (*store.Snapshot, bool, error) {
 		return &noProj, true, nil
 	})
 	old2 := h2.Current()
@@ -246,18 +237,32 @@ func TestHolder_ReloadErrorAndBadSnapshot_KeepOld(t *testing.T) {
 	}
 }
 
-func TestHolder_ProfileDrift_KeepsOld(t *testing.T) {
-	snap, token, pid := seedSnap(t, 1)
-	// same project/token but bound to a different profile id
+func TestHolder_ProfileChange_SwapsToNewStore(t *testing.T) {
+	snap, token, _ := seedSnap(t, 1)
+	// same project/token but bound to a different profile id with one granted server
 	drifted := *snap
 	drifted.Projects = append([]store.SnapshotProject{}, snap.Projects...)
 	drifted.Projects[0].ProfileID = "other-profile"
-	h := newHolder(t, snap, token, pid, func() (*store.Snapshot, bool, error) {
-		return &drifted, true, nil
+	otherProfile := store.SnapshotProfile{ID: "other-profile", Name: "other", CreatedAt: 1, UpdatedAt: 1}
+	drifted.Profiles = append(append([]store.SnapshotProfile{}, snap.Profiles...), otherProfile)
+	drifted.Grants = append([]store.SnapshotGrant{}, store.SnapshotGrant{
+		ProfileID: "other-profile", ServerID: snap.Servers[0].ID,
+	})
+	calls := 0
+	h := newHolder(t, snap, token, func() (*store.Snapshot, bool, error) {
+		calls++
+		if calls == 2 {
+			return &drifted, true, nil
+		}
+		return nil, false, nil
 	})
 	old := h.Current()
-	if h.Current() != old {
-		t.Fatal("profile drift must keep the old store")
+	cur := h.Current()
+	if cur == old {
+		t.Fatal("profile change must swap the store")
+	}
+	if got := serverCount(t, cur, "other-profile"); got != 1 {
+		t.Fatalf("new profile store has %d servers, want 1", got)
 	}
 }
 
@@ -268,7 +273,7 @@ func TestHolder_ConcurrentCurrent_RebuildsOnce(t *testing.T) {
 
 	var mu sync.Mutex
 	pending := true
-	h := newHolder(t, snap1, token, pid, func() (*store.Snapshot, bool, error) {
+	h := newHolder(t, snap1, token, func() (*store.Snapshot, bool, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if pending {

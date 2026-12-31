@@ -247,7 +247,7 @@ func newListSharesCheckFixture(t *testing.T) listSharesCheckFixture {
 		t.Fatal(err)
 	}
 
-	server, tunnels, tasks, err := NewServer(source, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, source, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +533,7 @@ func TestListSharesLiveCheckSkipsInvisibleServers(t *testing.T) {
 	}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(source, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, source, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,7 @@ func TestServerListBatchSelectionEntrances(t *testing.T) {
 		`data-server-more-button`, "更多 ⋯",
 		`data-server-more-drawer`, "更多批量操作",
 		`data-batch-button="profiles"`, `data-batch-button="secrets"`, `data-batch-button="shares"`,
-		"加入权限分组", "授权机密项", "授权共享存储",
+		"加入权限分组", "授权密码与密钥", "授权共享存储",
 		`data-server-batch-drawer`,
 		`value="srv-fine"`, `value="srv-bare"`,
 	} {

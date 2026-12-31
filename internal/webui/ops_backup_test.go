@@ -34,6 +34,8 @@ func opsBackupStatusFixture() OpsBackupStatus {
 		TaskProbed:           true,
 		TotalBackups:         3,
 		LatestBackup:         "vault-20260102-000000.sme",
+		LatestPath:           "/backups/vault-20260102-000000.sme",
+		LatestSize:           2048,
 		LatestTime:           time.Unix(1800000000, 0),
 		HasLatest:            true,
 		Verify: &OpsBackupVerifyState{
@@ -52,9 +54,10 @@ func TestOpsBackupPageRendersStatusAndActions(t *testing.T) {
 		t.Fatalf("单机应打开备份页，状态码=%d 页面：\n%s", resp.StatusCode, body)
 	}
 	for _, want := range []string{
-		`href="/ui/more/"`, `>更多<`, "/backups", "7", "/vault/backup.pass", "vault-20260102-000000.sme",
-		"已校验", `action="/ui/ops/backup/create"`, `action="/ui/ops/backup/verify"`,
-		`name="csrf_token"`, "立即备份", "校验最新备份", "计划任务", "已安装",
+		`href="/ui/more/"`, `>更多<`, "/backups/vault-20260102-000000.sme", "2.0 KB", "7",
+		"已检查，能用", `action="/ui/ops/backup/create"`, `action="/ui/ops/backup/verify"`,
+		`name="csrf_token"`, "立即备份", "检查最新备份能不能用", "定时备份", "已安装",
+		"sshmgr init --role standalone", "sshmgr import &lt;文件&gt;",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("备份页缺少 %q：\n%s", want, body)
@@ -74,7 +77,7 @@ func TestOpsBackupPageRendersAnomalySuggestions(t *testing.T) {
 		{
 			name:   "配置缺失",
 			status: OpsBackupStatus{ConfigPath: "/vault/backup.json", ConfigMissing: true, ConfigError: "file not found"},
-			wants:  []string{"尚未配置备份", "backup-config", "备份配置"},
+			wants:  []string{"第一次备份", "保存并立即备份"},
 		},
 		{
 			name: "配置有误",
@@ -82,7 +85,7 @@ func TestOpsBackupPageRendersAnomalySuggestions(t *testing.T) {
 				ConfigPath: "/vault/backup.json", ConfigDir: "/backups", ConfigKeep: 7,
 				ConfigPassphraseFile: "/vault/backup.pass", ConfigError: "not valid JSON",
 			},
-			wants: []string{"备份配置有误", "not valid JSON", "备份配置"},
+			wants: []string{"备份设置读不出来", "not valid JSON", "修改备份设置"},
 		},
 		{
 			name: "尚无备份",
@@ -90,7 +93,7 @@ func TestOpsBackupPageRendersAnomalySuggestions(t *testing.T) {
 				ConfigDir: "/backups", ConfigKeep: 7, ConfigPassphraseFile: "/vault/backup.pass",
 				TaskInstalled: true, TaskProbed: true,
 			},
-			wants: []string{"尚无备份", "立即备份"},
+			wants: []string{"还没有备份", "怎么恢复"},
 		},
 		{
 			name: "备份过期且计划任务未安装",
@@ -99,7 +102,7 @@ func TestOpsBackupPageRendersAnomalySuggestions(t *testing.T) {
 				TaskProbed: true, TotalBackups: 2, LatestBackup: "vault-20260101-000000.sme",
 				LatestTime: time.Unix(1800000000, 0), HasLatest: true, Stale: true,
 			},
-			wants: []string{"过期", "25 小时", "计划任务未安装", "检查计划任务"},
+			wants: []string{"超过 25 小时", "没有安装定时备份"},
 		},
 		{
 			name: "最新备份尚未校验",
@@ -109,7 +112,7 @@ func TestOpsBackupPageRendersAnomalySuggestions(t *testing.T) {
 				LatestBackup: "vault-20260102-000000.sme", LatestTime: time.Unix(1800000000, 0),
 				HasLatest: true,
 			},
-			wants: []string{"最新备份尚未校验", "校验最新备份"},
+			wants: []string{"还没有检查", "检查最新备份能不能用"},
 		},
 		{
 			name: "最新备份无法解密",
@@ -123,7 +126,7 @@ func TestOpsBackupPageRendersAnomalySuggestions(t *testing.T) {
 					At: time.Unix(1800000600, 0),
 				},
 			},
-			wants: []string{"最新备份无法解密或已损坏", "口令不符", "重新备份"},
+			wants: []string{"最新备份检查失败", "口令不符", "重新备份"},
 		},
 		{
 			name: "文件不完整",
@@ -190,7 +193,7 @@ func TestOpsBackupCreateAndVerifyActions(t *testing.T) {
 	}
 	page = doGetWithCookie(t, handler, cookie, "/ui/ops/backup")
 	pageBody = readResponseBody(t, page)
-	if !strings.Contains(pageBody, "已校验") || !strings.Contains(pageBody, "vault-20260304-000000.sme") {
+	if !strings.Contains(pageBody, "已检查") || !strings.Contains(pageBody, "vault-20260304-000000.sme") {
 		t.Fatalf("校验后的页面应显示成功提示：\n%s", pageBody)
 	}
 }
@@ -206,7 +209,7 @@ func TestOpsBackupActionFailuresRenderFlash(t *testing.T) {
 			name:   "备份失败",
 			target: "/ui/ops/backup/create",
 			ops:    &stubOpsStore{createErr: errTest{"marker missing"}},
-			want:   "立即备份失败",
+			want:   "备份失败。",
 		},
 		{
 			name:   "备份被跳过",
@@ -218,7 +221,7 @@ func TestOpsBackupActionFailuresRenderFlash(t *testing.T) {
 			name:   "校验失败",
 			target: "/ui/ops/backup/verify",
 			ops:    &stubOpsStore{verifyErr: errTest{"decrypt failed"}},
-			want:   "校验失败",
+			want:   "检查失败。",
 		},
 	}
 	for _, tc := range cases {
@@ -234,6 +237,9 @@ func TestOpsBackupActionFailuresRenderFlash(t *testing.T) {
 			body := readResponseBody(t, page)
 			if !strings.Contains(body, tc.want) {
 				t.Fatalf("%s 的页面应显示 %q：\n%s", tc.name, tc.want, body)
+			}
+			if tc.name != "备份被跳过" && !strings.Contains(body, `<details class="tech-details"><summary>技术细节</summary><pre>`) {
+				t.Fatalf("%s 的页面应保留折叠技术细节：\n%s", tc.name, body)
 			}
 		})
 	}

@@ -720,7 +720,7 @@ func seedNetworkDriveVault(t *testing.T, setup func(*networkDriveSeedSetup)) net
 		t.Fatal(err)
 	}
 
-	serverFace, tunnels, tasks, err := NewServer(st, profileID, "project-test")
+	serverFace, tunnels, tasks, err := newServerWithProject(t, st, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}

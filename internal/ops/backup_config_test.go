@@ -5,12 +5,156 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/vaultio"
 )
+
+func TestManagerSetupBackupConfigCreatesPrivateFilesAndAudit(t *testing.T) {
+	m, st, root := newBackupTestManager(t)
+	backupDir := filepath.Join(root, "backups")
+
+	config, err := m.SetupBackupConfig(BackupConfig{Dir: backupDir, Keep: 7}, []byte("correct-passphrase"), WebUISource("192.0.2.23"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	passFile := filepath.Join(root, "backup.pass")
+	if config.Dir != backupDir || config.Keep != 7 || config.PassphraseFile != passFile {
+		t.Fatalf("设置后的备份配置不符：%+v", config)
+	}
+	if content, err := os.ReadFile(passFile); err != nil || string(content) != "correct-passphrase" {
+		t.Fatalf("口令文件内容不符：content=%q err=%v", content, err)
+	}
+	assertOwnerOnlyFile(t, passFile)
+	assertOwnerOnlyFile(t, filepath.Join(backupDir, backupMarkerName))
+	info, err := os.Stat(backupDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+		t.Fatalf("备份目录权限应为本人可读写执行：%v", info.Mode().Perm())
+	}
+	got, _, err := m.ReadBackupConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != config {
+		t.Fatalf("保存后的配置不符：%+v", got)
+	}
+	rows, err := st.AuditRows(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Action != "backup.config" || rows[0].Source != store.AuditSourceWebUI ||
+		rows[0].SourceIP != "192.0.2.23" || strings.Contains(rows[0].Command, "correct-passphrase") {
+		t.Fatalf("设置备份的审计行不符：%+v", rows)
+	}
+}
+
+func TestManagerSetupBackupConfigRejectsUnwritableDirectory(t *testing.T) {
+	if runtime.GOOS != "windows" && os.Geteuid() == 0 {
+		t.Skip("root 用户不受目录写权限位限制")
+	}
+	m, _, root := newBackupTestManager(t)
+	backupDir := filepath.Join(root, "backups")
+	if err := os.MkdirAll(backupDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(backupDir, 0o700) })
+
+	_, err := m.SetupBackupConfig(BackupConfig{Dir: backupDir, Keep: 7}, []byte("correct-passphrase"), CLISource())
+	if err == nil || BackupConfigErrorField(err) != "dir" {
+		t.Fatalf("不可写目录应标明 dir 字段：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "backup.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("失败后不应写入配置：%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "backup.pass")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("失败后不应留下口令文件：%v", err)
+	}
+}
+
+func TestManagerSetupBackupConfigChangingPassphraseKeepsOldBackupReadable(t *testing.T) {
+	m, _, root := newBackupTestManager(t)
+	backupDir := filepath.Join(root, "backups")
+	config, err := m.SetupBackupConfig(BackupConfig{Dir: backupDir, Keep: 7}, []byte("old-passphrase"), CLISource())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.CreateBackup(CLISource()); err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return time.Unix(1800000000, 0) }
+
+	_, err = m.SetupBackupConfig(BackupConfig{Dir: backupDir, Keep: 7}, []byte("new-passphrase"), CLISource())
+	if err == nil || BackupConfigErrorField(err) != "passphrase_file" {
+		t.Fatalf("旧备份解不开新密码时应拒绝修改：%v", err)
+	}
+	got, _, err := m.ReadBackupConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != config {
+		t.Fatalf("拒绝后不应改写原配置：%+v", got)
+	}
+	newPassFiles, err := filepath.Glob(filepath.Join(root, "backup-*.pass"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newPassFiles) != 0 {
+		t.Fatalf("拒绝后不应留下未生效的新密码文件：%v", newPassFiles)
+	}
+}
+
+func TestManagerSetupBackupConfigDoesNotOverwriteOrphanPassphraseFile(t *testing.T) {
+	m, _, root := newBackupTestManager(t)
+	backupDir := filepath.Join(root, "backups")
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	oldPassFile := filepath.Join(root, "backup.pass")
+	if err := os.WriteFile(oldPassFile, []byte("old-passphrase"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blob, err := vaultio.Encrypt([]byte("old-passphrase"), []byte(`{"version":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(backupDir, "vault-20260101-000000.sme"), blob, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.now = func() time.Time { return time.Unix(1800000000, 0) }
+
+	_, err = m.SetupBackupConfig(BackupConfig{Dir: backupDir, Keep: 7}, []byte("new-passphrase"), CLISource())
+	if err == nil || BackupConfigErrorField(err) != "passphrase_file" {
+		t.Fatalf("目录里已有旧备份时应拒绝新密码：%v", err)
+	}
+	if content, readErr := os.ReadFile(oldPassFile); readErr != nil || string(content) != "old-passphrase" {
+		t.Fatalf("配置缺失时也不得覆盖旧密码文件：content=%q err=%v", content, readErr)
+	}
+	newPassFiles, err := filepath.Glob(filepath.Join(root, "backup-*.pass"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newPassFiles) != 0 {
+		t.Fatalf("拒绝后不应留下新密码文件：%v", newPassFiles)
+	}
+}
+
+func assertOwnerOnlyFile(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("文件权限应只有本人可读写：%s %v", path, info.Mode().Perm())
+	}
+}
 
 func TestManagerSaveBackupConfigWritesChangedFieldsAndAudit(t *testing.T) {
 	m, st, root := newBackupTestManager(t)

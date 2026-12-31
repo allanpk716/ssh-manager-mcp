@@ -92,7 +92,7 @@ func newProbeFixture(t *testing.T, grantedServers ...string) *probeFixture {
 			t.Fatal(err)
 		}
 	}
-	server, manager, tasks, err := NewServer(st, profileID, "proj-probe")
+	server, manager, tasks, err := newServerWithProject(t, st, profileID, "proj-probe")
 	if err != nil {
 		t.Fatal(err)
 	}

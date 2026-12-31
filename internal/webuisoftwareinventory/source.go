@@ -272,8 +272,10 @@ func softwareInventoryStatusLabels(status softwareinventory.CollectionStatusView
 		status.LastFailureAt.After(*status.LastSuccessAt)) {
 		labels = append(labels, "采集失败")
 	}
-	if status.Stale {
-		labels = append(labels, "清单过期")
+	if status.NeverCollected {
+		labels = append(labels, "还没查过")
+	} else if status.Stale {
+		labels = append(labels, "上次检查超过 7 天")
 	}
 	if status.PendingImmediate {
 		labels = append(labels, "等待电脑执行")
@@ -459,7 +461,7 @@ func pendingSecurityUpdatesLabel(status softwareinventory.CollectionStatus) stri
 		if status.SystemType == "windows" || status.SystemType == "darwin" {
 			return ""
 		}
-		return "未知"
+		return "还没查到（这次采集没有给出待装更新数量）"
 	}
 	label := strconv.Itoa(status.PendingUpdates.SecurityCount) + " 个"
 	if !status.PendingUpdates.CacheUpdatedAt.IsZero() {

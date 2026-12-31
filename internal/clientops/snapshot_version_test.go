@@ -27,6 +27,8 @@ type revisionAuthority struct {
 	versionHits  atomic.Int32
 	snapshotHits atomic.Int32
 	versionCode  atomic.Int32
+	versionDelay atomic.Int64
+	revoked      atomic.Bool
 	mu           sync.Mutex
 	authHeader   string
 	clientHeader string
@@ -65,6 +67,17 @@ func newRevisionAuthority(t *testing.T) *revisionAuthority {
 		switch req.URL.Path {
 		case "/snapshot/version":
 			a.versionHits.Add(1)
+			if delay := time.Duration(a.versionDelay.Load()); delay > 0 {
+				select {
+				case <-req.Context().Done():
+					return
+				case <-time.After(delay):
+				}
+			}
+			if a.revoked.Load() {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			if code := int(a.versionCode.Load()); code != 0 {
 				w.WriteHeader(code)
 				return
@@ -81,6 +94,10 @@ func newRevisionAuthority(t *testing.T) *revisionAuthority {
 			}{revision})
 		case "/snapshot":
 			a.snapshotHits.Add(1)
+			if a.revoked.Load() {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			snap, serr := st.ExportSnapshotForProfile(profileID, true, "")
 			if serr != nil {
 				t.Errorf("导出快照:%v", serr)

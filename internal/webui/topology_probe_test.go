@@ -62,7 +62,7 @@ func (s *stubTopologyProbe) ProbeStatus(taskID string) (*TopologyProbeTaskStatus
 	}
 	return &TopologyProbeTaskStatus{
 		ID: taskID, State: "done", From: "self", Targets: []string{"NAS"},
-		Message: "探测完成：1 台可达。",
+		Message: "检查完成：1 台能连。",
 	}, true
 }
 

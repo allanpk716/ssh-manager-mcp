@@ -28,6 +28,10 @@ func TestNewServerFromSource_ResolvesStorePerCall(t *testing.T) {
 	}
 	pid, _ := stA.AddProfile("p")
 	_ = stA.GrantServers(pid, []string{id1})
+	projectID, _, err := stA.AddProject("proj-src", pid)
+	if err != nil {
+		t.Fatal(err)
+	}
 	snap, err := stA.ExportSnapshot()
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +53,7 @@ func TestNewServerFromSource_ResolvesStorePerCall(t *testing.T) {
 	server, mgr, tasks, err := NewServerFromSource(func() *store.Store {
 		atomic.AddInt32(&calls, 1)
 		return cur
-	}, pid, "proj-src", nil, nil)
+	}, pid, projectID, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

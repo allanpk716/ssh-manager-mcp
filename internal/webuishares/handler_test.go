@@ -127,7 +127,7 @@ func TestClientSharesPageIsReadOnlyFromSnapshotAndWriteRoutesAreAbsent(t *testin
 		strings.Contains(detail, "单台卸载") ||
 		strings.Contains(detail, "重选地址") || strings.Contains(detail, "残留检查") ||
 		strings.Contains(detail, "NAS_MOUNT_PASSWORD-value-不回显") {
-		t.Fatalf("客户端详情不得显示写入口或机密项值：\n%s", detail)
+		t.Fatalf("客户端详情不得显示写入口或密码或密钥内容：\n%s", detail)
 	}
 
 	csrf := csrfToken(t, h)
@@ -271,15 +271,15 @@ func TestShareDetailMountScopeChecklistPreviewsAndConfirmsAuthorization(t *testi
 	datasetsID := seedShare(t, st, "datasets", "NAS", "NAS_MOUNT_PASSWORD", "Z", "linux-web")
 	views, err := st.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 || views[0].Name != "NAS_MOUNT_PASSWORD" {
-		t.Fatalf("准备挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("准备挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	h := newIntegrationHandler(t, st)
 
 	detail := body(t, h.do(http.MethodGet, "/ui/shares/"+datasetsID, nil))
 	for _, want := range []string{
-		"授权的服务器", "linux-web", "web 服务器", "posix", "实际能拿到它的电脑",
-		`href="/ui/authorization/shares/` + datasetsID + `/servers"`, "调整服务器",
+		"能用它的服务器", "linux-web", "状态：", "位置：",
+		`href="/ui/authorization/shares/` + datasetsID + `/servers"`, "一次调整多个",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("共享存储详情的可挂载范围勾选清单缺少 %q：\n%s", want, detail)
@@ -315,7 +315,7 @@ func TestShareDetailMountScopeChecklistPreviewsAndConfirmsAuthorization(t *testi
 		t.Fatalf("可挂载范围预览状态码=%d：\n%s", preview.StatusCode, previewBody)
 	}
 	for _, want := range []string{
-		"机密项授权预览", "NAS_MOUNT_PASSWORD", "新增 2 个授权，移除 1 个授权。",
+		"密码与密钥授权预览", "NAS_MOUNT_PASSWORD", "新增 2 个授权，移除 1 个授权。",
 		"linux-db", "windows-web", "linux-web",
 	} {
 		if !strings.Contains(previewBody, want) {
@@ -348,7 +348,7 @@ func TestShareDetailMountScopeChecklistPreviewsAndConfirmsAuthorization(t *testi
 		OwnerOnly: true, Source: store.AuditSourceWebUI, Actions: []string{"secret-allow-change"},
 	})
 	if err != nil || len(auditRows) != 1 || auditRows[0].SourceIP != "192.0.2.1" {
-		t.Fatalf("可挂载范围确认应写一条机密项授权审计：%v %+v", err, auditRows)
+		t.Fatalf("可挂载范围确认应写一条密码与密钥授权审计：%v %+v", err, auditRows)
 	}
 }
 
@@ -359,7 +359,7 @@ func TestShareMountScopeEmptyDifferenceDoesNotWriteDataOrAudit(t *testing.T) {
 	datasetsID := seedShare(t, st, "datasets", "NAS", "NAS_MOUNT_PASSWORD", "Z", "linux-web")
 	views, err := st.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("准备挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	h := newIntegrationHandler(t, st)
@@ -407,7 +407,7 @@ func TestShareMountScopeStaleSummaryReturnsConflictWithoutWriting(t *testing.T) 
 	datasetsID := seedShare(t, st, "datasets", "NAS", "NAS_MOUNT_PASSWORD", "Z", "linux-web")
 	views, err := st.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("准备挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	h := newIntegrationHandler(t, st)
@@ -558,12 +558,12 @@ func TestSharesPageListsRowsAndFilters(t *testing.T) {
 		}
 	}
 	if strings.Contains(pageBody, "NAS_MOUNT_PASSWORD-value-不回显") {
-		t.Fatalf("列表不得显示挂载密码机密项的值：\n%s", pageBody)
+		t.Fatalf("列表不得显示挂载密码对应的密码与密钥的值：\n%s", pageBody)
 	}
 
 	byDevice := h.do(http.MethodGet, "/ui/shares/?device=备份NAS", nil)
 	byDeviceBody := body(t, byDevice)
-	if byDevice.StatusCode != http.StatusOK || strings.Contains(byDeviceBody, "datasets") ||
+	if byDevice.StatusCode != http.StatusOK || strings.Contains(byDeviceBody, "datasets 的备注") ||
 		!strings.Contains(byDeviceBody, "backup") {
 		t.Fatalf("提供方设备筛选结果不正确，状态码=%d：\n%s", byDevice.StatusCode, byDeviceBody)
 	}
@@ -607,10 +607,10 @@ func TestShareDetailShowsRegistrationFieldsWithoutSecretValue(t *testing.T) {
 		t.Fatalf("共享存储详情状态码 = %d，页面：\n%s", page.StatusCode, pageBody)
 	}
 	for _, want := range []string{
-		"datasets", "提供方设备", "NAS", "挂载账号用户名", "mount-user",
-		"挂载密码机密项", "NAS_MOUNT_PASSWORD", "固定盘符", "Z:", "目录约定",
+		"datasets", "网络硬盘地址", "NAS", "登录用户名", "mount-user",
+		"密码保存在", "NAS_MOUNT_PASSWORD", "Windows 上的盘符", "Z:", "目录约定",
 		"临时数据=tmp", "长期数据=datasets", "共享存储版本号", "1",
-		"变更说明", "可挂载服务器", "linux-web", "/mnt/sshmgr/datasets",
+		"变更说明", "能用它的服务器", "linux-web", "/mnt/sshmgr/datasets",
 		"windows-web", "Z:",
 	} {
 		if !strings.Contains(pageBody, want) {
@@ -619,7 +619,7 @@ func TestShareDetailShowsRegistrationFieldsWithoutSecretValue(t *testing.T) {
 	}
 	if strings.Contains(pageBody, "NAS_MOUNT_PASSWORD-value-不回显") ||
 		strings.Contains(pageBody, "换值") || strings.Contains(pageBody, "读取值") {
-		t.Fatalf("详情页不得显示机密项值或提供读回入口：\n%s", pageBody)
+		t.Fatalf("详情页不得显示密码或密钥内容或提供读回入口：\n%s", pageBody)
 	}
 }
 
@@ -668,8 +668,8 @@ func TestShareDesktopGuideShowsStepsWithoutPassword(t *testing.T) {
 
 	detailBody := body(t, h.do(http.MethodGet, "/ui/shares/"+shareID, nil))
 	if !strings.Contains(detailBody, `href="/ui/shares/`+shareID+`/desktop"`) ||
-		!strings.Contains(detailBody, "桌面手动添加") {
-		t.Fatalf("共享存储详情页应提供桌面手动添加入口：\n%s", detailBody)
+		!strings.Contains(detailBody, "手动连接引导") {
+		t.Fatalf("共享存储详情页应提供手动连接入口：\n%s", detailBody)
 	}
 
 	page := h.do(http.MethodGet, "/ui/shares/"+shareID+"/desktop?device="+desktop.ID, nil)
@@ -749,8 +749,9 @@ func TestShareAddValidatesAndAuditsWebUISource(t *testing.T) {
 		t.Fatalf("新增表单状态码 = %d，页面：\n%s", formPage.StatusCode, formPageBody)
 	}
 	for _, want := range []string{
-		"共享名", "提供方设备", "挂载账号用户名", "挂载密码机密项", "固定盘符", "目录约定", "备注",
-		"首版只支持 SMB", "禁止同一 IP 多个连接",
+		"网络硬盘的地址", "共享文件夹的名字", "用户名", "密码", "里面放的是什么",
+		"哪些服务器要用它", "Windows 盘符", "常用子文件夹",
+		"SMB", "禁止同一 IP 多个连接",
 		`name="name"`, `name="device"`, `name="user"`, `name="password_secret"`,
 		`name="drive"`, `name="directories"`, `name="note"`,
 	} {
@@ -1089,8 +1090,8 @@ func TestAuthorityShareDeleteRequiresRecentReverify(t *testing.T) {
 	}
 	detail := h.do(http.MethodGet, "/ui/shares/"+datasetsID, nil)
 	detailBody := body(t, detail)
-	if detail.StatusCode != http.StatusOK || !strings.Contains(detailBody, "打开桌面手动添加引导") {
-		t.Fatalf("权威端共享存储详情应提供桌面手动添加入口，状态码=%d：\n%s", detail.StatusCode, detailBody)
+	if detail.StatusCode != http.StatusOK || !strings.Contains(detailBody, "手动连接引导") {
+		t.Fatalf("权威端共享存储详情应提供手动连接入口，状态码=%d：\n%s", detail.StatusCode, detailBody)
 	}
 	guide := h.do(http.MethodGet, "/ui/shares/"+datasetsID+"/desktop?device=none", nil)
 	guideBody := body(t, guide)
@@ -1241,7 +1242,7 @@ func TestAuthorityShareMountScopeConfirmRequiresReverifyAndPreservesTarget(t *te
 	datasetsID := seedShare(t, st, "datasets", "NAS", "NAS_MOUNT_PASSWORD", "Z", "linux-web")
 	views, err := st.ListSecretsInScope(store.ScopeAllServers())
 	if err != nil || len(views) != 1 {
-		t.Fatalf("准备挂载密码机密项失败：%v %+v", err, views)
+		t.Fatalf("准备挂载密码对应的密码与密钥失败：%v %+v", err, views)
 	}
 	secretID := views[0].ID
 	now := time.Date(2026, 11, 13, 11, 0, 0, 0, time.Local)

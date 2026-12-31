@@ -34,6 +34,17 @@ func locationsNetworksFixture() *TopologyData {
 	}
 }
 
+func emptyLocationsNetworksFixture() *TopologyData {
+	return &TopologyData{
+		Devices: []TopologyDevice{{
+			ID: "device-1", Name: "工作站", Kind: "server",
+			Servers: []TopologyDeviceServer{{
+				ID: "server-1", Name: "工作站入口", Host: "192.0.2.10", Port: 22,
+			}},
+		}},
+	}
+}
+
 func newLocationsNetworksHandler(
 	t *testing.T, role Role, source TopologySource, writer TopologyWriter,
 ) (http.Handler, *http.Cookie) {
@@ -81,13 +92,15 @@ func TestLocationsNetworksPageShowsTreeNetworksAndRefusalReasons(t *testing.T) {
 		"<h1>地点与网络</h1>", "地点", "网络",
 		"公司", "一厂区", "3 号楼", "公司 / 一厂区 / 3 号楼",
 		"1 台机器 · 1 个物理网", "下级共 1 台机器", "工作站",
-		"登记不跑 SSH 的机器", `/ui/devices/new`,
+		"登记其他设备（路由器、网络硬盘等）", `/ui/devices/new`,
 		"新建子地点", "改名", "移动到其他上级", "删除",
-		"还有下级地点：一厂区；请先删除或改上级",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("地点与网络页缺少 %q：\n%s", want, body)
 		}
+	}
+	if strings.Contains(body, "还有下级地点：一厂区") || strings.Contains(body, `class="operation-refusal"`) {
+		t.Fatalf("地点列表不应常驻删除警告，删除原因应在删除页说明：\n%s", body)
 	}
 	networksBody := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/?tab=networks")
 	for _, want := range []string{
@@ -104,17 +117,79 @@ func TestLocationsNetworksPageShowsTreeNetworksAndRefusalReasons(t *testing.T) {
 	}
 }
 
+func TestLocationsNetworksEmptyPageShowsQuickNetworkGuide(t *testing.T) {
+	writer := &stubTopologyWriter{}
+	handler, cookie := newLocationsNetworksHandler(t, RoleStandalone,
+		&stubTopologySource{data: emptyLocationsNetworksFixture()}, writer)
+
+	body := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/?tab=networks")
+	for _, want := range []string{
+		"先建一个网络，再把机器放进去", "地点会自动使用「默认地点」",
+		`value="默认局域网"`, "网段（可选）", "把这些服务器放进这个网络",
+		`value="server-1"`, "工作站入口", "更多操作", "新建地点",
+		"新建物理局域网", "新建虚拟局域网",
+		"同一个路由器下的机器", "用 Tailscale、NetBird 这类软件连起来的机器",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("空地点与网络页缺少 %q：\n%s", want, body)
+		}
+	}
+}
+
+func TestLocationsNetworksQuickCreateUsesDefaultLocationAndKeepsAddresses(t *testing.T) {
+	writer := &stubTopologyWriter{}
+	handler, cookie := newLocationsNetworksHandler(t, RoleStandalone,
+		&stubTopologySource{data: emptyLocationsNetworksFixture()}, writer)
+	page := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/?tab=networks")
+	csrf := hiddenInputMetaOrHiddenValue(t, page)
+
+	response := postStandaloneForm(t, handler, cookie, "/ui/more/locations-networks/quick", url.Values{
+		"csrf_token": {csrf}, "name": {"家里网络"}, "range": {"192.0.2.0/24"},
+		"servers": {"server-1"},
+	})
+	response.Body.Close()
+	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") !=
+		"/ui/more/locations-networks/?notice=quick-network-saved" {
+		t.Fatalf("快速新建网络应成功，状态码=%d 跳转=%q", response.StatusCode, response.Header.Get("Location"))
+	}
+	if len(writer.locationAdds) != 1 || writer.locationAdds[0].name != "默认地点" ||
+		writer.locationAdds[0].parent != "" {
+		t.Fatalf("快速新建应自动创建默认地点：%+v", writer.locationAdds)
+	}
+	if len(writer.networkAdds) != 1 {
+		t.Fatalf("快速新建应创建一个网络：%+v", writer.networkAdds)
+	}
+	network := writer.networkAdds[0]
+	if network.Name != "家里网络" || network.Type != "physical" ||
+		network.Site != "默认地点" || network.NetworkRange != "192.0.2.0/24" {
+		t.Fatalf("快速新建网络字段不符：%+v", network)
+	}
+	if len(writer.addCalls) != 1 || writer.addCalls[0][0] != "工作站" ||
+		writer.addCalls[0][1] != "家里网络" || writer.addCalls[0][2] != "192.0.2.10" {
+		t.Fatalf("勾选服务器应沿用原地址加入网络：%+v", writer.addCalls)
+	}
+	for _, source := range writer.sources {
+		if source.RemoteAddress != "198.51.100.9" {
+			t.Fatalf("快速新建应记录来源地址：%+v", source)
+		}
+	}
+}
+
 func TestLocationsNetworksPageReadOnlyWithoutWriter(t *testing.T) {
 	handler, cookie := newLocationsNetworksHandler(t, RoleClient,
 		&stubTopologySource{data: locationsNetworksFixture()}, nil)
 
 	body := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/")
-	for _, want := range []string{"公司 / 一厂区 / 3 号楼", "办公网", "已加入中心机"} {
+	for _, want := range []string{"公司 / 一厂区 / 3 号楼", "1 个物理网", "已加入中心机"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("电脑地点与网络页应显示 %q：\n%s", want, body)
 		}
 	}
-	for _, hidden := range []string{"新建子地点", "/locations/rename", "移动到其他上级", "/locations/delete", "登记不跑 SSH 的机器"} {
+	networksBody := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/?tab=networks")
+	if !strings.Contains(networksBody, "办公网") {
+		t.Fatalf("电脑地点与网络页的网络分组应显示 %q：\n%s", "办公网", networksBody)
+	}
+	for _, hidden := range []string{"新建子地点", "/locations/rename", "移动到其他上级", "/locations/delete", "登记其他设备"} {
 		if strings.Contains(body, hidden) {
 			t.Fatalf("电脑地点与网络页不应显示写入口 %q：\n%s", hidden, body)
 		}
@@ -136,6 +211,38 @@ func TestLocationsNetworksPageReadOnlyWithoutWriter(t *testing.T) {
 	write.Body.Close()
 	if write.StatusCode != http.StatusNotFound {
 		t.Fatalf("电脑没有写来源时地点新建路由应不存在，状态码=%d", write.StatusCode)
+	}
+}
+
+func TestLocationsNetworksPageJoinsMachineNamesWithChineseComma(t *testing.T) {
+	data := &TopologyData{
+		Sites: []TopologySite{{ID: "site-1", Name: "公司", LocationPath: "公司"}},
+		Networks: []TopologyNetwork{{
+			ID: "net-1", Name: "公司局域网", Type: "physical",
+			SiteID: "site-1", SiteName: "公司", LocationPath: "公司",
+		}},
+		Devices: []TopologyDevice{
+			{ID: "device-1", Name: "web-1", Kind: "server", SiteID: "site-1"},
+			{ID: "device-2", Name: "db-1", Kind: "server", SiteID: "site-1"},
+		},
+		Memberships: []TopologyMembership{
+			{DeviceID: "device-1", NetworkID: "net-1", Address: "192.168.50.10"},
+			{DeviceID: "device-2", NetworkID: "net-1", Address: "192.168.50.11"},
+		},
+	}
+	handler, cookie := newLocationsNetworksHandler(t, RoleStandalone,
+		&stubTopologySource{data: data}, &stubTopologyWriter{})
+
+	body := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/?tab=networks")
+	for _, want := range []string{
+		"2 台机器：web-1、db-1", `class="network-groups"`, `class="form-help network-list-help"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("地点与网络页应包含 %q：\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "web-1,db-1") {
+		t.Fatalf("网络列表的机器名不应用英文逗号连接：\n%s", body)
 	}
 }
 

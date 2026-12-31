@@ -3,6 +3,8 @@ package webui
 import (
 	"errors"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -13,6 +15,20 @@ type SoftwareInventoryPort struct {
 	Port          int
 	Protocol      string
 	ExposureLabel string
+}
+
+// AccessLabel 把采集到的暴露级别换成普通人能直接看懂的说法。
+func (p SoftwareInventoryPort) AccessLabel() string {
+	switch p.ExposureLabel {
+	case "监听所有地址":
+		return "谁都能连"
+	case "仅本机":
+		return "只有本机能连"
+	case "监听特定地址":
+		return "只有指定地址能连"
+	default:
+		return p.ExposureLabel
+	}
 }
 
 // SoftwareInventoryItem 是软件清单页的一条软件条目。版本与标识原样保留；
@@ -103,6 +119,14 @@ type SoftwareInventoryChange struct {
 	NewValue      string
 }
 
+// SoftwareInventoryChangeGroup 是同一次采集写入的一组变化。采集时同一
+// 事务里的行使用同一个时间，页面按这个时间合并展示。
+type SoftwareInventoryChangeGroup struct {
+	OccurredAt time.Time
+	Summary    string
+	Changes    []SoftwareInventoryChange
+}
+
 // SoftwareInventoryDevice 是一台设备的完整页面数据。
 type SoftwareInventoryDevice struct {
 	Name   string
@@ -110,6 +134,15 @@ type SoftwareInventoryDevice struct {
 	// Summary 与首页设备卡片使用同一套摘要与状态口径。
 	Summary SoftwareInventoryDeviceSummary
 	Groups  []SoftwareInventoryGroup
+	// CommonGroups 是详情页的常用软件；PortItems 是对外开放端口；AllGroups
+	// 是底部全部软件；这三项由 prepareSoftwareInventoryDevice 从 Groups 派生。
+	CommonGroups            []SoftwareInventoryGroup
+	PortItems               []SoftwareInventoryItem
+	AllGroups               []SoftwareInventoryGroup
+	FilteredAllGroups       []SoftwareInventoryGroup
+	AllSoftwareFilter       string
+	UnknownProcessPortCount int
+	HistoryGroups           []SoftwareInventoryChangeGroup
 	// Advanced 是底部默认折叠的高级采集设置数据；不受管设备为空。
 	Advanced SoftwareInventoryDeviceAdvanced
 	History  []SoftwareInventoryChange
@@ -179,12 +212,16 @@ type SoftwareInventoryPageView struct {
 	ScheduleError       string
 	// Round 是进行中或最近一轮采集的入口数据；读取失败时静默省略，不影
 	// 响首页其余内容。
-	Round          *SoftwareInventoryRoundView
-	SiteOptions    []SoftwareInventoryOption
-	NetworkOptions []SoftwareInventoryOption
-	Devices        []SoftwareInventoryDeviceSummary
-	SearchDevices  []SoftwareInventorySearchDevice
-	HasSearch      bool
+	Round               *SoftwareInventoryRoundView
+	SiteOptions         []SoftwareInventoryOption
+	NetworkOptions      []SoftwareInventoryOption
+	Devices             []SoftwareInventoryDeviceSummary
+	SearchDevices       []SoftwareInventorySearchDevice
+	HasSearch           bool
+	SearchMatchCount    int
+	NeverCollectedCount int
+	SearchEmptyText     string
+	AutoCollectionText  string
 }
 
 // SoftwareInventorySearchRow 是跨设备搜索结果中的一行。
@@ -246,7 +283,19 @@ func (e *SoftwareInventoryFormError) Error() string { return e.Message }
 func softwareInventoryFormMessage(err error) (string, bool) {
 	var formErr *SoftwareInventoryFormError
 	if errors.As(err, &formErr) {
-		return formErr.Message, true
+		message := formErr.Message
+		replacements := []struct{ old, new string }{
+			{"不能把它登记为这台设备的采集执行者", "不能让这台电脑负责这台设备的自动查"},
+			{"客户端实例", "电脑"},
+			{"profile", "权限分组"},
+			{"采集执行者", "负责自动查的电脑"},
+			{"服务器条目", "服务器登录信息"},
+			{"活动设备码", "已加入的电脑"},
+		}
+		for _, replacement := range replacements {
+			message = strings.ReplaceAll(message, replacement.old, replacement.new)
+		}
+		return message, true
 	}
 	return "", false
 }
@@ -349,7 +398,7 @@ func (h *handler) handleSoftwareInventoryExport(w http.ResponseWriter, r *http.R
 // 分派都在下一次读取设置时使用新时间，不需要重启权威端。
 func (h *handler) handleSoftwareInventorySchedule(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "保存每天采集时间只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "保存自动检查时间只接受 POST 请求。")
 		return
 	}
 	value := strings.TrimSpace(r.PostFormValue("daily_time"))
@@ -361,7 +410,7 @@ func (h *handler) handleSoftwareInventorySchedule(w http.ResponseWriter, r *http
 			http.Redirect(w, r, "/ui/software-inventory/?schedule=error", http.StatusSeeOther)
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "保存每天采集时间失败", "保存每天采集时间失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "保存自动检查时间失败", "保存自动检查时间失败，请稍后重试。")
 		return
 	}
 	http.Redirect(w, r, "/ui/software-inventory/?schedule=saved", http.StatusSeeOther)
@@ -372,13 +421,13 @@ func (h *handler) handleSoftwareInventorySchedule(w http.ResponseWriter, r *http
 // 求结束而中断。
 func (h *handler) handleSoftwareInventoryCollectAll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "立即全部采集只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "全部查一遍只接受 POST 请求。")
 		return
 	}
 	if err := h.cfg.SoftwareInventory.StartSoftwareInventoryCollectionRound(
 		"", SoftwareInventoryWriteSource{RemoteAddress: remoteIP(r)},
 	); err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "立即全部采集失败", "立即全部采集失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "全部查一遍失败", "全部查一遍失败，请稍后重试。")
 		return
 	}
 	http.Redirect(w, r, "/ui/software-inventory/round", http.StatusSeeOther)
@@ -399,7 +448,7 @@ func (h *handler) handleSoftwareInventoryRound(w http.ResponseWriter, r *http.Re
 		return
 	}
 	h.renderPage(w, r, http.StatusOK, "softwareinventory-round.tmpl", pageData{
-		Title: "采集进度", SoftwareInventoryRound: view,
+		Title: "检查进度", SoftwareInventoryRound: view,
 	})
 }
 
@@ -408,12 +457,12 @@ func (h *handler) handleSoftwareInventoryRound(w http.ResponseWriter, r *http.Re
 // 页，采集不随本次请求结束而中断。
 func (h *handler) handleSoftwareInventoryCollect(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "立即采集只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "现在查只接受 POST 请求。")
 		return
 	}
 	deviceName := strings.TrimSpace(r.URL.Query().Get("device"))
 	if deviceName == "" {
-		h.renderError(w, r, http.StatusBadRequest, "缺少设备名", "立即采集请求缺少设备名。")
+		h.renderError(w, r, http.StatusBadRequest, "缺少设备名", "现在查请求缺少设备名。")
 		return
 	}
 	if err := h.cfg.SoftwareInventory.StartSoftwareInventoryCollectionRound(
@@ -424,7 +473,7 @@ func (h *handler) handleSoftwareInventoryCollect(w http.ResponseWriter, r *http.
 			h.renderError(w, r, http.StatusNotFound, "设备不存在", missing.Error())
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "立即采集失败", "立即采集失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "现在查失败", "现在查失败，请稍后重试。")
 		return
 	}
 	http.Redirect(w, r, "/ui/software-inventory/round", http.StatusSeeOther)
@@ -470,6 +519,11 @@ func (h *handler) softwareInventoryPageView(
 	r *http.Request, filter SoftwareInventoryFilter,
 ) (*SoftwareInventoryPageView, error) {
 	view := &SoftwareInventoryPageView{Filter: filter}
+	if h.cfg.Role == RoleServer {
+		view.AutoCollectionText = "中心机服务运行时，每天到这个时间自动查；管理页面不用打开。服务停止时不会查，重新启动后会补上错过的检查。"
+	} else {
+		view.AutoCollectionText = "单机版现在不会自动查，管理页面开着也不会。需要时点「全部查一遍」。想在后台每天自动查，请把这台电脑设置为中心机并保持服务运行。"
+	}
 	dailyTime, err := h.cfg.SoftwareInventory.SoftwareInventoryDailyTime()
 	if err != nil {
 		return nil, err
@@ -477,9 +531,9 @@ func (h *handler) softwareInventoryPageView(
 	view.DailyCollectionTime = dailyTime
 	switch r.URL.Query().Get("schedule") {
 	case "saved":
-		view.ScheduleNotice = "每天采集时间已保存。"
+		view.ScheduleNotice = "自动检查时间已保存。"
 	case "error":
-		view.ScheduleError = "每天采集时间保存失败，请核对 24 小时制的「小时:分钟」写法。"
+		view.ScheduleError = "保存自动检查时间失败，请核对 24 小时制的「小时:分钟」写法。"
 	}
 	if round, err := h.cfg.SoftwareInventory.SoftwareInventoryRound(); err == nil {
 		view.Round = round
@@ -488,7 +542,7 @@ func (h *handler) softwareInventoryPageView(
 	if err != nil {
 		return nil, err
 	}
-	view.Devices = devices
+	view.Devices = sortSoftwareInventoryDevices(devices)
 	if filter.Name != "" || filter.ExactVersion != "" {
 		view.HasSearch = true
 		rows, err := h.cfg.SoftwareInventory.SearchSoftwareInventory(filter)
@@ -496,6 +550,27 @@ func (h *handler) softwareInventoryPageView(
 			return nil, err
 		}
 		view.SearchDevices = rows
+		for _, device := range rows {
+			view.SearchMatchCount += len(device.Rows)
+		}
+	}
+	for _, device := range view.Devices {
+		if device.Status.Managed && device.Status.NeverCollected {
+			view.NeverCollectedCount++
+		}
+	}
+	if view.HasSearch && view.SearchMatchCount == 0 {
+		switch {
+		case len(view.Devices) == 0:
+			view.SearchEmptyText = "这个地点或网络里还没有能查软件清单的服务器。"
+		case view.NeverCollectedCount == len(view.Devices):
+			view.SearchEmptyText = "还没有服务器查过软件清单。先点「全部查一遍」，再回来搜索。"
+		case view.NeverCollectedCount > 0:
+			view.SearchEmptyText = "已查过的服务器里没有装它；还有 " +
+				strconv.Itoa(view.NeverCollectedCount) + " 台服务器还没查过。"
+		default:
+			view.SearchEmptyText = "没有服务器装了它。"
+		}
 	}
 	if h.cfg.Topology == nil {
 		return view, nil
@@ -523,6 +598,16 @@ func (h *handler) softwareInventoryPageView(
 		})
 	}
 	return view, nil
+}
+
+// sortSoftwareInventoryDevices 把能登录的设备排在前面。网络硬盘这类不能
+// 自动登录的设备留在列表末尾，但不改变同组设备原来的顺序。
+func sortSoftwareInventoryDevices(devices []SoftwareInventoryDeviceSummary) []SoftwareInventoryDeviceSummary {
+	sorted := append([]SoftwareInventoryDeviceSummary(nil), devices...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return sorted[i].Status.Managed && !sorted[j].Status.Managed
+	})
+	return sorted
 }
 
 // handleSoftwareInventoryDevice 渲染一台设备的软件清单摘要、类别分组、
@@ -563,17 +648,18 @@ func (h *handler) renderSoftwareInventoryDevice(
 			ServerEntry: device.Status.PreferredServerEntry,
 		}
 	}
+	prepareSoftwareInventoryDevice(device, r.URL.Query().Get("all_software"))
 	form.InvalidCollector = form.Collector != "" &&
 		!softwareInventoryClientKnown(device.Advanced.ClientInstances, form.Collector)
 	data := pageData{Title: device.Name + " · 软件清单", SoftwareInventoryDevice: device}
 	query := r.URL.Query()
 	switch query.Get("notice") {
 	case "collector-set":
-		data.SoftwareInventoryNotice = "采集执行者已登记。"
+		data.SoftwareInventoryNotice = "采集设置已保存。"
 	case "sudo-enabled":
-		data.SoftwareInventoryNotice = "sudo 采集开关已打开。"
+		data.SoftwareInventoryNotice = "sudo 设置已保存，现在能查到更多软件。"
 	case "sudo-disabled":
-		data.SoftwareInventoryNotice = "sudo 采集开关已关闭。"
+		data.SoftwareInventoryNotice = "sudo 设置已关闭。"
 	}
 	if query.Get("resume") == "1" {
 		data.SoftwareInventoryResumeNotice = "已保留表单状态，请再次提交。"

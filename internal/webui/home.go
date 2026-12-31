@@ -151,7 +151,7 @@ func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) 
 	}
 	agentTried := false
 	if h.cfg.Ops != nil && h.caps.CanQueryClientAudit {
-		rows, auditErr := h.cfg.Ops.QueryClientAudit(instance, 20)
+		rows, auditErr := h.cfg.Ops.QueryClientAudit(instance, OpsAuditQuery{Limit: 20})
 		if auditErr == nil {
 			view.RecentChanges = homeRecentChangesForRole(h.cfg.Role, rows)
 			if title, detail, found := recentClientAuthorizationFailure(rows); found {
@@ -367,7 +367,7 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 	if missingSecrets, missingShares := h.missingSecretNoteCount(), h.missingShareNoteCount(); missingSecrets > 0 || missingShares > 0 {
 		details := make([]string, 0, 2)
 		if missingSecrets > 0 {
-			details = append(details, homeCountText(missingSecrets, "个机密项"))
+			details = append(details, homeCountText(missingSecrets, "个密码与密钥"))
 		}
 		if missingShares > 0 {
 			details = append(details, homeCountText(missingShares, "个共享存储"))
@@ -387,7 +387,7 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 		return view, nil
 	}
 	if h.cfg.Ops != nil && h.caps.CanQueryClientAudit {
-		rows, err := h.cfg.Ops.QueryClientAudit(h.requestClientInstance(r), 20)
+		rows, err := h.cfg.Ops.QueryClientAudit(h.requestClientInstance(r), OpsAuditQuery{Limit: 20})
 		if err != nil {
 			return nil, err
 		}
@@ -507,9 +507,9 @@ var homeAuditActionNames = map[string]string{
 	"profile.grant":       "调整权限分组授权",
 	"profile.revoke":      "调整权限分组授权",
 	"profile.rm":          "删除权限分组",
-	"secret.grant":        "调整机密项授权",
-	"secret.allow":        "调整机密项授权",
-	"secret-disallow":     "调整机密项授权",
+	"secret.grant":        "调整密码与密钥授权",
+	"secret.allow":        "调整密码与密钥授权",
+	"secret-disallow":     "调整密码与密钥授权",
 	"share-revoke":        "撤销共享存储",
 	"pair.approve":        "批准配对",
 	"pair.reject":         "拒绝配对",
@@ -551,19 +551,25 @@ var homeAuditActionText = map[string]string{
 	"cache.pull":                        "电脑拉取了资料",
 	"client.remove":                     "移除了电脑",
 	"client.sync":                       "电脑同步了资料",
-	"device.add":                        "添加了机器",
-	"device.edit":                       "修改了机器",
-	"device.member-add":                 "给机器添加了网络地址",
-	"device.member-edit":                "修改了机器的网络地址",
-	"device.member-rm":                  "删除了机器的网络地址",
-	"device.migrate":                    "迁移了机器",
-	"device.move-server":                "移动了服务器所属机器",
-	"device.rm":                         "删除了机器",
-	"device.site-migrate":               "迁移了机器地点",
+	"device.add":                        "添加了设备",
+	"device.edit":                       "修改了设备",
+	"device.member-add":                 "给设备添加了网络地址",
+	"device.member-edit":                "修改了设备的网络地址",
+	"device.member-rm":                  "删除了设备的网络地址",
+	"device.migrate":                    "迁移了设备",
+	"device.move-server":                "移动了服务器所属设备",
+	"device.rm":                         "删除了设备",
+	"device.site-migrate":               "迁移了设备地点",
 	"download":                          "下载了文件",
 	"exec":                              "执行了命令",
+	"exec-bg-blocked":                   "拦下了后台命令",
 	"exec-bg-end":                       "后台命令结束",
+	"exec-bg-confirm-required":          "后台命令需要你同意",
+	"exec-bg-confirmed":                 "同意执行后台命令",
 	"exec-bg-start":                     "开始执行后台命令",
+	"exec-blocked":                      "拦下了命令",
+	"exec-confirm-required":             "命令需要你同意",
+	"exec-confirmed":                    "同意执行命令",
 	"exec-context":                      "执行了命令",
 	"forward":                           "开通了端口转发",
 	"instance.switch":                   "切换了电脑",
@@ -587,7 +593,7 @@ var homeAuditActionText = map[string]string{
 	"pin-learn-algorithm":               "记录了主机密钥算法",
 	"pin-manual":                        "手工记录了主机密钥指纹",
 	"pin-migrate":                       "迁移了主机密钥指纹",
-	"pin-tofu":                          "首次记录了主机密钥指纹",
+	"pin-tofu":                          "第一次连接，记住了服务器的身份",
 	"probe-connectivity":                "测试了服务器之间的连通性",
 	"profile.add":                       "添加了权限分组（Profile）",
 	"profile.grant":                     "调整了权限分组的可用服务器",
@@ -599,20 +605,20 @@ var homeAuditActionText = map[string]string{
 	"project.enable":                    "恢复了 AI 助手",
 	"project.revoke":                    "移除了 AI 助手",
 	"project.rotate":                    "重新生成了 AI 助手配置",
-	"secret-add":                        "添加了机密项",
-	"secret-allow":                      "调整了机密项的可用服务器",
-	"secret-allow-change":               "调整了机密项的可用服务器",
-	"secret-delivery-record":            "登记了机密项下发记录",
-	"secret-delivery-refused":           "拒绝了机密项下发",
-	"secret-delivery-replace":           "替换了机密项下发记录",
-	"secret-delivery-rm":                "删除了机密项下发记录",
-	"secret-disallow":                   "取消了机密项的部分授权",
-	"secret-edit":                       "修改了机密项",
-	"secret-env":                        "修改了机密项环境变量名",
-	"secret-rm":                         "删除了机密项",
-	"secret-set":                        "修改了机密项的值",
-	"secret.grant":                      "调整了机密项的可用服务器",
-	"secret.allow":                      "调整了机密项的可用服务器",
+	"secret-add":                        "添加了密码与密钥",
+	"secret-allow":                      "调整了密码与密钥的可用服务器",
+	"secret-allow-change":               "调整了密码与密钥的可用服务器",
+	"secret-delivery-record":            "登记了密码与密钥写入记录",
+	"secret-delivery-refused":           "拒绝了密码与密钥写入",
+	"secret-delivery-replace":           "替换了密码与密钥写入记录",
+	"secret-delivery-rm":                "删除了密码与密钥写入记录",
+	"secret-disallow":                   "取消了密码与密钥的部分授权",
+	"secret-edit":                       "修改了密码与密钥",
+	"secret-env":                        "修改了密码与密钥环境变量名",
+	"secret-rm":                         "删除了密码与密钥",
+	"secret-set":                        "修改了密码与密钥的值",
+	"secret.grant":                      "调整了密码与密钥的可用服务器",
+	"secret.allow":                      "调整了密码与密钥的可用服务器",
 	"server.add":                        "添加了服务器",
 	"server.connect-test":               "测试了服务器连接",
 	"server.delete":                     "删除了服务器",
@@ -623,6 +629,11 @@ var homeAuditActionText = map[string]string{
 	"service.restart":                   "重启了 sshmgr 服务",
 	"setting.set":                       "修改了设置",
 	"setting.unset":                     "恢复了默认设置",
+	"share-mount":                       "挂载了共享文件夹",
+	"share-reselect":                    "重新选择了共享文件夹",
+	"share-residue-check":               "检查了共享文件夹残留",
+	"share-revoke-remote":               "撤销了远程共享文件夹授权",
+	"share-unmount":                     "卸载了共享文件夹",
 	"share-add":                         "添加了共享存储",
 	"share-edit":                        "修改了共享存储",
 	"share-revoke":                      "撤销了共享存储授权",
@@ -649,7 +660,7 @@ var homeAuditActionText = map[string]string{
 	"relay-bg-start":                    "开始传输文件",
 	"topology.layout.reset":             "重置了拓扑图布局",
 	"topology.layout.save":              "保存了拓扑图布局",
-	"topology.server-device-migration":  "迁移了服务器所属机器",
+	"topology.server-device-migration":  "迁移了服务器所属设备",
 	"update.apply":                      "更新了 sshmgr",
 	"upload":                            "上传了文件",
 	"upload-content":                    "写入了文件",
@@ -748,6 +759,23 @@ func serverHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 			continue
 		}
 		if homeJoinAuditAction(row.Action) {
+			if !homePairJoinAuditAction(row.Action) {
+				name := auditSummaryName(row.Command)
+				if !homeJoinAuditHasPairAction(rows, name, row.TS) {
+					summary := serverAuditSummary(row)
+					if summary == "" {
+						continue
+					}
+					if row.Status != "" && row.Status != "ok" {
+						summary += "（失败）"
+					}
+					drafts = append(drafts, homeRecentDraft{change: HomeRecentChange{
+						TimeText: row.TS.Local().Format("2006-01-02 15:04:05"),
+						Summary:  summary,
+					}})
+					continue
+				}
+			}
 			name := auditSummaryName(row.Command)
 			// 加入时自动生成的令牌名带 pair- 前缀；同一台电脑的加入审计行
 			// 应并成一条，不要出现「alex-laptop」和「pair-alex-laptop」两条。
@@ -848,6 +876,40 @@ func homeJoinAuditAction(action string) bool {
 	}
 }
 
+// homePairJoinAuditAction 报告这行是否属于电脑加入流程本身。只新建或调整
+// 权限分组、没有 pair 动作时，不合并成「加入了」。
+func homePairJoinAuditAction(action string) bool {
+	return strings.HasPrefix(action, "pair.")
+}
+
+// homeJoinAuditHasPairAction 判断同名记录附近是否有真正的加入动作。只有
+// profile 或 cache-token 行时保持普通摘要；有 pair 行时才允许合并。
+func homeJoinAuditHasPairAction(rows []OpsAuditRow, name string, at time.Time) bool {
+	if name == "" {
+		return false
+	}
+	for _, row := range rows {
+		if !homePairJoinAuditAction(row.Action) {
+			continue
+		}
+		rowName := auditSummaryName(row.Command)
+		if row.Action == "pair.project-create" || row.Action == "pair.project-rotate" {
+			rowName = strings.TrimPrefix(rowName, "pair-")
+		}
+		if rowName != name {
+			continue
+		}
+		delta := row.TS.Sub(at)
+		if delta < 0 {
+			delta = -delta
+		}
+		if delta <= homeJoinAuditGroupWindow {
+			return true
+		}
+	}
+	return false
+}
+
 func (g homeJoinAuditGroup) change() HomeRecentChange {
 	summary := g.name + " 加入了"
 	switch {
@@ -908,9 +970,9 @@ func standaloneAuditSummary(row OpsAuditRow) string {
 	case "profile.rm":
 		return objectPhrase("删除了权限分组（Profile）", summaryName)
 	case "secret.grant", "secret.allow", "secret-allow", "secret-allow-change":
-		return objectPhrase("调整了机密项", summaryName) + " 的可用服务器"
+		return objectPhrase("调整了密码与密钥", summaryName) + " 的可用服务器"
 	case "secret-disallow":
-		return objectPhrase("取消了机密项", summaryName) + " 的部分授权"
+		return objectPhrase("取消了密码与密钥", summaryName) + " 的部分授权"
 	case "backup.create":
 		return "创建了备份"
 	case "backup.verify":
@@ -966,11 +1028,12 @@ func auditSummaryName(command string) string {
 		Name    string `json:"name"`
 		Profile string `json:"profile"`
 		Share   string `json:"share"`
+		Host    string `json:"host"`
 	}
 	if err := json.Unmarshal([]byte(command), &summary); err != nil {
 		return ""
 	}
-	for _, value := range []string{summary.Name, summary.Profile, summary.Share} {
+	for _, value := range []string{summary.Name, summary.Profile, summary.Share, summary.Host} {
 		if value != "" {
 			return value
 		}

@@ -586,7 +586,7 @@ func TestPairFinish_AckAndWindow(t *testing.T) {
 	})
 }
 
-func TestPairFinish_ProjectNotGeneratedReturns409(t *testing.T) {
+func TestPairFinish_ProjectNotGeneratedReturns422(t *testing.T) {
 	srv, st, _, certPub := newPairRunner(t)
 	profID, err := st.AddProfile("team-a")
 	if err != nil {
@@ -609,8 +609,8 @@ func TestPairFinish_ProjectNotGeneratedReturns409(t *testing.T) {
 	body := fmt.Sprintf(`{"id":%q,"ack":%q}`, hex.EncodeToString(c.id[:]), c.ackFor(kAck))
 	res := pairReq(t, srv, http.MethodPost, "/pair/finish", body)
 	fb := readBody(t, res)
-	if res.StatusCode != http.StatusConflict {
-		t.Fatalf("finish status = %d, want 409; body=%s", res.StatusCode, fb)
+	if res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("finish status = %d, want 422; body=%s", res.StatusCode, fb)
 	}
 	want := (&store.PairingProjectNotGeneratedError{ProjectName: projectName}).Error()
 	if strings.TrimSpace(string(fb)) != want {

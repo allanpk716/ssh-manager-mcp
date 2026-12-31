@@ -10,7 +10,7 @@ package cli
 // equivalence — the serve-side anchor is only produced by the forward under
 // test, never pre-seeded, and every assertion reads the serve-side truth.
 //
-// Surfaced-text note: the §2.1/§4 branch texts are byte-contracts at the
+// Surfaced-text note: the branch texts are byte contracts at the
 // forwarder/wrapper layers (clientops tests); through the MCP exec_command
 // surface the ssh stack wraps handshake failures ("ssh: handshake failed: ")
 // and Plan 31 redaction prefixes "ssh dial: " and replaces the target's
@@ -323,7 +323,7 @@ func callExec(t *testing.T, sess *mcp.ClientSession, serverID, command string) (
 // clientops verbatim test locks).
 func (fx *cacheFwdFixture) dialRefusedMainMessage() string {
 	fp := fx.fingerprint()
-	return "全部候选地址连接失败：\n兜底地址：ssh dial: ssh: handshake failed: host key for [REDACTED] is unknown and cannot be pinned here (presented fingerprint: " + fp + "). Retry while the broker is reachable — the pin is then forwarded and audited automatically — or ask the owner to run: sshmgr servers pin-hostkey <name> --fingerprint " + fp
+	return "连不上 target：ssh dial: ssh: handshake failed: host key for [REDACTED] is unknown and cannot be pinned here (presented fingerprint: " + fp + "). Retry while the broker is reachable — the pin is then forwarded and audited automatically — or ask the owner to run: sshmgr servers pin-hostkey <name> --fingerprint " + fp + "。检查这台电脑能不能连到它、地址和端口对不对。"
 }
 
 // rawSQLiteStmt runs one parameterized statement on a second raw connection
@@ -1342,9 +1342,6 @@ func TestCacheForwardE2E_ServeDownMainMessage(t *testing.T) {
 	if text != fx.dialRefusedMainMessage() {
 		t.Fatalf("surfaced text mismatch:\n got: %q\nwant: %q", text, fx.dialRefusedMainMessage())
 	}
-	if strings.Contains(text, fx.host()) {
-		t.Fatalf("surfaced text leaks the target host: %q", text)
-	}
 }
 
 // TestCacheForwardE2E_OldBroker404 is T7: a broker without the /pin-hostkey
@@ -1364,7 +1361,10 @@ func TestCacheForwardE2E_OldBroker404(t *testing.T) {
 	if !isErr {
 		t.Fatal("exec against an old broker must fail")
 	}
-	want := "全部候选地址连接失败：\n兜底地址：ssh dial: ssh: handshake failed: the broker does not support pin forwarding (the owner must upgrade the broker to >= v0.15.0, then retry)"
+	if strings.Contains(text, fx.host()) {
+		t.Fatalf("surfaced text leaks the target host: %q", text)
+	}
+	want := "连不上 target：ssh dial: ssh: handshake failed: the broker does not support pin forwarding (the owner must upgrade the broker to >= v0.15.0, then retry)。检查这台电脑能不能连到它、地址和端口对不对。"
 	if text != want {
 		t.Fatalf("404 text mismatch:\n got: %q\nwant: %q", text, want)
 	}
@@ -1418,7 +1418,7 @@ func TestCacheForwardE2E_ConflictBranches(t *testing.T) {
 		if !isErr {
 			t.Fatal("409 equal=false must fail the connection")
 		}
-		want := "全部候选地址连接失败：\n兜底地址：ssh dial: ssh: handshake failed: the broker already has a different pin for [REDACTED] — run cache pull and retry; if it still fails, ask the owner to compare fingerprints (servers pin-hostkey)"
+		want := "连不上 target：ssh dial: ssh: handshake failed: the broker already has a different pin for [REDACTED] — run cache pull and retry; if it still fails, ask the owner to compare fingerprints (servers pin-hostkey)。检查这台电脑能不能连到它、地址和端口对不对。"
 		if text != want {
 			t.Fatalf("409 equal=false text mismatch:\n got: %q\nwant: %q", text, want)
 		}
@@ -1446,7 +1446,7 @@ func TestCacheForwardE2E_ConflictBranches(t *testing.T) {
 		if !isErr {
 			t.Fatal("the rehydrated foreign anchor must reject the true key")
 		}
-		want2 := "全部候选地址连接失败：\n兜底地址：主机密钥不同，已跳过"
+		want2 := "连不上 target：主机密钥不同，已跳过。确认是自己重装过这台服务器，再到网页的服务器详情里重新确认它的身份；没有重装过就先别连。"
 		if text2 != want2 {
 			t.Fatalf("mismatch text mismatch:\n got: %q\nwant: %q", text2, want2)
 		}
@@ -1485,7 +1485,7 @@ func TestCacheForwardE2E_HangingServeTimesOut(t *testing.T) {
 	if elapsed > 25*time.Second {
 		t.Fatalf("the handshake hung %v — the 10 s forward cap must bound it", elapsed)
 	}
-	want := "全部候选地址连接失败：\n兜底地址：连接超时"
+	want := "连不上 target：连接超时。检查这台电脑能不能连到它、地址和端口对不对。"
 	if text != want {
 		t.Fatalf("timeout text mismatch:\n got: %q\nwant: %q", text, want)
 	}

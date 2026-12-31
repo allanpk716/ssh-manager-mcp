@@ -3,6 +3,7 @@
 package webuishares
 
 import (
+	"errors"
 	"sort"
 	"strings"
 
@@ -20,12 +21,12 @@ type writerSource struct {
 }
 
 // SnapshotSource 把客户端本地加密快照里的共享存储无值视图适配给 Web UI。
-// loader 由命令行按当前客户端实例提供；这里不读取任何机密项值。
+// loader 由命令行按当前客户端实例提供；这里不读取任何密码或密钥内容。
 func SnapshotSource(load func(instance string) (*store.Snapshot, error)) webui.ShareSource {
 	return snapshotSource{load: load}
 }
 
-// FromClientSnapshot 与 SnapshotSource 相同；命名与服务器页、机密项页的
+// FromClientSnapshot 与 SnapshotSource 相同；命名与服务器页、密码与密钥页的
 // 客户端适配入口保持一致。
 func FromClientSnapshot(load func(instance string) (*store.Snapshot, error)) webui.ShareSource {
 	return SnapshotSource(load)
@@ -68,7 +69,7 @@ func (s snapshotSource) ShareDetail(instance, identifier string) (*webui.ShareRo
 }
 
 // snapshotShareRow 把快照里的一处共享存储整理成展示行。可挂载服务器与
-// 挂载密码机密项名字都按快照携带的关联推导；推导不出名字时显示占位说
+// 挂载密码对应的密码与密钥名字都按快照携带的关联推导；推导不出名字时显示占位说
 // 明，绝不读取值。
 func snapshotShareRow(snapshot *store.Snapshot, share *store.SnapshotSharedStorage) webui.ShareRow {
 	row := webui.ShareRow{
@@ -78,7 +79,7 @@ func snapshotShareRow(snapshot *store.Snapshot, share *store.SnapshotSharedStora
 		MountUser:        share.MountUser, Note: share.Note, ChangeNote: share.ChangeNote,
 	}
 	row.MountableCount = len(row.MountableServers)
-	row.PasswordSecret = "（本地快照未包含该机密项名字）"
+	row.PasswordSecret = "（本地快照未包含该密码与密钥名字）"
 	row.PasswordSecretID = share.PasswordSecretID
 	for _, secret := range snapshot.Secrets {
 		if secret.ID == share.PasswordSecretID {
@@ -234,6 +235,31 @@ func (w writerSource) AddShare(form webui.ShareAddForm, source webui.ShareWriteS
 	return row, err
 }
 
+func (w writerSource) AddShareSetup(
+	form webui.ShareSetupForm, source webui.ShareWriteSource,
+) (*webui.ShareRow, error) {
+	var row *webui.ShareRow
+	err := w.withStore(func(st *store.Store) error {
+		directories, parseErr := store.ParseSharedStorageDirectoryLines(form.Directories)
+		if parseErr != nil {
+			return shareFormError(parseErr)
+		}
+		share, addErr := st.AddSharedStorageWithSetup(store.SharedStorageSetupInput{
+			Name: form.Name, Address: form.Address, Device: form.Device,
+			User: form.User, Password: form.Password, PasswordSecret: form.PasswordSecret,
+			Drive: form.Drive, Directories: directories, Note: form.Note,
+			ServerIDs: form.ServerIDs,
+		}, store.WebUISource(source.RemoteAddress))
+		if addErr != nil {
+			return shareSetupFormError(addErr)
+		}
+		view := shareRow(share)
+		row = &view
+		return nil
+	})
+	return row, err
+}
+
 func (w writerSource) EditShare(identifier string, form webui.ShareEditForm, source webui.ShareWriteSource) (*webui.ShareRow, error) {
 	var row *webui.ShareRow
 	err := w.withStore(func(st *store.Store) error {
@@ -294,6 +320,22 @@ func shareFormError(err error) error {
 	}
 	if store.IsSharedStorageValidationError(err) {
 		return &webui.ShareFormError{Message: err.Error()}
+	}
+	return err
+}
+
+// shareSetupFormError 把一页新建里设备、网络、密码、密钥与共享存储的输入校验
+// 错误标成页面错误；内部错误保持原样，由页面使用通用文案。
+func shareSetupFormError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if store.IsSharedStorageValidationError(err) || store.IsSecretValidationError(err) {
+		return &webui.ShareFormError{Message: err.Error()}
+	}
+	var topologyErr *store.TopologyValidationError
+	if errors.As(err, &topologyErr) {
+		return &webui.ShareFormError{Message: topologyErr.Message}
 	}
 	return err
 }

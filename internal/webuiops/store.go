@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"ssh-manager-mcp/internal/ops"
+	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
 )
 
@@ -106,8 +107,8 @@ func (clientAuditStore) QueryAudit(query webui.OpsAuditQuery) ([]webui.OpsAuditR
 	return nil, errors.New("客户端角色没有权威 vault 审计入口")
 }
 
-func (clientAuditStore) QueryClientAudit(instance string, limit int) ([]webui.OpsAuditRow, error) {
-	return clientAuditRows(instance, limit)
+func (clientAuditStore) QueryClientAudit(instance string, query webui.OpsAuditQuery) ([]webui.OpsAuditRow, error) {
+	return clientAuditRows(instance, query)
 }
 
 func (clientAuditStore) ListSettings() ([]webui.OpsSetting, error) {
@@ -164,6 +165,10 @@ func (clientAuditStore) ReadBackupConfig() (webui.OpsBackupConfig, error) {
 	return webui.OpsBackupConfig{}, errors.New("客户端角色没有备份管理入口")
 }
 
+func (clientAuditStore) SetupBackupConfig(config webui.OpsBackupConfig, passphrase []byte, source webui.OpsWriteSource) (webui.OpsBackupConfig, error) {
+	return webui.OpsBackupConfig{}, errors.New("客户端角色没有备份管理入口")
+}
+
 func (clientAuditStore) SaveBackupConfig(config webui.OpsBackupConfig, source webui.OpsWriteSource) error {
 	return errors.New("客户端角色没有备份管理入口")
 }
@@ -176,30 +181,81 @@ func (clientAuditStore) VerifyLatestBackup(source webui.OpsWriteSource) (webui.O
 	return webui.OpsBackupVerifyResult{}, errors.New("客户端角色没有备份管理入口")
 }
 
-func (s managerStore) QueryClientAudit(instance string, limit int) ([]webui.OpsAuditRow, error) {
-	return clientAuditRows(instance, limit)
+func (s managerStore) QueryClientAudit(instance string, query webui.OpsAuditQuery) ([]webui.OpsAuditRow, error) {
+	return clientAuditRows(instance, query)
 }
 
-func (s openerStore) QueryClientAudit(instance string, limit int) ([]webui.OpsAuditRow, error) {
-	return clientAuditRows(instance, limit)
+func (s openerStore) QueryClientAudit(instance string, query webui.OpsAuditQuery) ([]webui.OpsAuditRow, error) {
+	return clientAuditRows(instance, query)
 }
 
 // clientAuditRows 把运维模块读到的客户端本机审计行转换成 Web UI 展示行。
-func clientAuditRows(instance string, limit int) ([]webui.OpsAuditRow, error) {
-	rows, err := ops.ReadClientAudit(instance, limit)
+func clientAuditRows(instance string, query webui.OpsAuditQuery) ([]webui.OpsAuditRow, error) {
+	rows, err := ops.ReadClientAuditMatching(instance, clientAuditMatcher(query), query.BeforeID, query.Limit)
 	if err != nil {
 		return nil, err
 	}
+	projectNames := ops.ReadClientProjectNames(instance)
 	out := make([]webui.OpsAuditRow, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, webui.OpsAuditRow{
-			ID: row.ID, TS: row.TS, ProjectID: row.ProjectID, ServerID: row.ServerID,
-			Action: row.Action, Command: row.Command, Sudo: row.Sudo, Status: row.Status,
+			ID: row.ID, TS: row.TS, ProjectID: row.ProjectID, ProjectName: projectNames[row.ProjectID],
+			ServerID: row.ServerID,
+			Action:   row.Action, Command: row.Command, Sudo: row.Sudo, Status: row.Status,
 			ExitCode: row.ExitCode, DurationMS: row.DurationMS,
-			Source: row.Source, SourceIP: row.SourceIP,
+			Source: clientAuditSource(row), SourceIP: row.SourceIP,
 		})
 	}
 	return out, nil
+}
+
+// clientAuditSource 补全电脑本机日志的来源：AI 会话写的行只有 AI 助手编号，
+// 没有来源；不补的话，按「AI 执行的命令」筛选永远是空的。
+func clientAuditSource(row store.AuditRow) string {
+	if row.Source == "" && row.ProjectID != "" {
+		return store.AuditSourceAgent
+	}
+	return row.Source
+}
+
+// clientAuditMatcher 把 Web UI 的查询条件换成电脑本机日志行的判断函数。
+func clientAuditMatcher(query webui.OpsAuditQuery) func(row store.AuditRow) bool {
+	return func(row store.AuditRow) bool {
+		if query.Since != 0 && row.TS.Unix() < query.Since {
+			return false
+		}
+		if query.Source != "" && clientAuditSource(row) != query.Source {
+			return false
+		}
+		if query.SourceIP != "" && row.SourceIP != query.SourceIP {
+			return false
+		}
+		if query.OwnerOnly && row.ProjectID != "" {
+			return false
+		}
+		if !opsAuditValueMatches(query.Servers, row.ServerID) ||
+			!opsAuditValueMatches(query.Projects, row.ProjectID) ||
+			!opsAuditValueMatches(query.Actions, row.Action) ||
+			!opsAuditValueMatches(query.Statuses, row.Status) {
+			return false
+		}
+		if len(query.ExcludeActions) > 0 && opsAuditValueMatches(query.ExcludeActions, row.Action) {
+			return false
+		}
+		return true
+	}
+}
+
+func opsAuditValueMatches(values []string, value string) bool {
+	if len(values) == 0 {
+		return true
+	}
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
 }
 
 func (s openerStore) withManager(operation func(*ops.Manager) error) error {
@@ -317,6 +373,21 @@ func (s managerStore) SaveBackupConfig(config webui.OpsBackupConfig, source webu
 	return webuiOpsBackupConfigError(err)
 }
 
+func (s managerStore) SetupBackupConfig(config webui.OpsBackupConfig, passphrase []byte, source webui.OpsWriteSource) (webui.OpsBackupConfig, error) {
+	got, err := s.manager.SetupBackupConfig(opsBackupConfig(config), passphrase, ops.WebUISource(source.RemoteAddress))
+	return webuiOpsBackupConfig(got), webuiOpsBackupConfigError(err)
+}
+
+func (s openerStore) SetupBackupConfig(config webui.OpsBackupConfig, passphrase []byte, source webui.OpsWriteSource) (webui.OpsBackupConfig, error) {
+	var got webui.OpsBackupConfig
+	err := s.withManager(func(manager *ops.Manager) error {
+		result, err := managerStore{manager: manager}.SetupBackupConfig(config, passphrase, source)
+		got = result
+		return err
+	})
+	return got, err
+}
+
 func (s openerStore) SaveBackupConfig(config webui.OpsBackupConfig, source webui.OpsWriteSource) error {
 	return s.withManager(func(manager *ops.Manager) error {
 		return managerStore{manager: manager}.SaveBackupConfig(config, source)
@@ -384,6 +455,7 @@ func webuiOpsBackupStatus(status ops.BackupStatus) webui.OpsBackupStatus {
 		ConfigMissing: status.ConfigMissing,
 		TaskInstalled: status.TaskInstalled, TaskProbed: status.TaskProbed,
 		TotalBackups: status.Total, LatestBackup: status.LatestName,
+		LatestPath: status.LatestPath, LatestSize: status.LatestSize,
 		LatestTime: status.LatestTime, HasLatest: status.HasLatest, Stale: status.Stale,
 	}
 	if status.Config != nil {
@@ -452,9 +524,9 @@ func opsChoices(choices []ops.SettingChoice) []webui.OpsSettingChoice {
 func opsAuditQuery(query webui.OpsAuditQuery) ops.AuditQuery {
 	return ops.AuditQuery{
 		Since: query.Since, Servers: query.Servers, Projects: query.Projects,
-		OwnerOnly: query.OwnerOnly, Actions: query.Actions, Statuses: query.Statuses,
-		Source: query.Source, SourceIP: query.SourceIP, BeforeID: query.BeforeID,
-		Limit: query.Limit,
+		OwnerOnly: query.OwnerOnly, Actions: query.Actions, ExcludeActions: query.ExcludeActions,
+		Statuses: query.Statuses, Source: query.Source, SourceIP: query.SourceIP,
+		BeforeID: query.BeforeID, Limit: query.Limit,
 	}
 }
 

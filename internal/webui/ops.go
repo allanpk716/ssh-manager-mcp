@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,16 +12,17 @@ import (
 // OpsAuditQuery 是 Web UI 处理器传给运维窄接口的审计查询条件。处理器只负
 // 责解析表单与保留链接，不知道数据库结构。
 type OpsAuditQuery struct {
-	Since     int64
-	Servers   []string
-	Projects  []string
-	OwnerOnly bool
-	Actions   []string
-	Statuses  []string
-	Source    string
-	SourceIP  string
-	BeforeID  int64
-	Limit     int
+	Since          int64
+	Servers        []string
+	Projects       []string
+	OwnerOnly      bool
+	Actions        []string
+	ExcludeActions []string
+	Statuses       []string
+	Source         string
+	SourceIP       string
+	BeforeID       int64
+	Limit          int
 }
 
 // OpsAuditRow 是审计页的一行展示数据。
@@ -68,6 +70,29 @@ func (r OpsAuditRow) ProjectDisplay() string {
 	return "管理页面"
 }
 
+// ActorDisplay 返回这条记录是谁做的。AI 助手显示名字；人的操作按入口显示。
+func (r OpsAuditRow) ActorDisplay() string {
+	switch r.Source {
+	case opsAuditSourceAgent:
+		if r.ProjectName != "" {
+			return r.ProjectName
+		}
+		if r.ProjectID != "" {
+			return r.ProjectID
+		}
+		return "AI 助手"
+	case opsAuditSourceWebUI:
+		return "你在网页"
+	case opsAuditSourceCLI:
+		return "命令行"
+	default:
+		if r.ProjectName != "" || r.ProjectID != "" {
+			return r.ProjectDisplay()
+		}
+		return "程序"
+	}
+}
+
 // ServerDisplay 返回服务器显示名；没有服务器上下文时显示「无」。
 func (r OpsAuditRow) ServerDisplay() string {
 	if r.ServerName != "" {
@@ -88,10 +113,25 @@ func (r OpsAuditRow) SourceText() string {
 	}
 	switch r.Source {
 	case "":
-		return "未知"
+		return "程序"
 	default:
 		return r.Source
 	}
+}
+
+// HasServer 报告这行记录是否带有服务器上下文。没有服务器时不渲染该列。
+func (r OpsAuditRow) HasServer() bool {
+	return r.ServerName != "" || r.ServerID != ""
+}
+
+// TimeDisplay 返回列表第一行的时间。今天只显示时分秒，更早的记录显示
+// 完整日期，便于按天翻找。
+func (r OpsAuditRow) TimeDisplay() string {
+	local := r.TS.Local()
+	if local.Format("2006-01-02") == time.Now().Local().Format("2006-01-02") {
+		return local.Format("15:04:05")
+	}
+	return local.Format("2006-01-02 15:04:05")
 }
 
 // CommandDisplay 返回审计摘要；空摘要显示破折号，避免空表格单元。
@@ -112,9 +152,13 @@ func auditActionText(action string) (string, bool) {
 	return strings.TrimSuffix(label, "（Profile）"), true
 }
 
-// ActionLabel 返回操作记录页的中文动作说明；没有说明时模板直接显示原动作名。
+// ActionLabel 返回操作记录页的中文动作说明；没有说明时主行显示系统操作，
+// 动作代码放在详情里。
 func (r OpsAuditRow) ActionLabel() string {
 	label, _ := auditActionText(r.Action)
+	if label == "" {
+		return "系统操作"
+	}
 	return label
 }
 
@@ -124,6 +168,162 @@ func (r OpsAuditRow) HasActionLabel() bool {
 	return ok
 }
 
+// StatusDisplay 返回中文结果。命令策略行的状态列是规则编号，先按动作翻译。
+func (r OpsAuditRow) StatusDisplay() string {
+	switch r.Action {
+	case "exec-blocked", "exec-bg-blocked":
+		return "已拦下（规则编号 " + r.Status + "）"
+	case "exec-confirm-required", "exec-bg-confirm-required":
+		return "等你同意（规则编号 " + r.Status + "）"
+	case "exec-confirmed", "exec-bg-confirmed":
+		return "已同意（规则编号 " + r.Status + "）"
+	}
+	switch r.Status {
+	case "":
+		return "—"
+	case "ok", "done":
+		return "成功"
+	case "error", "failed":
+		return "失败"
+	case "denied", "bind_denied":
+		return "没有权限"
+	case "no_credential":
+		return "没有登录信息"
+	case "auth_error":
+		return "登录服务器失败"
+	case "connect_error":
+		return "连接服务器失败"
+	case "hostkey_mismatch":
+		return "主机密钥指纹不对"
+	case "timeout":
+		return "超时"
+	case "cancelled":
+		return "已取消"
+	case "no_sudo":
+		return "没有服务器管理员密码"
+	case "running":
+		return "运行中"
+	case "stopped":
+		return "已停止"
+	case "blocked":
+		return "已拦下"
+	case "超限":
+		return "后台任务太多"
+	default:
+		return "未知结果"
+	}
+}
+
+// StatusLabel 返回列表右侧的短结果标签；完整状态与规则编号放在详情里。
+func (r OpsAuditRow) StatusLabel() string {
+	switch r.Action {
+	case "exec-blocked", "exec-bg-blocked":
+		return "已拦下"
+	case "exec-confirm-required", "exec-bg-confirm-required":
+		return "等你同意"
+	case "exec-confirmed", "exec-bg-confirmed":
+		return "已同意"
+	}
+	switch r.Status {
+	case "", "ok", "done":
+		return "成功"
+	case "error", "failed", "denied", "bind_denied", "no_credential", "auth_error",
+		"connect_error", "hostkey_mismatch", "timeout", "no_sudo", "超限":
+		return "失败"
+	case "cancelled":
+		return "已取消"
+	case "running":
+		return "运行中"
+	case "stopped":
+		return "已停止"
+	case "blocked":
+		return "已拦下"
+	default:
+		return "未知结果"
+	}
+}
+
+// StatusClass 返回结果标签配色：成功绿色，失败与已拦下红色，等你同意黄色。
+func (r OpsAuditRow) StatusClass() string {
+	switch r.StatusLabel() {
+	case "成功":
+		return "success"
+	case "失败", "已拦下":
+		return "danger"
+	case "等你同意":
+		return "warning"
+	default:
+		return "neutral"
+	}
+}
+
+// CommandText 返回这行记录直接保存的命令原文。
+func (r OpsAuditRow) CommandText() string {
+	if r.Command == "" {
+		return ""
+	}
+	if r.Action == "exec-confirmed" || r.Action == "exec-bg-confirmed" {
+		var summary struct {
+			Command string `json:"command"`
+		}
+		if err := json.Unmarshal([]byte(r.Command), &summary); err == nil {
+			return summary.Command
+		}
+	}
+	switch r.Action {
+	case "exec", "exec-context", "exec-bg-start", "exec-blocked",
+		"exec-confirm-required", "exec-confirmed", "exec-bg-blocked",
+		"exec-bg-confirm-required", "exec-bg-confirmed":
+		if !strings.HasPrefix(r.Command, "{") {
+			return r.Command
+		}
+	}
+	return ""
+}
+
+// IsCommandText 报告内容是否应按命令原文显示。
+func (r OpsAuditRow) IsCommandText() bool { return r.CommandText() != "" }
+
+// CommandNeedsFold 判断命令是否需要折叠展示。按常用字符宽度估算两行，
+// 有换行的命令按真实行数判断。
+func (r OpsAuditRow) CommandNeedsFold() bool {
+	command := r.CommandText()
+	if command == "" {
+		return false
+	}
+	if lineCount := strings.Count(command, "\n") + 1; lineCount > 2 {
+		return true
+	}
+	return len([]rune(command)) > 120
+}
+
+// CommandBrief 返回折叠时显示的命令开头，不展开也能认出是哪条命令。
+func (r OpsAuditRow) CommandBrief() string {
+	line, _, _ := strings.Cut(strings.TrimSpace(r.CommandText()), "\n")
+	if runes := []rune(line); len(runes) > 80 {
+		line = string(runes[:80])
+	}
+	return line + " …"
+}
+
+// ContentDisplay 把原文或 JSON 摘要换成短句。
+func (r OpsAuditRow) ContentDisplay() string {
+	if command := r.CommandText(); command != "" {
+		return command
+	}
+	if r.Command == "" {
+		return "—"
+	}
+	if r.Action == "cache.pull" {
+		return clientSyncAuditSummary(r)
+	}
+	summary := standaloneAuditSummary(r)
+	if summary == "其他操作" {
+		summary = r.ActionLabel()
+	}
+	return summary
+}
+
 // OpsStore 是 Web UI 读取页面运维能力的唯一入口。单机与中心机由运维模块
 // 适配实现；处理器测试用桩，本包不接触数据库结构和文件布局。中心机重启
 // 服务是单独的响应结束调度能力，通过 Config.ServiceRestart 显式注入。
@@ -131,6 +331,7 @@ type OpsStore interface {
 	QueryAudit(query OpsAuditQuery) ([]OpsAuditRow, error)
 	BackupStatus() (OpsBackupStatus, error)
 	ReadBackupConfig() (OpsBackupConfig, error)
+	SetupBackupConfig(config OpsBackupConfig, passphrase []byte, source OpsWriteSource) (OpsBackupConfig, error)
 	SaveBackupConfig(config OpsBackupConfig, source OpsWriteSource) error
 	CreateBackup(source OpsWriteSource) (OpsBackupCreateResult, error)
 	VerifyLatestBackup(source OpsWriteSource) (OpsBackupVerifyResult, error)
@@ -139,9 +340,9 @@ type OpsStore interface {
 	SetSetting(key, value string, source OpsWriteSource) error
 	UnsetSetting(key string, source OpsWriteSource) error
 	ReadRole() (OpsRole, error)
-	// QueryClientAudit 读取电脑目录中的本机审计日志文件。instance 空串
+	// QueryClientAudit 按条件读取电脑目录中的本机操作记录。instance 空串
 	// 表示默认实例，处理器按当前浏览器会话传入。
-	QueryClientAudit(instance string, limit int) ([]OpsAuditRow, error)
+	QueryClientAudit(instance string, query OpsAuditQuery) ([]OpsAuditRow, error)
 	// CheckUpdate 与 ApplyUpdate 的 instance 语义同上；升级服务按传入实例读
 	// 取推荐版本。
 	CheckUpdate(instance string) (OpsUpdateStatus, error)
@@ -185,6 +386,8 @@ type OpsBackupStatus struct {
 	TaskProbed           bool
 	TotalBackups         int
 	LatestBackup         string
+	LatestPath           string
+	LatestSize           int64
 	LatestTime           time.Time
 	HasLatest            bool
 	Stale                bool
@@ -213,8 +416,22 @@ type OpsBackupVerifyResult struct {
 	FailureKind string
 }
 
+// OpsAuditOption 是简化筛选里的一个可选项。
+type OpsAuditOption struct {
+	Value string
+	Label string
+}
+
+// OpsAuditFilterOptions 保存当前角色可用的下拉选项。
+type OpsAuditFilterOptions struct {
+	Assistants []OpsAuditOption
+	Servers    []OpsAuditOption
+}
+
 // OpsAuditFilterView 保存过滤表单的当前值，服务器渲染时原样回填。
 type OpsAuditFilterView struct {
+	Recent    string
+	View      string
 	Since     string
 	Action    string
 	Server    string
@@ -328,9 +545,14 @@ func (h *handler) handleOpsAudit(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "审计页只接受 GET 请求。")
 		return
 	}
-	view, query, err := parseOpsAuditFilter(r.URL.Query())
+	view, query, err := parseOpsAuditFilter(r.URL.Query(), h.cfg.now())
 	if err != nil {
 		h.renderError(w, r, http.StatusBadRequest, "审计查询条件有误", err.Error())
+		return
+	}
+	options, err := h.opsAuditFilterOptions("")
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取筛选条件失败", "读取筛选条件失败，请稍后重试。")
 		return
 	}
 	query.Limit = opsAuditPage + 1
@@ -350,7 +572,8 @@ func (h *handler) handleOpsAudit(w http.ResponseWriter, r *http.Request) {
 		olderPath = opsAuditPath + "?" + values.Encode()
 	}
 	data := pageData{
-		Title: "操作记录", OpsAuditRows: rows, OpsAuditFilter: view,
+		Title: "操作记录", OpsAuditRows: rows, OpsAuditFilterOptions: options,
+		OpsAuditFilter:  view,
 		OpsAuditHasMore: hasMore, OpsAuditOlderPath: olderPath,
 	}
 	page := "audit.tmpl"
@@ -360,16 +583,73 @@ func (h *handler) handleOpsAudit(w http.ResponseWriter, r *http.Request) {
 	h.renderPage(w, r, http.StatusOK, page, data)
 }
 
+// opsAuditFilterOptions 生成 AI 助手与服务器下拉选项。电脑页没有访问管理来
+// 源，AI 助手选项来自本机记录。
+func (h *handler) opsAuditFilterOptions(instance string) (*OpsAuditFilterOptions, error) {
+	options := &OpsAuditFilterOptions{}
+	if h.cfg.Access != nil {
+		projects, err := h.cfg.Access.ListProjects(true)
+		if err != nil {
+			return nil, err
+		}
+		for _, project := range projects {
+			label := project.Name
+			if label == "" {
+				label = project.ID
+			}
+			options.Assistants = append(options.Assistants, OpsAuditOption{Value: project.ID, Label: label})
+		}
+	}
+	servers, err := h.cfg.Servers.Servers(instance)
+	if err != nil {
+		return nil, err
+	}
+	for _, server := range servers {
+		options.Servers = append(options.Servers, OpsAuditOption{Value: server.ID, Label: server.Name})
+	}
+	options.Assistants = uniqueOpsAuditOptions(options.Assistants)
+	options.Servers = uniqueOpsAuditOptions(options.Servers)
+	return options, nil
+}
+
+func uniqueOpsAuditOptions(values []OpsAuditOption) []OpsAuditOption {
+	if len(values) < 2 {
+		return values
+	}
+	seen := make(map[string]bool, len(values))
+	out := make([]OpsAuditOption, 0, len(values))
+	for _, value := range values {
+		if seen[value.Value] {
+			continue
+		}
+		seen[value.Value] = true
+		out = append(out, value)
+	}
+	return out
+}
+
 // parseOpsAuditFilter 解析过滤条件，并返回回填表单所需的视图。
-func parseOpsAuditFilter(values url.Values) (OpsAuditFilterView, OpsAuditQuery, error) {
+func parseOpsAuditFilter(values url.Values, now time.Time) (OpsAuditFilterView, OpsAuditQuery, error) {
 	view := OpsAuditFilterView{
-		Since: strings.TrimSpace(values.Get("since")), Action: strings.TrimSpace(values.Get("action")),
+		Recent: strings.TrimSpace(values.Get("recent")),
+		View:   strings.TrimSpace(values.Get("view")),
+		Since:  strings.TrimSpace(values.Get("since")), Action: strings.TrimSpace(values.Get("action")),
 		Server: strings.TrimSpace(values.Get("server")), Project: strings.TrimSpace(values.Get("project")),
 		OwnerOnly: values.Get("owner") == "1", Status: strings.TrimSpace(values.Get("status")),
 		Source: values.Get("source"), SourceIP: strings.TrimSpace(values.Get("source_ip")),
 	}
 	query := OpsAuditQuery{OwnerOnly: view.OwnerOnly, Source: view.Source, SourceIP: view.SourceIP}
-	if view.Since != "" {
+	if view.Recent != "" && view.Recent != "all" {
+		days := map[string]int{"today": 0, "7d": 7, "30d": 30}[view.Recent]
+		if _, ok := map[string]bool{"today": true, "7d": true, "30d": true, "all": true}[view.Recent]; !ok {
+			return view, query, errOpsAuditRecent
+		}
+		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+		if days > 0 {
+			start = start.AddDate(0, 0, -days)
+		}
+		query.Since = start.Unix()
+	} else if view.Since != "" {
 		since, err := parseOpsAuditSince(view.Since)
 		if err != nil {
 			return view, query, err
@@ -387,6 +667,35 @@ func parseOpsAuditFilter(values url.Values) (OpsAuditFilterView, OpsAuditQuery, 
 	}
 	if view.Status != "" {
 		query.Statuses = []string{view.Status}
+	}
+	switch view.View {
+	case "", "all":
+	case "ai_commands":
+		query.Source = opsAuditSourceAgent
+		query.Actions = append(query.Actions,
+			"exec", "exec-context", "exec-confirmed", "exec-bg-start", "exec-bg-confirmed", "exec-bg-end")
+	case "blocked":
+		query.Actions = append(query.Actions,
+			"exec-blocked", "exec-bg-blocked",
+			"exec-confirm-required", "exec-bg-confirm-required",
+			"exec-confirmed", "exec-bg-confirmed",
+		)
+	case "failed":
+		query.Statuses = append(query.Statuses,
+			"error", "failed", "timeout", "auth_error", "connect_error", "hostkey_mismatch",
+			"no_credential", "no_sudo", "denied", "bind_denied",
+		)
+	case "own":
+		query.Source = opsAuditSourceWebUI
+		query.OwnerOnly = true
+		view.OwnerOnly = true
+		if view.Action == "" {
+			query.ExcludeActions = []string{
+				"admin.login", "admin.login_fail", "admin.logout", "admin.logout_all", "admin.lockout",
+			}
+		}
+	default:
+		return view, query, errOpsAuditView
 	}
 	validSource := query.Source == ""
 	for _, source := range opsAuditSources {
@@ -411,7 +720,9 @@ func parseOpsAuditFilter(values url.Values) (OpsAuditFilterView, OpsAuditQuery, 
 }
 
 var (
-	errOpsAuditSource = errOpsAuditInput("来源只能选择命令行、Web UI 或 agent。")
+	errOpsAuditSource = errOpsAuditInput("来源只能选择命令行、Web UI 或 AI 助手。")
+	errOpsAuditRecent = errOpsAuditInput("最近范围只能选择今天、7 天、30 天或全部。")
+	errOpsAuditView   = errOpsAuditInput("看什么只能选择页面提供的选项。")
 	errOpsAuditBefore = errOpsAuditInput("翻页编号必须是正整数。")
 )
 
@@ -439,6 +750,12 @@ func parseOpsAuditSince(value string) (int64, error) {
 // 最小编号单独追加。
 func opsAuditFilterValues(view OpsAuditFilterView) url.Values {
 	values := url.Values{}
+	if view.Recent != "" {
+		values.Set("recent", view.Recent)
+	}
+	if view.View != "" {
+		values.Set("view", view.View)
+	}
 	if view.Since != "" {
 		values.Set("since", view.Since)
 	}

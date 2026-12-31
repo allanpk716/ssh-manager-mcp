@@ -196,9 +196,9 @@ func TestShareResidueTaskReportsMixedServersAndCounts(t *testing.T) {
 
 	detail := body(t, f.handler.do(http.MethodGet, "/ui/shares/"+f.shareID, nil))
 	for _, want := range []string{
-		"残留检查", `action="/ui/shares/` + f.shareID + `/residue"`,
+		"检查残留", `action="/ui/shares/` + f.shareID + `/residue"`,
 		`name="scope" value="share"`, `name="scope" value="all"`,
-		"检查本共享残留", "检查全部共享残留",
+		"检查这一个", "检查全部共享存储",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Fatalf("详情页的残留检查区域缺少 %q：\n%s", want, detail)
@@ -303,7 +303,7 @@ func TestShareResidueBecomesOutOfScopeRevokeEvidenceAndClears(t *testing.T) {
 	runResidue("share")
 	detail := body(t, f.handler.do(http.MethodGet, "/ui/shares/"+f.shareID, nil))
 	for _, want := range []string{
-		"已移出范围、远端可能仍有配置",
+		"已移出范围、远端可能有残留",
 		"linux-out",
 		"最近登记：已有 sshmgr 挂载配置与凭据文件",
 		`href="/ui/shares/` + f.shareID + `/revoke?server=` + f.servers["linux-out"] + `"`,

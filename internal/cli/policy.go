@@ -292,7 +292,10 @@ func newPolicyAddCmd() *cobra.Command {
 				shells = append(shells, sht)
 			}
 			commands, _ := cmd.Flags().GetStringSlice("command")
-			argConds, _ := cmd.Flags().GetStringSlice("arg")
+			argValues, _ := cmd.Flags().GetStringSlice("arg")
+			// 按空格拆成单个参数（与网页一致）：带空格的条件匹配不到任何
+			// 单个参数，会得到一条永远不生效的规则。
+			argConds := strings.Fields(strings.Join(argValues, " "))
 			pathCategory, _ := cmd.Flags().GetString("path-category")
 			regex, _ := cmd.Flags().GetString("regex")
 			why, _ := cmd.Flags().GetString("why")
@@ -319,7 +322,7 @@ func newPolicyAddCmd() *cobra.Command {
 	_ = c.MarkFlagRequired("id")
 	c.Flags().StringSlice("shell", nil, "applicable shell types (posix, powershell, cmd); repeat or comma-separate; empty = all shells")
 	c.Flags().StringSlice("command", nil, "command name or alias the rule applies to; repeat or comma-separate; empty = not limited by command name")
-	c.Flags().StringSlice("arg", nil, "argument condition: must appear verbatim among the command's arguments; repeat or comma-separate")
+	c.Flags().StringSlice("arg", nil, "argument condition: must appear verbatim among the command's arguments; separate several with spaces or commas, or repeat")
 	c.Flags().String("path-category", "", "target path category: critical (a system-critical path) or disk (a raw disk device under /dev/, POSIX shells only; it never matches on Windows); empty = any path")
 	c.Flags().String("regex", "", "advanced option: regular expression matched against the whole command text (structured fields stay in effect alongside)")
 	c.Flags().String("disposition", "", "what happens when the rule fires: block or confirm")

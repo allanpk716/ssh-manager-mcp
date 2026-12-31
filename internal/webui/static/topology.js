@@ -1,5 +1,5 @@
-// 网络拓扑页面脚本：读取内部 JSON 接口，用 Cytoscape.js 呈现物理视图、
-// 虚拟视图与叠加视图。可编辑角色可拖动归类、编辑网络地址，并在拖动后保存
+// 网络拓扑页面脚本：读取内部 JSON 接口，用 Cytoscape.js 呈现局域网、
+// 虚拟网与全部视图。可编辑角色可拖动归类、编辑网络地址，并在拖动后保存
 // 该视图的布局；写操作全部走 /ui/api/topology/ 下的内部接口。电脑与手
 // 机只读查看，不提供保存入口。
 (function () {
@@ -37,11 +37,13 @@
     transitioning: false,
     transitionSequence: 0,
     selectedDetailDevice: null,
+    resizeTimeout: 0,
   };
   // 手机判定与页面样式使用同一宽度分界：窄屏且主指针是触屏才算手机；
   // 保持桌面宽度的触屏电脑仍可拖动。
   var phoneInput = window.matchMedia("(max-width: 980px) and (pointer: coarse)");
   var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var autoFitMaxZoom = 1.4;
   // canEdit 表示当前角色提供拓扑写接口；拖动归类还要求精确指针（手机不开放）。
   var canEdit = page !== null && page.getAttribute("data-editable") === "true";
   // pageReadOnly 表示当前视口只能查看：手机不开放任何写表单；桌面宽度的
@@ -213,7 +215,7 @@
     return Math.max(56, 26 + lineCount * 17);
   }
 
-  function deviceNode(index, device, parentID, extraClasses) {
+  function deviceNode(index, device, parentID, extraClasses, mergeHostLine) {
     var classes = ["device", "device-" + device.kind];
     if (state.data.local_device.known && state.data.local_device.device_id === device.id) {
       classes.push("local");
@@ -221,19 +223,23 @@
     if (extraClasses !== undefined) {
       classes = classes.concat(extraClasses);
     }
-    var label = kindGlyph(device.kind) + clipText(deviceDisplayName(device), 11);
+    var displayName = String(deviceDisplayName(device) || "").trim();
+    var host = String(deviceHostLine(index, device) || "").trim();
+    var label = kindGlyph(device.kind) + clipText(displayName, 11);
+    var lineCount = 1;
+    if (mergeHostLine === true && host !== "" && host === displayName) {
+      // 名字就是地址时只显示一次，并放宽到地址列的长度，避免地址被截断。
+      label = kindGlyph(device.kind) + clipText(displayName, 18);
+    } else if (host !== "") {
+      label += "\n" + clipText(host, 18);
+      lineCount += 1;
+    }
     var probeSummary = probeSummaryFor(device.id);
     if (probeSummary !== null) {
       classes.push(probeStatusClass(probeSummary.status));
       if (probeSummary.inconsistent) {
         classes.push("probe-inconsistent");
       }
-    }
-    var hostLine = clipText(deviceHostLine(index, device), 18);
-    var lineCount = 1;
-    if (hostLine !== "") {
-      label += "\n" + hostLine;
-      lineCount += 1;
     }
     if (device.servers.length > 1) {
       label += "\n×" + device.servers.length;
@@ -397,7 +403,7 @@
         deviceIDs[memberDevice.id] = true;
         var membershipsForDevice = physicalMembership(index, memberDevice.id);
         var firstNetwork = membershipsForDevice.length > 0 ? membershipsForDevice[0].network_id : candidate.id;
-        elements.push(deviceNode(index, memberDevice, "network:" + firstNetwork));
+        elements.push(deviceNode(index, memberDevice, "network:" + firstNetwork, undefined, view === "overlay"));
         for (var k = 1; k < membershipsForDevice.length; k += 1) {
           if (membershipsForDevice[k].network_id === firstNetwork) {
             continue;
@@ -623,10 +629,116 @@
         return network.type === "virtual";
       });
       for (i = 0; i < overlayNetworks.length; i += 1) {
-        positions["vnet:" + overlayNetworks[i].id] = { x: 120 + i * 240, y: 40 };
+        positions["vnet:" + overlayNetworks[i].id] = { x: 120 + i * 240, y: -120 };
       }
     }
     return applySavedContainerPositions(positions);
+  }
+
+  // positionOverlayVirtualHubs 把「全部」视图里的虚拟网椭圆排到所有地点框上方。
+  // 没有保存过位置的椭圆按成员机器的横向中点对齐；多个椭圆横向撞车时向右
+  // 错开。用户拖动并保存过的位置保持原样。
+  function positionOverlayVirtualHubs() {
+    if (state.cy === null || state.view !== "overlay") {
+      return;
+    }
+    // 椭圆样式宽 130、高 58，再算上内边距与边框后的实际外框更大一些。
+    var hubWidth = 160;
+    var hubHeight = 78;
+    var margin = 20;
+    var topGap = 36;
+    var hubs = [];
+    var placed = [];
+    state.cy.nodes().forEach(function (node) {
+      if (node.id().indexOf("vnet:") !== 0) {
+        return;
+      }
+      var networkID = node.data("network");
+      if (networkID === undefined) {
+        return;
+      }
+      if (savedContainerCoordinate("network", networkID) !== null) {
+        var savedX = node.position().x;
+        placed.push({ left: savedX - hubWidth / 2, right: savedX + hubWidth / 2 });
+        return;
+      }
+      hubs.push(node);
+    });
+    if (hubs.length === 0) {
+      return;
+    }
+    var highest = null;
+    var graphLeft = null;
+    var graphRight = null;
+    state.cy.nodes().forEach(function (node) {
+      if (node.id().indexOf("site:") === 0) {
+        var box = node.boundingBox();
+        highest = highest === null ? box.y1 : Math.min(highest, box.y1);
+        graphLeft = graphLeft === null ? box.x1 : Math.min(graphLeft, box.x1);
+        graphRight = graphRight === null ? box.x2 : Math.max(graphRight, box.x2);
+      }
+    });
+    state.cy.nodes().forEach(function (node) {
+      if (node.data("device") !== undefined && !node.hasClass("clone")) {
+        var box = node.boundingBox();
+        highest = highest === null ? box.y1 : Math.min(highest, box.y1);
+        graphLeft = graphLeft === null ? box.x1 : Math.min(graphLeft, box.x1);
+        graphRight = graphRight === null ? box.x2 : Math.max(graphRight, box.x2);
+      }
+    });
+    if (highest === null) {
+      highest = 80;
+    }
+    var centerY = highest - topGap - hubHeight / 2;
+    var fallbackCenterX = graphLeft === null ? 120 : (graphLeft + graphRight) / 2;
+    var entries = [];
+    hubs.forEach(function (node, index) {
+      var minX = null;
+      var maxX = null;
+      node.connectedEdges().forEach(function (edge) {
+        if (!edge.hasClass("virtual-edge")) {
+          return;
+        }
+        var other = edge.source().id() === node.id() ? edge.target() : edge.source();
+        if (other.data("device") === undefined || other.hasClass("clone")) {
+          return;
+        }
+        var box = other.boundingBox();
+        minX = minX === null ? box.x1 : Math.min(minX, box.x1);
+        maxX = maxX === null ? box.x2 : Math.max(maxX, box.x2);
+      });
+      entries.push({
+        node: node,
+        desiredX: minX === null ? fallbackCenterX : (minX + maxX) / 2,
+        order: index,
+      });
+    });
+    entries.sort(function (a, b) {
+      if (a.desiredX !== b.desiredX) {
+        return a.desiredX - b.desiredX;
+      }
+      return a.order - b.order;
+    });
+    entries.forEach(function (entry) {
+      var left = entry.desiredX - hubWidth / 2;
+      var right = entry.desiredX + hubWidth / 2;
+      for (var pass = 0; pass <= placed.length; pass += 1) {
+        var moved = false;
+        for (var i = 0; i < placed.length; i += 1) {
+          var other = placed[i];
+          if (left < other.right + margin && right > other.left - margin) {
+            left = other.right + margin;
+            right = left + hubWidth;
+            moved = true;
+          }
+        }
+        if (!moved) {
+          break;
+        }
+      }
+      entry.node.position({ x: (left + right) / 2, y: centerY });
+      placed.push({ left: left, right: right });
+    });
   }
 
   function styleForView() {
@@ -634,11 +746,11 @@
       // 画布配色与页面深色主题一致：文字浅色、底色深色，分组框顶部留出
       // 标签带，避免子节点盖住地点与网络名称。
       { selector: "node", style: { "label": "data(label)", "text-valign": "center", "text-halign": "center", "font-size": 12, color: "#e8edf7", "text-wrap": "wrap", "text-max-width": 140 } },
-      { selector: ".site", style: { shape: "round-rectangle", "background-color": "#1c2740", "border-color": "#5b6f9e", "border-width": 2, "font-size": 15, "font-weight": "bold", color: "#e8edf7", "text-valign": "top", padding: 24, "padding-top": 30 } },
-      { selector: ".site-label", style: { "background-color": "#182031", "border-color": "#4a5b82", "border-style": "dashed", "font-size": 13, padding: 10, "text-valign": "center", "font-weight": "normal", color: "#c9d4ea" } },
-      { selector: ".network", style: { shape: "round-rectangle", "background-color": "#232f4a", "border-color": "#6ea8fe", "border-width": 2, "text-valign": "top", "font-weight": "bold", color: "#dbe6fb", padding: 18, "padding-top": 26 } },
-      { selector: ".network-virtual", style: { "background-color": "#2a2545", "border-color": "#a685e8", "border-style": "dashed" } },
-      { selector: ".virtual-hub", style: { shape: "ellipse", width: 130, height: 58, "background-color": "#2f2850", "text-valign": "center", padding: 8 } },
+      { selector: ".site", style: { shape: "round-rectangle", "background-color": "#ffffff", "border-color": "#94a3b8", "border-width": 1, "font-size": 15, "font-weight": "bold", color: "#111827", "text-valign": "top", padding: 24, "padding-top": 30 } },
+      { selector: ".site-label", style: { "background-color": "#f8fafc", "border-color": "#cbd5e1", "border-style": "dashed", "font-size": 13, padding: 10, "text-valign": "center", "font-weight": "normal", color: "#334155" } },
+      { selector: ".network", style: { shape: "round-rectangle", "background-color": "#ffffff", "border-color": "#94a3b8", "border-width": 1, "text-valign": "top", "font-weight": "bold", color: "#111827", padding: 18, "padding-top": 26 } },
+      { selector: ".network-virtual", style: { "background-color": "#f5f3ff", "border-color": "#7c3aed", "border-style": "dashed" } },
+      { selector: ".virtual-hub", style: { shape: "ellipse", width: 130, height: 58, color: "#111827", "text-valign": "center", padding: 8, "z-index": 30 } },
       { selector: ".device", style: { shape: "round-rectangle", width: 160, height: "data(nodeHeight)", "background-color": "#182031", "border-color": "#8a97b5", "border-width": 1.5 } },
       { selector: ".device-server", style: { shape: "round-rectangle", "border-color": "#6ea8fe", "border-width": 2 } },
       { selector: ".device-client", style: { shape: "ellipse", "border-color": "#35c0b0", "border-width": 2 } },
@@ -653,7 +765,7 @@
       { selector: ".placeholder", style: { shape: "round-rectangle", "background-color": "#1a2233", "border-color": "#3a4664", "border-style": "dashed", color: "#98a5bd", width: 110, height: 40 } },
       { selector: "edge", style: { width: 2, "line-color": "#55617d" } },
       { selector: ".clone-edge", style: { "line-style": "dashed", "line-color": "#a685e8" } },
-      { selector: ".virtual-edge", style: { "line-color": "#a685e8", "target-arrow-shape": "none" } },
+      { selector: ".virtual-edge", style: { "line-color": "#a685e8", "target-arrow-shape": "none", "z-index": 15 } },
       { selector: ".member-edge", style: { "line-style": "dotted", "line-color": "#6ea8fe" } },
     ];
   }
@@ -673,13 +785,26 @@
     return positions;
   }
 
+  // fitTopologyCanvas 让整幅图在当前画布里完整出现。图很少时限制放大倍
+  // 数，避免两个节点被放得过大；窗口变化后重新调用即可重新适配。
+  function fitTopologyCanvas() {
+    if (state.cy === null) {
+      return;
+    }
+    state.cy.fit(undefined, 48);
+    if (state.cy.zoom() > autoFitMaxZoom) {
+      state.cy.zoom({ level: autoFitMaxZoom });
+      state.cy.center();
+    }
+  }
+
   function finishViewTransition(sequence) {
     if (state.transitionSequence !== sequence) {
       return;
     }
     state.transitioning = false;
     container.setAttribute("data-transition", "idle");
-    state.cy.fit(undefined, 48);
+    fitTopologyCanvas();
     updateGrabbable();
     updateLayoutAttribute();
   }
@@ -766,11 +891,12 @@
       }
     });
     restoreSavedEmptyContainers();
+    positionOverlayVirtualHubs();
     updateGrabbable();
     if (!animate || animations.length === 0) {
       finishViewTransition(sequence);
     } else {
-      state.cy.fit(undefined, 48);
+      fitTopologyCanvas();
       animations.forEach(function (animation) {
         animation.play();
       });
@@ -921,7 +1047,7 @@
     if (!canEditLayout() || state.data === null) {
       return;
     }
-    var viewLabel = state.view === "physical" ? "物理视图" : state.view === "virtual" ? "虚拟视图" : "叠加视图";
+    var viewLabel = state.view === "physical" ? "局域网" : state.view === "virtual" ? "虚拟网" : "全部";
     if (!window.confirm("确定要重置" + viewLabel + "的布局吗？该视图保存的全部坐标会被清除。")) {
       return;
     }
@@ -1178,6 +1304,7 @@
       }
     });
     restoreSavedEmptyContainers();
+    positionOverlayVirtualHubs();
     updateGrabbable();
     phoneInput.addEventListener === undefined ? null : phoneInput.addEventListener("change", updateGrabbable);
     state.cy.on("tap", "node", function (event) {
@@ -1229,7 +1356,7 @@
       updateLayoutAttribute();
       saveCurrentLayout();
     });
-    state.cy.fit(undefined, 48);
+    fitTopologyCanvas();
     updateLayoutAttribute();
     if (page !== null) {
       // 供浏览器测试换算画布节点坐标；不承载页面逻辑。
@@ -1291,7 +1418,7 @@
     detailOpen(false);
   }
 
-  // ---- 探测结果叠加与按需触发 -------------------------------------------
+  // ---- 连通检查结果叠加与按需触发 ---------------------------------------
 
   function probeEnabled() {
     return probePanel !== null;
@@ -1320,13 +1447,13 @@
   function probeBadgeText(summary) {
     var text = "";
     if (summary.status === "ok") {
-      text = summary.fastest_ms >= 1 ? "✓" + summary.fastest_ms + "ms" : "✓<1ms";
+      text = summary.fastest_ms >= 1 ? "能连 · " + summary.fastest_ms + " 毫秒" : "能连 · 不到 1 毫秒";
     } else if (summary.status === "fail") {
-      text = "不通";
+      text = "连不上";
     } else if (summary.status === "no_common_network") {
-      text = "无共同网络";
+      text = "不在同一个网络";
     } else {
-      text = "未探测";
+      text = "还没查";
     }
     if (summary.inconsistent) {
       text += "·不一致";
@@ -1387,7 +1514,7 @@
     })
       .then(function (response) {
         if (!response.ok) {
-          throw new Error("读取探测结果失败（" + response.status + "）。");
+          throw new Error("读取连通检查结果失败（" + response.status + "）。");
         }
         return response.json();
       })
@@ -1409,7 +1536,7 @@
           }
           state.probe.overlay = null;
           updateProbePresentation();
-          setProbeStatus("error", "读取探测结果失败，请稍后重试。");
+          setProbeStatus("error", "读取连通检查结果失败，请稍后重试。");
         }
       );
   }
@@ -1440,7 +1567,7 @@
   function loadProbeOriginData() {
     var origin = state.probe.origin;
     var sequence = state.probe.dataSequence;
-    // 拓扑数据与探测叠加都会打开本机 vault；串行读取，避免两个请求在数据
+    // 拓扑数据与连通检查叠加都会打开本机 vault；串行读取，避免两个请求在数据
     // 库短暂加锁时互相失败。
     return fetchTopologyData()
       .then(function () {
@@ -1453,7 +1580,7 @@
         refreshDetailCandidates();
       }, function () {
         if (state.probe.origin === origin && state.probe.dataSequence === sequence) {
-          setProbeStatus("error", "切换探测起点失败，请稍后重试。");
+          setProbeStatus("error", "切换检查起点失败，请稍后重试。");
         }
       });
   }
@@ -1474,7 +1601,7 @@
         });
         if (!node.hasClass("clone")) {
           var base = String(node.data("label") || "").split("\n");
-          while (base.length > 1 && /^(✓|不通|未探测|无共同网络)/.test(base[base.length - 1])) {
+          while (base.length > 1 && /^(能连|连不上|还没查|不在同一个网络)/.test(base[base.length - 1])) {
             base.pop();
           }
           if (summary !== null) {
@@ -1491,6 +1618,7 @@
           node.addClass("probe-inconsistent");
         }
       });
+      positionOverlayVirtualHubs();
       updateCanvasSummary();
     }
     container.setAttribute("data-probe-origin", state.probe.origin);
@@ -1535,12 +1663,12 @@
   }
 
   function probeLineText(line) {
-    var outcome = "未探测";
+    var outcome = "还没查";
     if (line.observed) {
       if (line.ok) {
-        outcome = "通（" + line.duration_ms + " 毫秒，" + ageLabel(line.observed_at) + "）";
+        outcome = "能连（" + line.duration_ms + " 毫秒，" + ageLabel(line.observed_at) + "）";
       } else {
-        outcome = "不通（" + (line.category_label || "其他错误") + "，" + ageLabel(line.observed_at) + "）";
+        outcome = "连不上（" + (line.category_label || "其他错误") + "，" + ageLabel(line.observed_at) + "）";
       }
     }
     return line.network_name + " · " + line.address + ":" + line.port + " · " + outcome;
@@ -1551,21 +1679,21 @@
       return "";
     }
     var html = '<section class="detail-probe" data-device="' + escapeHTML(device.id) + '">';
-    html += "<h3>探测结果（当前起点：" + escapeHTML(probeOriginLabel()) + "）</h3>";
+    html += "<h3>连通检查（检查起点：" + escapeHTML(probeOriginLabel()) + "）</h3>";
     var overlay = state.probe.overlay;
     if (overlay !== null && overlay.notice !== "" && (overlay.devices || []).length === 0) {
       html += '<p class="probe-notice">' + escapeHTML(overlay.notice) + "</p>";
     }
     var summary = probeSummaryFor(device.id);
     if (summary === null) {
-      html += '<p class="probe-notice">当前起点没有这台设备的探测数据。</p>';
+      html += '<p class="probe-notice">当前检查起点没有这台服务器的检查结果。</p>';
     } else {
       if (summary.note !== "") {
         html += '<p class="probe-note">' + escapeHTML(summary.note) + "</p>";
       }
       html += '<ul class="detail-probe-list">';
       if (summary.status === "no_common_network") {
-        html += "<li>无共同网络，未探测</li>";
+        html += "<li>不在同一个网络，还没检查</li>";
       } else {
         (summary.lines || []).forEach(function (line) {
           html += "<li>" + escapeHTML(probeLineText(line)) + "</li>";
@@ -1574,7 +1702,7 @@
       html += "</ul>";
     }
     html += '<form class="probe-trigger" data-device="' + escapeHTML(device.id) + '">';
-    html += '<label>探测目标<select name="target" aria-label="探测目标">';
+    html += '<label>要检查哪台服务器<select name="target" aria-label="要检查哪台服务器">';
     var currentTarget = null;
     if (detailPanel !== null) {
       var currentSelect = detailPanel.querySelector(".probe-trigger select[name=\"target\"]");
@@ -1596,7 +1724,7 @@
         "）</option>";
     });
     html += "</select></label>";
-    html += '<button type="submit" class="probe-start"' + (state.probe.taskState === "running" ? " disabled" : "") + ">开始探测</button>";
+    html += '<button type="submit" class="probe-start"' + (state.probe.taskState === "running" ? " disabled" : "") + ">检查连通</button>";
     html += "</form></section>";
     return html;
   }
@@ -1638,10 +1766,10 @@
 
   function startProbeTask(target) {
     if (state.probe.taskState === "running") {
-      setProbeStatus("running", "已有连通探测任务正在进行，请等它完成后再触发。");
+      setProbeStatus("running", "已有连通检查任务正在进行，请等它完成后再触发。");
       return;
     }
-    setProbeStatus("running", "探测中…");
+    setProbeStatus("running", "正在检查…");
     state.probe.dataSequence += 1;
     fetch("/ui/api/topology/probe/start", {
       method: "POST",
@@ -1661,7 +1789,7 @@
           })
           .then(function (body) {
             if (!response.ok) {
-              throw new Error(body.error || "启动探测失败（" + response.status + "）。");
+              throw new Error(body.error || "启动检查失败（" + response.status + "）。");
             }
             return body;
           });
@@ -1695,11 +1823,11 @@
               window.setTimeout(pollProbeTask, 800);
               return;
             }
-            setProbeStatus(status.state === "error" ? "error" : "done", status.message || "探测结束。");
+            setProbeStatus(status.state === "error" ? "error" : "done", status.message || "检查结束。");
             fetchProbeOverlay();
           },
           function () {
-            setProbeStatus("error", "读取探测任务状态失败，请刷新页面后重试。");
+            setProbeStatus("error", "读取连通检查状态失败，请刷新页面后重试。");
           }
         );
     }
@@ -2527,7 +2655,7 @@
     }
     if (state.view !== "physical") {
       if (innermostBoxAt(boxes, point.x, point.y, "network") !== null) {
-        showNotice("归类请切到物理视图或虚拟视图。");
+        showNotice("归类请切到局域网或虚拟网。");
       }
       restoreAfterDrag();
       return;
@@ -2593,7 +2721,7 @@
     }
   }
 
-  // dropSourceNetworkID 返回虚拟视图里这个节点释放前所属的网络；分身节
+  // dropSourceNetworkID 返回虚拟网视图里这个节点释放前所属的网络；分身节
   // 点从节点标识解析，本体节点看父节点。
   function dropSourceNetworkID(node) {
     var id = node.id();
@@ -2685,7 +2813,7 @@
     }
     if (state.view !== "physical") {
       if (networkBox !== null) {
-        showNotice("归类请切到物理视图或虚拟视图。");
+        showNotice("归类请切到局域网或虚拟网。");
       }
       return;
     }
@@ -2777,6 +2905,10 @@
     if (resetButton !== null) {
       resetButton.addEventListener("click", resetCurrentLayout);
     }
+    window.addEventListener("resize", function () {
+      window.clearTimeout(state.resizeTimeout);
+      state.resizeTimeout = window.setTimeout(fitTopologyCanvas, 120);
+    });
     if (page !== null) {
       // 页面外的脚本或测试可以用这个事件请求移动一个实体，与在画布里拖动
       // 等价；只读角色与手机视口忽略它。
@@ -2807,7 +2939,7 @@
         }
         if (form.classList.contains("probe-trigger")) {
           if (state.probe.taskState === "running") {
-            showErrorArea("已有连通探测任务正在进行，请等它完成后再触发。");
+            showErrorArea("已有连通检查任务正在进行，请等它完成后再触发。");
             return;
           }
           startProbeTask(form.elements.target.value.trim());

@@ -1,14 +1,16 @@
 {{define "content"}}
 <section class="settings-page">
 <h1>设置</h1>
-<p class="page-intro">下面每个字段来自同一张已知设置项表；修改会写入设置存储并记录审计。</p>
+<p class="page-intro">这里调整中心机的运行方式。一般不用改。</p>
 {{range .OpsSettings}}
 {{$setting := .}}
 <article class="setting-item{{if .Overridden}} setting-overridden{{end}}">
-<h2>{{.Key}}</h2>
+<h2>{{.SettingName}}</h2>
+<p class="setting-description">{{.SettingDescription}}</p>
+<p class="setting-key">技术键名：{{.Key}}</p>
 <dl class="setting-facts">
-<div><dt>当前值</dt><dd>{{if .CurrentValue}}{{.CurrentValue}}{{else}}自动推导{{end}}</dd></div>
-<div><dt>默认值</dt><dd>{{if .DefaultValue}}{{.DefaultValue}}{{else}}自动推导{{end}}</dd></div>
+<div><dt>当前值</dt><dd>{{.CurrentValueText}}</dd></div>
+<div><dt>默认值</dt><dd>{{.DefaultValueText}}</dd></div>
 <div><dt>取值来源</dt><dd>{{.SourceText}}</dd></div>
 <div><dt>生效时机</dt><dd>{{.Effect}}</dd></div>
 </dl>
@@ -20,13 +22,13 @@
 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
 <input type="hidden" name="key" value="{{.Key}}">
 {{if eq .Type "switch"}}
-<label for="setting-{{.Key}}">设置存储值</label>
+<label for="setting-{{.Key}}">要保存的值</label>
 <select id="setting-{{.Key}}" name="value">
-<option value="true"{{if eq .InputValue "true"}} selected{{end}}>true</option>
-<option value="false"{{if eq .InputValue "false"}} selected{{end}}>false</option>
+<option value="true"{{if eq .InputValue "true"}} selected{{end}}>开</option>
+<option value="false"{{if eq .InputValue "false"}} selected{{end}}>关</option>
 </select>
 {{else if eq .Type "profile"}}
-<label for="setting-{{.Key}}">设置存储值</label>
+<label for="setting-{{.Key}}">要保存的值</label>
 <select id="setting-{{.Key}}" name="value">
 <option value=""{{if and $.OpsSettingForm.Key (eq $.OpsSettingForm.Key $setting.Key) (eq $.OpsSettingForm.Value "")}} selected{{else if and (not $.OpsSettingForm.Key) (eq $setting.InputValue "")}} selected{{end}}>不指定</option>
 {{range .Choices}}
@@ -34,15 +36,17 @@
 {{end}}
 </select>
 {{else if eq .Type "port"}}
-<label for="setting-{{.Key}}">设置存储值</label>
+<label for="setting-{{.Key}}">要保存的值</label>
 <input type="number" min="1" max="65535" id="setting-{{.Key}}" name="value" value="{{if and $.OpsSettingForm.Key (eq $.OpsSettingForm.Key .Key)}}{{$.OpsSettingForm.Value}}{{else}}{{.InputValue}}{{end}}">
+{{if .SettingHelp}}<p class="form-help">{{.SettingHelp}}</p>{{end}}
 {{else if eq .Type "public_addresses"}}
-<label for="setting-{{.Key}}">设置存储值</label>
+<label for="setting-{{.Key}}">要保存的值</label>
 <input type="text" id="setting-{{.Key}}" name="value" placeholder="主机,主机:端口,[IPv6 地址]:端口" value="{{if and $.OpsSettingForm.Key (eq $.OpsSettingForm.Key .Key)}}{{$.OpsSettingForm.Value}}{{else}}{{.InputValue}}{{end}}">
 <p class="form-help">多个本机对外地址用英文逗号分隔；只写主机时任意端口都算本机，写端口时端口必须一致。</p>
 {{else}}
-<label for="setting-{{.Key}}">设置存储值</label>
+<label for="setting-{{.Key}}">要保存的值</label>
 <input type="text" id="setting-{{.Key}}" name="value" value="{{if and $.OpsSettingForm.Key (eq $.OpsSettingForm.Key .Key)}}{{$.OpsSettingForm.Value}}{{else}}{{.InputValue}}{{end}}">
+{{if .SettingHelp}}<p class="form-help">{{.SettingHelp}}</p>{{end}}
 {{end}}
 <button type="submit">保存</button>
 </form>

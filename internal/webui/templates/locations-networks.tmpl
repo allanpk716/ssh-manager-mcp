@@ -3,15 +3,50 @@
 <div class="subpage-header">
 <a class="back-link" href="/ui/more/" aria-label="返回更多"><span aria-hidden="true">‹</span>更多</a>
 <h1>地点与网络</h1>
+{{template "feature-intro" (.FeatureIntro "locations_networks")}}
 {{if .LocationsNetworks.CanWrite}}
+<details class="inventory-more">
+<summary>更多操作</summary>
 <div class="header-actions-row">
 <a class="button-link" href="/ui/more/locations/new">新建地点</a>
 <a class="button-link" href="/ui/more/networks/new?type=physical">新建物理局域网</a>
 <a class="button-link" href="/ui/more/networks/new?type=virtual">新建虚拟局域网</a>
 </div>
+</details>
 {{end}}
 </div>
 {{if .LocationsNetworks.Notice}}<p class="form-success">{{.LocationsNetworks.Notice}}</p>{{end}}
+
+{{if .LocationsNetworks.Quick}}
+<form class="quick-network-form" method="post" action="/ui/more/locations-networks/quick">
+<h2>先建一个网络，再把机器放进去</h2>
+<p class="form-help">地点会自动使用「默认地点」；没有时会自动创建。</p>
+{{if .LocationsNetworks.Quick.Error}}<div class="operation-refusal">{{.LocationsNetworks.Quick.Error}}</div>{{end}}
+<div class="inventory-form-field">
+<label for="quick-network-name">网络名称</label>
+<input id="quick-network-name" name="name" value="{{.LocationsNetworks.Quick.Name}}" maxlength="40" autocomplete="off" required>
+</div>
+<div class="inventory-form-field">
+<label for="quick-network-range">网段（可选）</label>
+<input id="quick-network-range" name="range" value="{{.LocationsNetworks.Quick.NetworkRange}}" maxlength="50" autocomplete="off" placeholder="例如：192.168.100.0/24">
+<p class="form-help">只是提示哪些地址属于这个网络，不会自动修改任何服务器。</p>
+</div>
+{{if .LocationsNetworks.Quick.Servers}}
+<fieldset class="quick-network-options">
+<legend>把这些服务器放进这个网络</legend>
+{{range .LocationsNetworks.Quick.Servers}}
+<label class="quick-network-option">
+<input type="checkbox" name="servers" value="{{.ServerID}}">
+<span>{{.ServerName}}（{{.DeviceName}} · {{.Address}}）</span>
+</label>
+{{end}}
+</fieldset>
+{{end}}
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button type="submit">保存网络</button>
+</form>
+{{end}}
+
 <nav class="segmented" aria-label="地点与网络分类">
 <a class="segment{{if eq .LocationsNetworks.Tab "locations"}} active{{end}}" href="/ui/more/locations-networks/">地点</a>
 <a class="segment{{if eq .LocationsNetworks.Tab "networks"}} active{{end}}" href="/ui/more/locations-networks/?tab=networks">网络</a>
@@ -22,8 +57,8 @@
 <p class="locations-meta">{{.LocationsNetworks.SiteCount}} 个地点 · 点地点展开下级与机器</p>
 {{if .LocationsNetworks.CanWrite}}
 <div class="other-device-entry">
-<p>不跑 SSH 的机器（交换机、路由器、NAS 等）在这里登记。</p>
-<a class="button-link" href="/ui/devices/new">登记不跑 SSH 的机器</a>
+<p>路由器、网络硬盘等不用 SSH 登录的设备在这里登记。</p>
+<a class="button-link" href="/ui/devices/new">登记其他设备（路由器、网络硬盘等）</a>
 </div>
 {{end}}
 <div class="tree-card">
@@ -31,17 +66,19 @@
 </div>
 </section>
 {{else}}
-<section aria-label="网络列表">
+<section class="network-groups" aria-label="网络列表">
 <p class="locations-meta">{{.LocationsNetworks.NetworkCount}} 个网络 · 点一行查看字段{{if .LocationsNetworks.CanWrite}}，点编辑修改{{end}}</p>
 <h2>物理局域网</h2>
+<p class="network-type-help">同一个路由器下的机器。</p>
 <div class="network-card">
 {{range .LocationsNetworks.PhysicalNetworks}}{{template "networkRow" .}}{{else}}<p class="empty-text">还没有物理局域网。</p>{{end}}
 </div>
 <h2>虚拟局域网</h2>
+<p class="network-type-help">用 Tailscale、NetBird 这类软件连起来的机器。</p>
 <div class="network-card">
 {{range .LocationsNetworks.VirtualNetworks}}{{template "networkRow" .}}{{else}}<p class="empty-text">还没有虚拟局域网。</p>{{end}}
 </div>
-<p class="form-help">一台机器可有多个地址；sshmgr 连接时会自动挑最合适的地址。</p>
+<p class="form-help network-list-help">一台服务器可以登记多个地址。连接时先试主要地址，连不上再试其他地址。</p>
 </section>
 {{end}}
 </section>
@@ -61,13 +98,12 @@
 <span class="machine-label">机器</span>
 {{if .MachineNames}}<div class="machine-items">{{range .MachineNames}}<span class="machine-chip">{{.}}</span>{{end}}</div>{{else}}<span class="empty-text">没有直接放在此地点的机器。</span>{{end}}
 </div>
-{{if .DeleteReason}}<p class="operation-refusal">{{.DeleteReason}}</p>{{end}}
 {{if .CanWrite}}
 <div class="node-actions">
 <a class="button-link" href="/ui/more/locations/new?parent={{.Site.LocationPath | urlquery}}">新建子地点</a>
 <a class="button-link" href="/ui/more/locations/rename?site={{.Site.LocationPath | urlquery}}">改名</a>
 <a class="button-link" href="/ui/more/locations/move?site={{.Site.LocationPath | urlquery}}">移动到其他上级</a>
-{{if .DeleteReason}}<span class="disabled-link" title="{{.DeleteReason}}">删除</span>{{else}}<a class="button-link danger-link" href="/ui/more/locations/delete?site={{.Site.LocationPath | urlquery}}">删除</a>{{end}}
+<a class="button-link danger-link" href="/ui/more/locations/delete?site={{.Site.LocationPath | urlquery}}">删除</a>
 </div>
 {{end}}
 <div class="tree-children">{{range .Children}}{{template "locationTreeNode" .}}{{end}}</div>
@@ -78,16 +114,20 @@
 {{define "networkRow"}}
 <article class="network-row">
 <div class="network-title-row">
+<div class="network-title-copy">
 <h3>{{.Network.Name}}</h3>
+<p class="network-summary">{{if .Network.NetworkRange}}{{.Network.NetworkRange}}{{else}}网段未填写{{end}} · {{.MachineCount}} 台机器{{if .MachineNames}}：{{joinChineseList .MachineNames}}{{end}}</p>
+</div>
 {{if .CanWrite}}<a class="button-link" href="/ui/more/networks/edit?name={{.Network.Name | urlquery}}">编辑</a>{{end}}
 </div>
+<details class="network-details">
+<summary>详情</summary>
 <dl class="field-list">
 <dt>网络类型</dt><dd>{{if eq .Network.Type "physical"}}物理局域网{{else}}虚拟局域网{{end}}</dd>
 {{if eq .Network.Type "physical"}}<dt>覆盖地点</dt><dd>{{if .Network.LocationPath}}{{.Network.LocationPath}}{{else}}未登记{{end}}</dd>{{end}}
-<dt>网段</dt><dd>{{if .Network.NetworkRange}}{{.Network.NetworkRange}}{{else}}未填写{{end}}</dd>
 <dt>标称带宽</dt><dd>{{if .Network.BandwidthMbps}}{{.Network.BandwidthMbps}} Mbps{{else}}未填写{{end}}</dd>
 <dt>按流量计费</dt><dd>{{if .Network.Metered}}是{{else}}否{{end}}</dd>
-<dt>机器数量</dt><dd>{{.MachineCount}} 台</dd>
 </dl>
+</details>
 </article>
 {{end}}

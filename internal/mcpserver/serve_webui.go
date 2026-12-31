@@ -24,6 +24,7 @@ import (
 	"ssh-manager-mcp/internal/webui"
 	"ssh-manager-mcp/internal/webuiaccess"
 	"ssh-manager-mcp/internal/webuiops"
+	"ssh-manager-mcp/internal/webuipolicy"
 	"ssh-manager-mcp/internal/webuisecrets"
 	"ssh-manager-mcp/internal/webuiservers"
 	"ssh-manager-mcp/internal/webuishares"
@@ -204,6 +205,8 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 		ServerConnectionTester: webuiservers.ConnectionTesterFromManagerWithContext(servermanage.New(st), ctx),
 		Secrets:                webuisecrets.FromManager(secretmanage.New(st)),
 		SecretsWriter:          webuisecrets.WriterFromManager(secretmanage.New(st)),
+		CommandPolicy:          webuipolicy.FromStoreOpener(openServeWebUIStore),
+		CommandPolicyWriter:    webuipolicy.WriterFromStoreOpener(openServeWebUIStore),
 		Shares:                 webuishares.FromStore(openServeWebUIStore),
 		SharesWriter:           webuishares.WriterFromStore(openServeWebUIStore),
 		SharesRemoteTasks:      remoteTasks,

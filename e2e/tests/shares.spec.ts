@@ -5,7 +5,7 @@ test("共享存储可挂载范围勾选后预览并确认", async ({ page, share
 
   await gotoUIPath(page, "/ui/authorization/shares");
   await page.getByRole("link", { name: "datasets" }).click();
-  await page.getByRole("link", { name: "调整服务器" }).click();
+  await page.getByRole("link", { name: "一次调整多个" }).click();
 
   const webRow = page.locator(".selection-row", { hasText: "web-1" });
   const shareDBRow = page.locator(".selection-row", { hasText: "share-db" });
@@ -13,9 +13,9 @@ test("共享存储可挂载范围勾选后预览并确认", async ({ page, share
   await webRow.getByRole("checkbox").uncheck();
   await shareDBRow.getByRole("checkbox").check();
   await expect(page.getByText("新增 1 台、移除 1 台")).toBeVisible();
-  await page.getByRole("button", { name: "下一步" }).click();
+  await page.getByRole("button", { name: "看看改了什么" }).click();
 
-  await expect(page.getByRole("heading", { name: "机密项授权预览" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "看看改了什么" })).toBeVisible();
   await expect(page.getByText("新增 1 个授权，移除 1 个授权。")).toBeVisible();
   await page.getByRole("button", { name: "确认保存授权" }).click();
 
@@ -30,7 +30,8 @@ test("共享存储桌面手动添加引导展示步骤且没有密码入口", as
 
     await gotoUIPath(page, "/ui/shares/");
     await page.getByRole("link", { name: "家NAS共享" }).click();
-    await page.getByRole("link", { name: "打开桌面手动添加引导" }).click();
+    await page.locator(".resource-maintenance > summary").click();
+  await page.getByRole("link", { name: "打开手动连接引导" }).click();
     await page.getByLabel("这台电脑是拓扑里哪台设备").selectOption({ label: "工作站" });
     await page.getByRole("button", { name: "显示引导" }).click();
 

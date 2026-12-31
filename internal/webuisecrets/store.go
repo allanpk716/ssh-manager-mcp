@@ -1,10 +1,11 @@
-// Package webuisecrets 把机密项管理模块和客户端快照适配成 Web UI 的窄接
+// Package webuisecrets 把密码与密钥管理模块和客户端快照适配成 Web UI 的窄接
 // 口。适配层只传递要写入的值，不暴露任何读取值的方法。
 package webuisecrets
 
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"ssh-manager-mcp/internal/secretmanage"
 	"ssh-manager-mcp/internal/store"
@@ -15,12 +16,12 @@ type managerStore struct {
 	manager *secretmanage.Manager
 }
 
-// FromManager 把一个已挂在解锁存储上的机密项管理模块适配给 Web UI。
+// FromManager 把一个已挂在解锁存储上的密码与密钥管理模块适配给 Web UI。
 func FromManager(manager *secretmanage.Manager) webui.SecretSource {
 	return managerStore{manager: manager}
 }
 
-// WriterFromManager 返回机密项写操作适配器。
+// WriterFromManager 返回密码与密钥写操作适配器。
 func WriterFromManager(manager *secretmanage.Manager) webui.SecretWriter {
 	return managerStore{manager: manager}
 }
@@ -36,8 +37,8 @@ func WriterFromOpener(open func() (*secretmanage.Manager, func(), error)) webui.
 	return writerOpenerStore{open: open}
 }
 
-// SnapshotSource 把客户端本地加密快照里的机密项可见视图适配给 Web UI。
-// loader 由命令行按当前客户端实例提供；这里不读取任何机密项值。
+// SnapshotSource 把客户端本地加密快照里的密码与密钥可见视图适配给 Web UI。
+// loader 由命令行按当前客户端实例提供；这里不读取任何密码或密钥内容。
 func SnapshotSource(load func(instance string) (*store.Snapshot, error)) webui.SecretSource {
 	return snapshotSource{load: load}
 }
@@ -71,7 +72,7 @@ func (s managerStore) ListSecrets(_, query, server string) ([]webui.SecretRow, e
 	return secretRows(views), nil
 }
 
-// ListSecretsWithoutNote 返回备注为空的机密项，供授权子页与主页待办提示。
+// ListSecretsWithoutNote 返回备注为空的密码与密钥，供授权子页与主页待办提示。
 func (s managerStore) ListSecretsWithoutNote() ([]webui.SecretRow, error) {
 	views, err := s.manager.ListWithoutNote()
 	if err != nil {
@@ -92,6 +93,16 @@ func (s managerStore) AddSecret(name, note, environmentName string, value []byte
 	return secretFormError(s.manager.AddSecret(
 		name, note, environmentName, value, secretmanage.WebUISource(source.RemoteAddress),
 	))
+}
+
+func (s managerStore) AddSecretWithServers(
+	name, note, environmentName string, value []byte, serverIDs []string, source webui.SecretWriteSource,
+) (string, error) {
+	id, err := s.manager.AddSecretWithServers(
+		name, note, environmentName, value, serverIDs,
+		secretmanage.WebUISource(source.RemoteAddress),
+	)
+	return id, secretFormError(err)
 }
 
 func (s managerStore) SetSecretValue(identifier string, value []byte, source webui.SecretWriteSource) error {
@@ -178,7 +189,7 @@ func (s openerStore) ListSecrets(instance, query, server string) ([]webui.Secret
 	return managerStore{manager: manager}.ListSecrets(instance, query, server)
 }
 
-// ListSecretsWithoutNote 每次请求重新打开存储后返回缺备注的机密项。
+// ListSecretsWithoutNote 每次请求重新打开存储后返回缺备注的密码与密钥。
 func (s openerStore) ListSecretsWithoutNote() ([]webui.SecretRow, error) {
 	manager, closeStore, err := s.open()
 	if err != nil {
@@ -214,6 +225,20 @@ func (s writerOpenerStore) AddSecret(name, note, environmentName string, value [
 	return s.withManager(func(manager *secretmanage.Manager) error {
 		return managerStore{manager: manager}.AddSecret(name, note, environmentName, value, source)
 	})
+}
+
+func (s writerOpenerStore) AddSecretWithServers(
+	name, note, environmentName string, value []byte, serverIDs []string, source webui.SecretWriteSource,
+) (string, error) {
+	var id string
+	err := s.withManager(func(manager *secretmanage.Manager) error {
+		var operationErr error
+		id, operationErr = managerStore{manager: manager}.AddSecretWithServers(
+			name, note, environmentName, value, serverIDs, source,
+		)
+		return operationErr
+	})
+	return id, err
 }
 
 func (s writerOpenerStore) SetSecretValue(identifier string, value []byte, source webui.SecretWriteSource) error {
@@ -323,11 +348,16 @@ func errSecretNotFound(identifier string) error {
 	return &webui.SecretNotFoundError{Identifier: identifier}
 }
 
-// secretFormError 把存储层的机密项输入校验错误标成可直接展示的页面错误；
+// secretFormError 把存储层的密码与密钥输入校验错误标成可直接展示的页面错误；
 // 其余错误原样返回，由页面改用通用文案，避免透出内部细节。
 func secretFormError(err error) error {
 	if store.IsSecretValidationError(err) {
-		return &webui.SecretFormError{Message: err.Error()}
+		message := err.Error()
+		message = strings.ReplaceAll(message, "机密项环境变量名已被其他机密项使用", "环境变量名已被其他密码与密钥使用")
+		message = strings.ReplaceAll(message, "机密项备注不能为空：agent 靠备注判断用途", "密码与密钥备注不能为空：AI 靠备注判断用途")
+		message = strings.ReplaceAll(message, "机密项值", "密码或密钥内容")
+		message = strings.ReplaceAll(message, "机密项", "密码与密钥")
+		return &webui.SecretFormError{Message: message}
 	}
 	return err
 }

@@ -109,8 +109,10 @@ func TestBackupStatusSelectsLatestByFileName(t *testing.T) {
 		status.Config.PassphraseFile != filepath.Join(root, "backup.pass") {
 		t.Fatalf("状态应带回配置：%+v", status.Config)
 	}
-	if status.Total != 2 || !status.HasLatest || status.LatestName != newerName {
-		t.Fatalf("最新备份应按文件名选取：total=%d latest=%q", status.Total, status.LatestName)
+	if status.Total != 2 || !status.HasLatest || status.LatestName != newerName ||
+		status.LatestPath != filepath.Join(dir, newerName) || status.LatestSize != 1 {
+		t.Fatalf("最新备份应按文件名选取并带出位置与大小：total=%d latest=%q path=%q size=%d",
+			status.Total, status.LatestName, status.LatestPath, status.LatestSize)
 	}
 	wantTime := now.Add(-2 * time.Hour)
 	if !status.LatestTime.Equal(wantTime) {

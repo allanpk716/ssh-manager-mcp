@@ -162,8 +162,14 @@ func (h *handler) handleAuthorizationProfiles(w http.ResponseWriter, r *http.Req
 			SelectionPath: authorizationProfilesPath + "/" + profile.ID + authorizationServersSuffix,
 		})
 	}
+	serverChoices, err := h.cfg.Servers.Servers("")
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组失败", "读取服务器失败，请稍后重试。")
+		return
+	}
+	sort.SliceStable(serverChoices, func(i, j int) bool { return serverChoices[i].Name < serverChoices[j].Name })
 	h.renderAuthorizationPage(w, r, http.StatusOK, "authorization-profiles.tmpl", "权限分组（Profile）", &authorizationPage{
-		Subpage: "profiles", Profiles: cards,
+		Subpage: "profiles", Profiles: cards, ServerChoices: serverChoices,
 		Flash: h.takeAccessFlash(r), DeleteRefusal: h.takeAuthorizationRefusal(r),
 		DeleteReverifyID: strings.TrimSpace(r.URL.Query().Get("reverify_delete")),
 	})
@@ -470,7 +476,7 @@ func (h *handler) renderSecretSelectionConfirm(
 		Clients: h.clientAccessChanges(current, desiredRefs, profiles),
 	}
 	data := pageData{
-		Title: "机密项授权预览", SecretAuthorizationPreview: preview,
+		Title: "密码与密钥授权预览", SecretAuthorizationPreview: preview,
 		SecretAuthorizationTargets: target, SecretAuthorizationReturnTo: returnTo,
 		SecretAuthorizationView: view, SecretAuthorizationShareID: shareID,
 		Authorization: &authorizationPage{Subpage: authorizationSubpage(kind), Confirm: confirm},

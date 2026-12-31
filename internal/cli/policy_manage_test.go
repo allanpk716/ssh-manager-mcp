@@ -541,3 +541,17 @@ func TestPolicyWindowsRules_ListAndDisable(t *testing.T) {
 		t.Fatalf("re-enabled WIN-FORMAT must match again, got:\n%s", out.String())
 	}
 }
+
+// TestPolicyAdd_ArgWithSpaceStillMatches：条件里写「restart nginx」要拆成两
+// 个参数，规则才会生效。
+func TestPolicyAdd_ArgWithSpaceStillMatches(t *testing.T) {
+	newPolicyVaultEnv(t)
+	if out, err := runCLI(t, "policy", "add", "--id", "RESTART-SITE", "--command", "systemctl",
+		"--arg", "restart nginx", "--disposition", "confirm", "--why", "tell colleagues first"); err != nil {
+		t.Fatalf("policy add: %v\n%s", err, out)
+	}
+	out, err := runCLI(t, "policy", "test", "systemctl restart nginx")
+	if err != nil || !strings.Contains(out.String(), "RESTART-SITE") {
+		t.Fatalf("rule must fire, err=%v, got:\n%s", err, out)
+	}
+}

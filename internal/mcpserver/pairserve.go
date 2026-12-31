@@ -46,7 +46,8 @@ import (
 // The store owns all state transitions (CAS + time predicates); this layer
 // only maps store outcomes onto the frozen HTTP codes:
 // dup id 409 / bad input 400 / body>1KiB 413 / limited 429 / in-use name 419 /
-// ack wrong 403 / not approved 409 / window or replay-limit 410.
+// ack wrong 403 / not approved 409 / window or replay-limit 410 /
+// manual project conflict 422.
 
 const (
 	// pairMaxBodyBytes: every /pair/* request body cap (spec §3.3-1 请求体 ≤1KiB).
@@ -623,8 +624,9 @@ func (r *ServeRunner) handlePairFinish(w http.ResponseWriter, req *http.Request)
 			// 419; row stays approved until its window lapses.
 			http.Error(w, "device name in use", 419)
 		case errors.As(err, new(*store.PairingProjectNotGeneratedError)):
-			// 同名项目不是配对生成:消息只含项目名与 owner 处理命令,原样回给客户端。
-			http.Error(w, err.Error(), http.StatusConflict)
+			// 同名项目不是配对生成:用独立的 422 让新客户端识别并显示固定中文
+			// 提示；消息只含项目名与 owner 处理命令,原样回给旧客户端。
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		default:
 			if !ackOK() {
 				// ack mismatch: FinishPairing aborts with a plain error before

@@ -24,20 +24,24 @@ const (
 	DialAddressPhysical = models.DialAddressSourcePhysical
 	// DialAddressVirtual 表示目标设备与拨号设备共同所在的虚拟局域网。
 	DialAddressVirtual = models.DialAddressSourceVirtual
-	// DialAddressFallback 表示服务器条目登记的兜底主机。
+	// DialAddressFallback 表示服务器条目的主地址。
 	DialAddressFallback = models.DialAddressSourceFallback
+	// DialAddressRegistered 表示目标设备已登记、但当前拨号设备不能确认与
+	// 它在同一个网络里的地址。
+	DialAddressRegistered = models.DialAddressSourceRegistered
 )
 
 // ErrFirstTrustNoCommonVirtualLan 表示服务器条目还没有主机密钥锚，首次
-// 锚定只能经虚拟局域网，但当前拨号设备与目标没有共同虚拟局域网。
-var ErrFirstTrustNoCommonVirtualLan = errors.New("首次锚定只能经虚拟局域网；当前拨号设备与目标没有共同虚拟局域网。请用带外锚定，或先从虚拟局域网内的机器连接一次。")
+// 连接必须经虚拟网确认身份，但当前电脑与目标没有共同虚拟网。
+var ErrFirstTrustNoCommonVirtualLan = errors.New("第一次连接这台服务器，要通过虚拟网进行，这样才能确认没有认错机器；但这台电脑不在它的虚拟网里。两个办法：在一台已接入该虚拟网的电脑上先连一次；或者先在网页里删掉这台服务器的虚拟网地址，连上一次后再加回来。")
 
 // ErrFirstTrustVirtualLanAddressAlsoPhysical 表示服务器条目还没有主机密
 // 钥锚，而共同虚拟局域网候选地址与共同物理局域网候选地址等价，规划时被
 // 物理局域网优先的去重规则去掉，无法证明实际握手走的是虚拟局域网。
 var ErrFirstTrustVirtualLanAddressAlsoPhysical = errors.New("首次锚定被拒绝：虚拟局域网地址同时登记在物理局域网")
 
-// FallbackOnlyReason 解释为什么拓扑规划后仍只剩兜底主机。
+// FallbackOnlyReason 解释为什么拓扑规划没有给出共同网络地址。条目已有
+// 主机密钥锚时，计划里仍可能追加目标设备登记的其他网络地址。
 type FallbackOnlyReason string
 
 const (
@@ -50,7 +54,7 @@ const (
 )
 
 // DialAddress 是一个去重后的候选 SSH 地址。NetworkSequence 是同一网络内
-// 按登记序号排列后的序号，供错误文本使用；兜底地址没有这个序号。
+// 按登记序号排列后的序号，供错误文本使用；主地址没有这个序号。
 type DialAddress struct {
 	Address           string
 	NetworkName       string
@@ -60,7 +64,8 @@ type DialAddress struct {
 }
 
 // DialAddressPlan 是候选地址规划结果。FallbackOnlyReason 非空时表示没有
-// 可用的网络拓扑候选，只能尝试兜底主机。
+// 共同网络地址；此时仍会尝试服务器条目的主地址，条目有主机密钥锚时
+// 还会尝试目标设备登记的其他网络地址。
 type DialAddressPlan struct {
 	Candidates []DialAddress
 	// HasTargetTopology 表示目标设备至少登记了一个网络成员。
@@ -94,17 +99,39 @@ type ServerDialError struct {
 	Failures []DialAttemptError
 	Hint     string
 	Port     int
+	// ServerName 是页面里登记的服务器名称，用于给使用者生成完整句子。
+	ServerName string
 }
 
 func (e *ServerDialError) Error() string {
-	lines := make([]string, 0, len(e.Failures)+2)
-	lines = append(lines, "全部候选地址连接失败：")
+	name := strings.TrimSpace(e.ServerName)
+	if name == "" {
+		name = "这台服务器"
+	}
+	hint := e.Hint
+	if hint == "" {
+		hint = fallbackRegisterCommonNetworkHint
+	}
+	mismatched := 0
 	for _, failure := range e.Failures {
-		lines = append(lines, candidateLabel(failure.Candidate)+"："+candidateFailureText(failure.Err, failure.Candidate.Address, e.Port))
+		if errors.Is(failure.Err, ErrHostKeyMismatch) {
+			mismatched++
+		}
 	}
-	if e.Hint != "" {
-		lines = append(lines, e.Hint)
+	if mismatched == len(e.Failures) {
+		hint = hostKeyChangedHint
 	}
+	// 这段文字会交给 AI；默认对 AI 隐藏服务器地址，所以只写名称，不写地址。
+	if len(e.Failures) == 1 {
+		failure := e.Failures[0]
+		return "连不上 " + name + "：" + candidateFailureText(failure.Err, failure.Candidate.Address, e.Port) + "。" + hint
+	}
+	lines := make([]string, 0, len(e.Failures)+2)
+	lines = append(lines, "连不上 "+name+"。逐个试了这些地址：")
+	for _, failure := range e.Failures {
+		lines = append(lines, candidateLabel(failure.Candidate)+"："+candidateFailureText(failure.Err, failure.Candidate.Address, e.Port)+"。")
+	}
+	lines = append(lines, hint)
 	return strings.Join(lines, "\n")
 }
 
@@ -117,7 +144,7 @@ func (e *ServerDialError) Unwrap() error {
 
 func candidateLabel(candidate DialAddress) string {
 	if candidate.Source == DialAddressFallback {
-		return "兜底地址"
+		return "主地址"
 	}
 	return fmt.Sprintf("%s 第%d个地址", candidate.NetworkName, candidate.NetworkSequence)
 }
@@ -146,7 +173,7 @@ func normalizeDialAddress(address string) string {
 
 // PlanCommonNetworkAddresses 是共享的候选地址规划纯函数：只取拨号设备也
 // 是成员的网络里的目标地址，物理局域网优先于虚拟局域网，同级按网络成
-// 员登记序号；不追加任何兜底主机。按服务器条目拨号与连通探测共用它，
+// 员登记序号；不追加条目主地址。按服务器条目拨号与连通探测共用它，
 // 保证两条路径的共同网络判定与排序不会漂移。
 func PlanCommonNetworkAddresses(targetMemberships, dialerMemberships []*models.NetworkMembership) DialAddressPlan {
 	dialerNetworks := make(map[string]bool, len(dialerMemberships))
@@ -228,19 +255,33 @@ func PlanCommonNetworkAddresses(targetMemberships, dialerMemberships []*models.N
 }
 
 // PlanServerDialAddresses 是按服务器条目拨号使用的候选地址规划纯函数：
-// 先取共享规划给出的共同网络地址，再追加服务器条目的兜底主机；物理局
-// 域网优先于虚拟局域网，兜底主机最后，同级按网络成员登记序号。
+// 先取共享规划给出的共同网络地址，再追加服务器条目的主地址。它保持
+// 旧调用方的口径，不追加目标设备的其他网络地址。
 func PlanServerDialAddresses(targetMemberships, dialerMemberships []*models.NetworkMembership, fallbackHost string) DialAddressPlan {
+	return planServerDialAddresses(targetMemberships, dialerMemberships, fallbackHost, false)
+}
+
+// planServerDialAddresses 计算按服务器条目拨号的基础候选：共同网络地址
+// 在前，服务器条目的主地址其后；includeOtherRegistered 为 true 时，
+// 再追加目标设备登记但没有进入共同网络候选的地址。追加地址物理局域网在前、虚拟局域网
+// 在后，同级按登记序号。
+func planServerDialAddresses(
+	targetMemberships, dialerMemberships []*models.NetworkMembership,
+	fallbackHost string, includeOtherRegistered bool,
+) DialAddressPlan {
 	plan := PlanCommonNetworkAddresses(targetMemberships, dialerMemberships)
-	prepared := make([]DialAddress, 0, len(plan.Candidates)+1)
+	prepared := make([]DialAddress, 0, len(plan.Candidates)+len(targetMemberships)+1)
 	prepared = append(prepared, plan.Candidates...)
 	if fallbackHost != "" {
 		prepared = append(prepared, DialAddress{
 			Address: fallbackHost, Source: DialAddressFallback,
 		})
 	}
-	// 兜底主机排在共同网络地址之后；与拓扑地址重复时只保留优先级更高
-	// 的那份，与共享规划使用同一条等价地址去重规则。
+	if includeOtherRegistered {
+		prepared = append(prepared, otherRegisteredDialAddresses(targetMemberships)...)
+	}
+	// 共同网络地址、服务器条目的主地址与目标设备登记的其他网络地址
+	// 按这个顺序去重；等价地址只保留优先级更高的一份。
 	out := make([]DialAddress, 0, len(prepared))
 	seen := make(map[string]bool, len(prepared))
 	for _, candidate := range prepared {
@@ -255,10 +296,62 @@ func PlanServerDialAddresses(targetMemberships, dialerMemberships []*models.Netw
 	return plan
 }
 
-// OrderServerDialPlanWithSuccess 只按成功地址缓存重排已有候选计划的同级地
-// 址。按服务器条目拨号的共用入口（ConnectServerEntry）在首次锚定过
-// 滤等调整之后调用它，保证只读预览与真实拨
-// 号使用同一条排序规则。
+// otherRegisteredDialAddresses 返回目标设备登记、但没有共同网络优先级
+// 的地址。函数只负责排序；与共同网络地址或服务器条目的主地址等价
+// 的地址由调用方统一去重。
+func otherRegisteredDialAddresses(targetMemberships []*models.NetworkMembership) []DialAddress {
+	type preparedAddress struct {
+		item DialAddress
+		rank int
+	}
+	prepared := make([]preparedAddress, 0, len(targetMemberships))
+	sequences := networkSequencesByRegistration(targetMemberships)
+	for _, membership := range targetMemberships {
+		if membership == nil {
+			continue
+		}
+		var rank int
+		switch membership.NetworkType {
+		case models.NetworkPhysical:
+			rank = 0
+		case models.NetworkVirtual:
+			rank = 1
+		default:
+			continue
+		}
+		prepared = append(prepared, preparedAddress{
+			item: DialAddress{
+				Address: membership.Address, NetworkName: membership.NetworkName,
+				NetworkSequence:   sequences[membership.NetworkID],
+				Source:            DialAddressRegistered,
+				RegistrationOrder: membership.RegistrationOrder,
+			},
+			rank: rank,
+		})
+	}
+	sort.SliceStable(prepared, func(i, j int) bool {
+		if prepared[i].rank != prepared[j].rank {
+			return prepared[i].rank < prepared[j].rank
+		}
+		if prepared[i].item.RegistrationOrder != prepared[j].item.RegistrationOrder {
+			return prepared[i].item.RegistrationOrder < prepared[j].item.RegistrationOrder
+		}
+		if prepared[i].item.NetworkName != prepared[j].item.NetworkName {
+			return prepared[i].item.NetworkName < prepared[j].item.NetworkName
+		}
+		return prepared[i].item.Address < prepared[j].item.Address
+	})
+	out := make([]DialAddress, 0, len(prepared))
+	for _, item := range prepared {
+		out = append(out, item.item)
+	}
+	return out
+}
+
+// OrderServerDialPlanWithSuccess 按成功地址缓存重排已有候选计划。共同网
+// 络地址的级别不变；最近成功过的目标设备登记地址会排到服务器条目的
+// 主地址前面，让下一次连接先试它；没有成功记录的目标设备登记地址仍
+// 排在后面。
 func OrderServerDialPlanWithSuccess(
 	plan DialAddressPlan, records []DialSuccessRecord, now time.Time,
 ) DialAddressPlan {
@@ -330,7 +423,8 @@ type DialAttemptOutcome struct {
 
 // DialAttemptObserver 接收按服务器条目拨号的共用入口（ConnectServerEntry）
 // 实际试过的每个拓扑候选地址的观察。
-// 兜底主机不属于任何登记网络，不会交给观察者；观察记录失败不影响连接。
+// 服务器条目的主地址不属于任何登记网络，不会交给观察者；观察记录
+// 失败不影响连接。
 type DialAttemptObserver interface {
 	ObserveDialAttempt(server *models.Server, candidate DialAddress, outcome DialAttemptOutcome)
 }
@@ -352,7 +446,7 @@ func (s StaticDialTopology) ServerDialTopology(*models.Server) (DialTopology, er
 // ServerDialRequest 是按服务器条目拨号统一入口的输入。Topology 在入口内
 // 部按次读取；SuccessCache 显式携带成功地址缓存，空值表示不使用缓存。
 type ServerDialRequest struct {
-	// Server 是目标服务器条目；兜底主机与端口始终来自这里。
+	// Server 是目标服务器条目；主地址与端口始终来自这里。
 	Server *models.Server
 	// Auth 是登录目标服务器使用的认证方式。
 	Auth ssh.AuthMethod
@@ -366,8 +460,9 @@ type ServerDialRequest struct {
 	// KeepAlive 为 true 时等价于原先的 ConnectKeepAlive：连接挂周期保活
 	// 循环（后台长任务与中继使用）。默认与原先的 Connect 相同，不挂循环。
 	KeepAlive bool
-	// AddressTimeout 显式覆盖每个候选地址的拨号超时；零值表示读取
-	// SSHMGR_SSH_ADDRESS_TIMEOUT（默认 1.5 秒）。候选只有一个地址时不套用。
+	// AddressTimeout 显式覆盖候选地址的连接时限；零值表示读取
+	// SSHMGR_SSH_ADDRESS_TIMEOUT。未显式设置时的默认值按候选类型与数量
+	// 区分。
 	AddressTimeout time.Duration
 	// Topology 是本次拨号的网络拓扑来源；nil 表示旧部署没有拓扑登记，
 	// 只尝试条目的兜底「主机:端口」。
@@ -392,24 +487,35 @@ type lowLevelDialFunc func(
 // 射到进程内 SSH 服务器。
 var lowLevelDial lowLevelDialFunc = connectWith
 
-// AddressTimeoutEnv 覆盖每个候选地址的拨号超时；默认值是规格定下的 1.5 秒。
+// AddressTimeoutEnv 显式覆盖候选地址的连接时限。未设置时按候选类型与
+// 数量选择默认值；AddressTimeoutDefault 只覆盖多候选计划里的共同网络
+// 地址。
 const (
 	AddressTimeoutEnv     = "SSHMGR_SSH_ADDRESS_TIMEOUT"
 	AddressTimeoutDefault = 1500 * time.Millisecond
 )
 
-// ResolveAddressTimeout 读取每个候选地址的拨号超时。非法值与非正值在任何
-// 地址开始拨号前即报错。
+// ResolveAddressTimeout 读取环境变量给出的候选地址连接时限。非法值与非
+// 正值在任何地址开始拨号前即报错；未设置时返回共同网络地址的默认值。
 func ResolveAddressTimeout() (time.Duration, error) {
+	timeout, _, err := resolveAddressTimeoutSetting()
+	return timeout, err
+}
+
+// resolveAddressTimeoutSetting 同时返回用户是否显式设置了环境变量。默认
+// 值与显式值对后续选择不同候选时限很重要。
+func resolveAddressTimeoutSetting() (time.Duration, bool, error) {
 	value := strings.TrimSpace(os.Getenv(AddressTimeoutEnv))
 	if value == "" {
-		return AddressTimeoutDefault, nil
+		return AddressTimeoutDefault, false, nil
 	}
 	timeout, err := time.ParseDuration(value)
 	if err != nil || timeout <= 0 {
-		return 0, fmt.Errorf("%s: invalid duration %q (want a positive Go duration)", AddressTimeoutEnv, value)
+		return 0, false, fmt.Errorf(
+			"%s: invalid duration %q (want a positive Go duration)", AddressTimeoutEnv, value,
+		)
 	}
-	return timeout, nil
+	return timeout, true, nil
 }
 
 // ServerDialPlanInput 是一次不建立连接的按服务器条目拨号候选规划输入。
@@ -419,7 +525,7 @@ type ServerDialPlanInput struct {
 	HostKeys HostKeyStore
 	// Topology 是目标设备与拨号设备的网络成员视图。
 	Topology DialTopology
-	// SuccessCache 用来把仍有效的成功地址排到同级前面；空值表示不读取。
+	// SuccessCache 用来把仍有效的成功地址提前；空值表示不读取。
 	SuccessCache DialSuccessCacheSource
 	// Now 用来判断成功地址记录是否仍有效。
 	Now time.Time
@@ -433,22 +539,26 @@ type ServerDialPlanResult struct {
 }
 
 // PlanServerDialCandidates 计算按服务器条目拨号实际会尝试的最终候选地
-// 址计划：共同网络地址与兜底主机、条目尚无主机密钥锚时只保留虚拟局域网
-// 候选、仍有效的成功地址缓存重排。真实拨号入口与只读拓扑查询共用这一条
-// 规划；本函数不建立连接、不写任何缓存，缓存读取失败时与真实拨号一致，
-// 告警后继续按已排好的顺序规划。
+// 址计划：共同网络地址与服务器条目的主地址；条目已有主机密钥锚时，
+// 还会追加目标设备登记的其他网络地址；条目尚无主机密钥锚时只保留虚拟
+// 局域网候选；仍有效的
+// 成功地址缓存重排。真实拨号入口与只读拓扑查询共用这一条规划；本函数
+// 不建立连接、不写任何缓存，缓存读取失败时与真实拨号一致，告警后继续按
+// 已排好的顺序规划。
 func PlanServerDialCandidates(input ServerDialPlanInput) (ServerDialPlanResult, error) {
+	pin, err := input.HostKeys.GetEntryPin(input.Server)
+	if err != nil {
+		return ServerDialPlanResult{}, err
+	}
 	dialerMemberships := input.Topology.DialerMemberships
 	if !input.Topology.DialerKnown {
 		dialerMemberships = nil
 	}
-	plan := PlanServerDialAddresses(input.Topology.TargetMemberships, dialerMemberships, input.Server.Host)
+	plan := planServerDialAddresses(
+		input.Topology.TargetMemberships, dialerMemberships, input.Server.Host, pin != nil,
+	)
 	if !input.Topology.DialerKnown && input.Topology.DialerUnknownReason != "" {
 		plan.FallbackOnlyReason = input.Topology.DialerUnknownReason
-	}
-	pin, err := input.HostKeys.GetEntryPin(input.Server)
-	if err != nil {
-		return ServerDialPlanResult{}, err
 	}
 	if pin == nil {
 		firstTrustNeedsVirtualLan := hasVirtualLanAddress(input.Topology.TargetMemberships)
@@ -507,12 +617,14 @@ func ConnectServerEntryWithResult(
 	totalStarted := time.Now()
 	result := ServerDialResult{}
 	addressTimeout := req.AddressTimeout
+	addressTimeoutExplicit := addressTimeout > 0
 	if addressTimeout == 0 {
-		resolved, err := ResolveAddressTimeout()
+		resolved, explicit, err := resolveAddressTimeoutSetting()
 		if err != nil {
 			return nil, result, err
 		}
 		addressTimeout = resolved
+		addressTimeoutExplicit = explicit
 	}
 	var topology DialTopology
 	if req.Topology != nil {
@@ -563,14 +675,12 @@ func ConnectServerEntryWithResult(
 	}
 	failures := make([]DialAttemptError, 0, len(plan.Candidates))
 	attemptCandidate := func(candidate DialAddress, hostKeyAlgorithms []string) (*Client, error) {
-		dialCtx := ctx
-		stopAddressTimeout := func() {}
-		candidateHostKeyCallback := hostKeyCallback
-		if len(plan.Candidates) > 1 {
-			var releaseHostKeyVerification func()
-			dialCtx, releaseHostKeyVerification, stopAddressTimeout = newHostKeyVerificationContext(ctx, addressTimeout)
-			candidateHostKeyCallback = hostKeyCallbackReleasingVerification(hostKeyCallback, releaseHostKeyVerification)
-		}
+		candidateTimeout := addressTimeoutForCandidate(
+			candidate, len(plan.Candidates), addressTimeout, addressTimeoutExplicit,
+		)
+		var releaseHostKeyVerification func()
+		dialCtx, releaseHostKeyVerification, stopAddressTimeout := newHostKeyVerificationContext(ctx, candidateTimeout)
+		candidateHostKeyCallback := hostKeyCallbackReleasingVerification(hostKeyCallback, releaseHostKeyVerification)
 		attemptStarted := time.Now()
 		cli, err := lowLevelDial(
 			dialCtx, candidate.Address, req.Server.Port, req.Server.User, req.Auth,
@@ -664,11 +774,19 @@ func ConnectServerEntryWithResult(
 		failures = append(failures, DialAttemptError{Candidate: candidate, Err: err})
 	}
 	result.Duration = time.Since(totalStarted)
-	dialErr := &ServerDialError{Failures: failures, Port: req.Server.Port}
+	dialErr := &ServerDialError{
+		Failures: failures, Port: req.Server.Port, ServerName: req.Server.Name,
+	}
 	if plan.FallbackOnlyReason != "" {
 		dialErr.Hint = fallbackRegisterCommonNetworkHint
+		if hasOtherRegisteredCandidates(plan) {
+			dialErr.Hint = otherRegisteredAddressesTriedHint
+		}
 		if plan.FallbackOnlyReason == FallbackOnlyLocalDeviceDeleted {
 			dialErr.Hint = fallbackLocalDeviceDeletedHint
+			if hasOtherRegisteredCandidates(plan) {
+				dialErr.Hint = otherRegisteredLocalDeviceDeletedHint
+			}
 		}
 	}
 	result.Hint = dialErr.Hint
@@ -678,10 +796,13 @@ func ConnectServerEntryWithResult(
 // 连接测试的可操作提示是程序内写定的白话文本，不包含任何秘密；持久保存与
 // 页面展示都使用结构化字段，不解析底层错误。
 const (
-	fallbackRegisterCommonNetworkHint    = "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。"
-	fallbackLocalDeviceDeletedHint       = "本机设备设定指向的设备已不存在，请重新设定本机设备。"
-	firstTrustNoCommonVirtualLanHint     = "请用带外锚定，或先从虚拟局域网内的机器连接一次。"
-	firstTrustVirtualLanAlsoPhysicalHint = "请把虚拟局域网地址与物理局域网地址分开登记，或改用带外锚定。"
+	fallbackRegisterCommonNetworkHint     = "检查这台电脑能不能连到它、地址和端口对不对。"
+	otherRegisteredAddressesTriedHint     = "检查这台电脑能不能连到这些地址、地址和端口对不对。"
+	otherRegisteredLocalDeviceDeletedHint = "这台电脑的登记已失效。先重新设定这台电脑，再检查这些地址。"
+	fallbackLocalDeviceDeletedHint        = "这台电脑的登记已失效。先重新设定这台电脑，再重试。"
+	hostKeyChangedHint                    = "确认是自己重装过这台服务器，再到网页的服务器详情里重新确认它的身份；没有重装过就先别连。"
+	firstTrustNoCommonVirtualLanHint      = "第一次连接这台服务器，要通过虚拟网进行，这样才能确认没有认错机器；但这台电脑不在它的虚拟网里。两个办法：在一台已接入该虚拟网的电脑上先连一次；或者先在网页里删掉这台服务器的虚拟网地址，连上一次后再加回来。"
+	firstTrustVirtualLanAlsoPhysicalHint  = "请把虚拟局域网地址与物理局域网地址分开登记，或改用带外锚定。"
 )
 
 // connectionTestPlanHint 返回规划阶段拒绝连接时的可操作提示；其他规划错误
@@ -742,6 +863,15 @@ func warnDialObserverFailure(err error) {
 
 func fallbackOnlyDialPlan(plan DialAddressPlan) bool {
 	return len(plan.Candidates) == 1 && plan.Candidates[0].Source == DialAddressFallback
+}
+
+func hasOtherRegisteredCandidates(plan DialAddressPlan) bool {
+	for _, candidate := range plan.Candidates {
+		if candidate.Source == DialAddressRegistered {
+			return true
+		}
+	}
+	return false
 }
 
 func hasVirtualLanAddress(memberships []*models.NetworkMembership) bool {
@@ -808,9 +938,9 @@ func firstTrustVirtualLanAddressAlsoPhysical(
 	return nil
 }
 
-// orderPlanWithDialSuccess 只重排同一优先级级别（物理局域网、虚拟局域
-// 网、兜底主机）内部的地址：仍有效且仍在候选
-// 里的成功地址按记录耗时从短到长排在前面，其余地址保持原登记顺序。
+// orderPlanWithDialSuccess 只重排同一优先级级别内部的地址；例外是其他已
+// 登记网络地址：其中仍有效且仍在候选里的成功地址会先于服务器条目的
+// 主地址，其余保持在它之后。共同网络地址始终在两者之前。
 func orderPlanWithDialSuccess(plan DialAddressPlan, records []DialSuccessRecord, now time.Time) DialAddressPlan {
 	durationByAddress := make(map[string]time.Duration, len(records))
 	for _, record := range records {
@@ -820,7 +950,7 @@ func orderPlanWithDialSuccess(plan DialAddressPlan, records []DialSuccessRecord,
 		durationByAddress[normalizeDialAddress(record.Address)] = record.Duration
 	}
 	out := make([]DialAddress, 0, len(plan.Candidates))
-	for _, source := range dialAddressSourcesInPriorityOrder() {
+	for _, source := range []DialAddressSource{DialAddressPhysical, DialAddressVirtual} {
 		var cached, uncached []DialAddress
 		for _, candidate := range plan.Candidates {
 			if candidate.Source != source {
@@ -839,12 +969,56 @@ func orderPlanWithDialSuccess(plan DialAddressPlan, records []DialSuccessRecord,
 		out = append(out, cached...)
 		out = append(out, uncached...)
 	}
+	registered := splitCandidatesByDialSuccess(
+		plan.Candidates, DialAddressRegistered, durationByAddress,
+	)
+	sort.SliceStable(registered.cached, func(i, j int) bool {
+		return durationByAddress[normalizeDialAddress(registered.cached[i].Address)] <
+			durationByAddress[normalizeDialAddress(registered.cached[j].Address)]
+	})
+	if len(registered.cached) > 0 {
+		out = append(out, registered.cached...)
+	}
+	fallback := splitCandidatesByDialSuccess(
+		plan.Candidates, DialAddressFallback, durationByAddress,
+	)
+	sort.SliceStable(fallback.cached, func(i, j int) bool {
+		return durationByAddress[normalizeDialAddress(fallback.cached[i].Address)] <
+			durationByAddress[normalizeDialAddress(fallback.cached[j].Address)]
+	})
+	out = append(out, fallback.cached...)
+	out = append(out, fallback.uncached...)
+	out = append(out, registered.uncached...)
 	plan.Candidates = out
 	return plan
 }
 
+type splitDialSuccessCandidates struct {
+	cached   []DialAddress
+	uncached []DialAddress
+}
+
+func splitCandidatesByDialSuccess(
+	candidates []DialAddress, source DialAddressSource, durationByAddress map[string]time.Duration,
+) splitDialSuccessCandidates {
+	var out splitDialSuccessCandidates
+	for _, candidate := range candidates {
+		if candidate.Source != source {
+			continue
+		}
+		if _, present := durationByAddress[normalizeDialAddress(candidate.Address)]; present {
+			out.cached = append(out.cached, candidate)
+			continue
+		}
+		out.uncached = append(out.uncached, candidate)
+	}
+	return out
+}
+
 func dialAddressSourcesInPriorityOrder() []DialAddressSource {
-	return []DialAddressSource{DialAddressPhysical, DialAddressVirtual, DialAddressFallback}
+	return []DialAddressSource{
+		DialAddressPhysical, DialAddressVirtual, DialAddressFallback, DialAddressRegistered,
+	}
 }
 
 func dialAddressPriority(source DialAddressSource) int {

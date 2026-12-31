@@ -87,12 +87,12 @@
 {{if .Standalone}}
 {{if or .SitePath .NetworkNames}}<p class="server-card-context">{{if .SitePath}}{{.SitePath}}{{if .NetworkNames}} · {{joinTags .NetworkNames}}{{end}}{{else}}{{joinTags .NetworkNames}}{{end}}{{if gt .SameMachineCount 1}}<span class="same-machine-chip">同机 {{.SameMachineCount}} 个账号</span>{{end}}</p>{{end}}
 {{if .AttentionReasons}}<div class="server-attention-tags" aria-label="需要注意的原因">{{range .AttentionLabelList}}<span class="attention-reason-tag">{{.}}</span>{{end}}</div>{{end}}
-{{if or .SecretCount .SharedStoreCount}}<p class="server-card-stats">{{if .SecretCount}}<span><strong>{{.SecretCount}}</strong> 个机密项</span>{{end}}{{if .SharedStoreCount}}<span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span>{{end}}</p>{{end}}
+{{if or .SecretCount .SharedStoreCount}}<p class="server-card-stats">{{if .SecretCount}}<span><strong>{{.SecretCount}}</strong> 个密码与密钥</span>{{end}}{{if .SharedStoreCount}}<span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span>{{end}}</p>{{end}}
 {{if .AssistantCount}}<p class="server-assistant-line"><strong>{{.AssistantCount}}</strong> 个 AI 助手可用</p>{{else}}<p class="server-assistant-line">还没有 AI 助手能用它，<a href="/ui/assistants/">去连接</a></p>{{end}}
 {{else}}
 {{if or .SitePath .NetworkNames $.ServerListFilter.HasTopology}}<p class="server-card-context">{{if .SitePath}}{{.SitePath}}{{else if $.ServerListFilter.HasTopology}}地点未登记{{end}}{{if .NetworkNames}} · {{joinTags .NetworkNames}}{{end}}{{if gt .SameMachineCount 1}}<span class="same-machine-chip">同机 {{.SameMachineCount}} 个账号</span>{{end}}</p>{{end}}
 {{if .AttentionReasons}}<div class="server-attention-tags" aria-label="需要注意的原因">{{range .AttentionReasons}}<span class="attention-reason-tag">{{reasonLabel .}}</span>{{end}}</div>{{end}}
-{{if $.Caps.IsServer}}{{if .ClientCount}}<p class="server-card-stats"><span><strong>{{.ClientCount}}</strong> 台电脑可用</span></p>{{else}}<p class="server-card-stats"><a href="/ui/clients/">还没有电脑能用它</a></p>{{end}}{{else if or .ClientCount .SecretCount .SharedStoreCount}}<p class="server-card-stats"><span>能看见 <strong>{{.ClientCount}}</strong> 个电脑</span><span><strong>{{.SecretCount}}</strong> 个机密项</span><span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span></p>{{end}}
+{{if $.Caps.IsServer}}{{if .ClientCount}}<p class="server-card-stats"><span><strong>{{.ClientCount}}</strong> 台电脑可用</span></p>{{else}}<p class="server-card-stats"><a href="/ui/clients/">还没有电脑能用它</a></p>{{end}}{{else if or .ClientCount .SecretCount .SharedStoreCount}}<p class="server-card-stats"><span>能看见 <strong>{{.ClientCount}}</strong> 个电脑</span><span><strong>{{.SecretCount}}</strong> 个密码与密钥</span><span><strong>{{.SharedStoreCount}}</strong> 个共享存储</span></p>{{end}}
 {{end}}
 {{if $.Caps.CanWrite}}{{if .ConnectionTest}}
 <p class="server-test-line {{if .ConnectionTest.Succeeded}}is-succeeded{{else}}is-failed{{end}}" data-server-connection-status>
@@ -177,7 +177,7 @@
 <p class="section-note">以下操作仍按已选服务器条目执行。</p>
 <div class="server-more-list">
 <button class="resource-card" type="button" data-batch-button="profiles"><span class="resource-copy"><strong>加入权限分组</strong><small>把这批服务器加入指定的电脑权限分组</small></span></button>
-<button class="resource-card" type="button" data-batch-button="secrets"><span class="resource-copy"><strong>授权机密项</strong><small>选择要写入这些服务器的机密项</small></span></button>
+<button class="resource-card" type="button" data-batch-button="secrets"><span class="resource-copy"><strong>授权密码与密钥</strong><small>选择要写入这些服务器的密码与密钥</small></span></button>
 <button class="resource-card" type="button" data-batch-button="shares"><span class="resource-copy"><strong>授权共享存储</strong><small>让这些服务器可以挂载指定共享存储</small></span></button>
 </div>
 </section>
@@ -198,7 +198,7 @@
 {{end}}
 {{if .ServerBatch.Secrets}}
 <section data-batch-panel="secrets">
-<h3>机密项</h3>
+<h3>密码与密钥</h3>
 <div class="row-list">
 {{range .ServerBatch.Secrets}}<a class="resource-card" href="{{.Path}}" data-batch-resource><span class="resource-copy"><strong>{{.Name}}</strong><small>{{if .Note}}{{.Note}}{{else}}缺备注{{end}}</small></span></a>{{end}}
 </div>

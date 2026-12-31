@@ -5,16 +5,16 @@ test("设置页切换配对开关后刷新仍保持", async ({ page, standaloneU
 
   await gotoUIPath(page, "/ui/ops/settings");
   const pairing = page.locator(".setting-item", {
-    has: page.getByRole("heading", { name: "serve.pairing", exact: true }),
+    hasText: "serve.pairing",
   });
-  await expect(pairing.getByLabel("设置存储值")).toHaveValue("true");
-  await pairing.getByLabel("设置存储值").selectOption("false");
+  await expect(pairing.getByLabel("要保存的值")).toHaveValue("true");
+  await pairing.getByLabel("要保存的值").selectOption("false");
   await pairing.getByRole("button", { name: "保存" }).click();
 
   await expect(page).toHaveURL(/\/ui\/ops\/settings$/);
   await expect(pairing.getByText("当前值", { exact: true })).toBeVisible();
   await page.reload();
 
-  await expect(pairing.getByLabel("设置存储值")).toHaveValue("false");
-  await expect(pairing.getByText("false", { exact: true }).first()).toBeVisible();
+  await expect(pairing.getByLabel("要保存的值")).toHaveValue("false");
+  await expect(pairing.locator(".setting-facts dd").first()).toHaveText("关");
 });

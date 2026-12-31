@@ -238,20 +238,41 @@ func (s *Store) ChangeSecretAllows(
 }
 
 // changeSecretAllowsTx 在调用方已经开始的事务里按目标状态调整机密项授
-// 权，并在成功时提交事务。名字解析与执行共用一个事务时，中途被其他入口
-// 删除的条目不会造成一半生效。
+// 权，成功时提交事务；没有任何变化时回滚并返回空结果。名字解析与执行共
+// 用一个事务，中途被其他入口删除的条目不会造成一半生效。
 func (s *Store) changeSecretAllowsTx(
 	tx *sql.Tx,
 	changes []SecretAllowChange,
 	expected []SecretAllowState,
 	source WriteSource,
 ) ([]SecretAllowChangeResult, error) {
-	targets, err := NormalizeSecretAllowChanges(changes)
+	results, changed, err := s.applySecretAllowChangesTx(tx, changes, expected, source)
 	if err != nil {
 		return nil, err
 	}
+	if !changed {
+		return nil, tx.Rollback()
+	}
+	if err := s.commitSecretChange(tx); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// applySecretAllowChangesTx 只执行授权变更，不提交、不回滚外层事务。返回
+// changed 表示是否有实际变化，供「新增机密项并授权」这类组合写入复用。
+func (s *Store) applySecretAllowChangesTx(
+	tx *sql.Tx,
+	changes []SecretAllowChange,
+	expected []SecretAllowState,
+	source WriteSource,
+) ([]SecretAllowChangeResult, bool, error) {
+	targets, err := NormalizeSecretAllowChanges(changes)
+	if err != nil {
+		return nil, false, err
+	}
 	if len(targets) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	cells := make([]SecretAllowCell, 0, len(targets))
 	for _, target := range targets {
@@ -262,12 +283,12 @@ func (s *Store) changeSecretAllowsTx(
 		expectedCells = append(expectedCells, SecretAllowCell{SecretID: state.SecretID, ServerID: state.ServerID})
 	}
 	if expected != nil && strings.Join(secretAllowCellKeys(cells), "\n") != strings.Join(secretAllowCellKeys(expectedCells), "\n") {
-		return nil, errors.New("授权变更的目标集合与预览集合不一致，整体未生效")
+		return nil, false, errors.New("授权变更的目标集合与预览集合不一致，整体未生效")
 	}
 
 	current, err := loadSecretAllowStates(tx, cells)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	currentByKey := make(map[SecretAllowCell]SecretAllowState, len(current))
 	for _, state := range current {
@@ -281,7 +302,7 @@ func (s *Store) changeSecretAllowsTx(
 		for _, cell := range normalizeSecretAllowCells(expectedCells) {
 			state, exists := currentByKey[cell]
 			if !exists || state.Allow != expectedByKey[cell] {
-				return nil, &SecretAllowConflictError{}
+				return nil, false, &SecretAllowConflictError{}
 			}
 		}
 	}
@@ -291,7 +312,7 @@ func (s *Store) changeSecretAllowsTx(
 	for _, state := range current {
 		before, beforeErr := secretAllowServerNames(tx, state.SecretID)
 		if beforeErr != nil {
-			return nil, beforeErr
+			return nil, false, beforeErr
 		}
 		beforeServers[state.SecretID] = strings.Join(before, ",")
 	}
@@ -321,7 +342,7 @@ func (s *Store) changeSecretAllowsTx(
 			result.RemovedServers = append(result.RemovedServers, state.ServerName)
 		}
 		if execErr != nil {
-			return nil, execErr
+			return nil, false, execErr
 		}
 	}
 
@@ -336,7 +357,7 @@ func (s *Store) changeSecretAllowsTx(
 	for _, result := range results {
 		afterServers, afterErr := secretAllowServerNames(tx, result.SecretID)
 		if afterErr != nil {
-			return nil, afterErr
+			return nil, false, afterErr
 		}
 		action := "secret-allow-change"
 		summary := map[string]any{
@@ -358,16 +379,13 @@ func (s *Store) changeSecretAllowsTx(
 			}
 		}
 		if err := writeSecretAuditTx(tx, auditAt, action, summary, source); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	if len(results) == 0 {
-		return nil, tx.Rollback()
+		return nil, false, nil
 	}
-	if err := s.commitSecretChange(tx); err != nil {
-		return nil, err
-	}
-	return results, nil
+	return results, true, nil
 }
 
 // secretAllowCellKeys 把交叉格转成稳定的文本键，只用于集合覆盖范围比较。

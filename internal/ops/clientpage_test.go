@@ -121,6 +121,49 @@ func TestReadClientStatusShowsConnectionAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestReadClientProjectNamesReadsSnapshot(t *testing.T) {
+	cacheDir := t.TempDir()
+	keyPath := filepath.Join(t.TempDir(), "cache-dek.key")
+	t.Setenv("SSHMGR_CACHE_DIR", cacheDir)
+	t.Setenv("SSHMGR_CACHE_DEK", keyPath)
+
+	key, err := store.GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := &store.Snapshot{
+		Version: 1,
+		Projects: []store.SnapshotProject{
+			{ID: "proj_1", Name: "写作助手"},
+			{ID: "proj_2", Name: ""},
+		},
+	}
+	plain, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypted, err := vaultio.EncryptWithKey(key, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cacheDir, "cache.bin"), encrypted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyPath, key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	names := ReadClientProjectNames("")
+	if len(names) != 1 || names["proj_1"] != "写作助手" {
+		t.Fatalf("应读出快照里 AI 助手编号与名字：%+v", names)
+	}
+	t.Setenv("SSHMGR_CACHE_DIR", "")
+	t.Setenv("SSHMGR_CONFIG_ROOT", t.TempDir())
+	if missing := ReadClientProjectNames("missing-instance"); len(missing) != 0 {
+		t.Fatalf("快照不存在时应返回空表：%+v", missing)
+	}
+}
+
 func TestSwitchClientInstanceRejectsIncompleteAndWritesAudit(t *testing.T) {
 	userDir := t.TempDir()
 	dekDir := t.TempDir()

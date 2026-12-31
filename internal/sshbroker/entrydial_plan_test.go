@@ -1,9 +1,12 @@
 package sshbroker
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/store"
 )
 
 func membershipAt(deviceID, networkID, networkName string, networkType models.NetworkType, address string, order int64) *models.NetworkMembership {
@@ -14,7 +17,7 @@ func membershipAt(deviceID, networkID, networkName string, networkType models.Ne
 }
 
 // TestPlanServerDialAddressesOrdersAndDeduplicates: 候选地址只取两台设备共同
-// 所在的网络；物理局域网优先于虚拟局域网，兜底主机最后；同级按登记序号；
+// 所在的网络；物理局域网优先于虚拟局域网，主地址最后；同级按登记序号；
 // 重复地址只保留最高优先级的一份。
 func TestPlanServerDialAddressesOrdersAndDeduplicates(t *testing.T) {
 	target := []*models.NetworkMembership{
@@ -62,7 +65,7 @@ func TestPlanServerDialAddressesOrdersAndDeduplicates(t *testing.T) {
 }
 
 // TestPlanServerDialAddressesFallbackOnlyReasons: 拨号设备未知或没有共同网络
-// 时只保留兜底主机并给出原因；目标本来就没有拓扑登记时保持旧部署行为，
+// 时只保留主地址并给出原因；目标本来就没有拓扑登记时保持旧部署行为，
 // 不附任何原因。
 func TestPlanServerDialAddressesFallbackOnlyReasons(t *testing.T) {
 	target := []*models.NetworkMembership{
@@ -100,7 +103,7 @@ func TestPlanServerDialAddressesFallbackOnlyReasons(t *testing.T) {
 }
 
 // TestPlanServerDialAddressesFallbackDuplicateKeepsTopologySource: 成员地址
-// 与兜底主机重复时只试一次，但保留物理局域网来源；这不是「没有共同网络」，
+// 与主地址重复时只试一次，但保留物理局域网来源；这不是「没有共同网络」，
 // 失败时不该附补登记拓扑提示。
 func TestPlanServerDialAddressesFallbackDuplicateKeepsTopologySource(t *testing.T) {
 	target := []*models.NetworkMembership{
@@ -131,5 +134,169 @@ func TestPlanServerDialAddressesSkipsEmptyFallback(t *testing.T) {
 	if len(got.Candidates) != 1 || got.Candidates[0].Address != "192.0.2.10" ||
 		got.Candidates[0].Source != DialAddressPhysical {
 		t.Fatalf("plan = %+v, want only the physical membership address", got.Candidates)
+	}
+}
+
+// TestPlanServerDialCandidatesAppendsOtherRegisteredAddresses: 条目已有主机
+// 密钥锚时，共同网络地址仍最优先；主地址之后追加目标设备的其他网络
+// 地址，物理局域网在前、虚拟局域网在后，同级按登记序号。
+func TestPlanServerDialCandidatesAppendsOtherRegisteredAddresses(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-other-virtual", "其他虚拟局域网", models.NetworkVirtual, "100.64.20.5", 1),
+		membershipAt("device-target", "network-virtual", "虚拟局域网", models.NetworkVirtual, "100.64.10.5", 2),
+		membershipAt("device-target", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.10", 3),
+		membershipAt("device-target", "network-other-physical", "其他物理局域网", models.NetworkPhysical, "192.0.2.20", 4),
+	}
+	dialer := []*models.NetworkMembership{
+		membershipAt("device-dialer", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.2", 5),
+		membershipAt("device-dialer", "network-virtual", "虚拟局域网", models.NetworkVirtual, "100.64.10.2", 6),
+	}
+	srv := entryAt("srv-a", "198.51.100.10", 2202)
+
+	got, err := PlanServerDialCandidates(ServerDialPlanInput{
+		Server: srv,
+		HostKeys: &fakeHostKeyStore{pins: map[string]*store.Pin{
+			srv.ID: {Blob: []byte("anchor"), Format: store.PinFormatBlob},
+		}},
+		Topology: DialTopology{
+			TargetMemberships: target, DialerMemberships: dialer, DialerKnown: true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []DialAddress{
+		{Address: "192.0.2.10", NetworkName: "家A局域网", NetworkSequence: 1, Source: DialAddressPhysical},
+		{Address: "100.64.10.5", NetworkName: "虚拟局域网", NetworkSequence: 1, Source: DialAddressVirtual},
+		{Address: "198.51.100.10", Source: DialAddressFallback},
+		{Address: "192.0.2.20", NetworkName: "其他物理局域网", NetworkSequence: 1, Source: DialAddressRegistered},
+		{Address: "100.64.20.5", NetworkName: "其他虚拟局域网", NetworkSequence: 1, Source: DialAddressRegistered},
+	}
+	if len(got.Plan.Candidates) != len(want) {
+		t.Fatalf("candidates = %+v, want %+v", got.Plan.Candidates, want)
+	}
+	for i, wantItem := range want {
+		gotItem := got.Plan.Candidates[i]
+		if gotItem.Address != wantItem.Address || gotItem.NetworkName != wantItem.NetworkName ||
+			gotItem.NetworkSequence != wantItem.NetworkSequence || gotItem.Source != wantItem.Source {
+			t.Fatalf("candidate %d = %+v, want %+v", i, got.Plan.Candidates[i], wantItem)
+		}
+	}
+	if got.Plan.FallbackOnlyReason != "" {
+		t.Fatalf("common network must clear the fallback-only reason, got %q", got.Plan.FallbackOnlyReason)
+	}
+}
+
+// TestPlanServerDialCandidatesWithoutPinDoesNotAppend: 条目没有主机密钥锚
+// 时不能追加目标设备登记的其他网络地址，首次锚定规则保持原样。
+func TestPlanServerDialCandidatesWithoutPinDoesNotAppend(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-other-physical", "其他物理局域网", models.NetworkPhysical, "192.0.2.20", 1),
+	}
+	srv := entryAt("srv-a", "198.51.100.10", 2202)
+
+	got, err := PlanServerDialCandidates(ServerDialPlanInput{
+		Server: srv, HostKeys: &fakeHostKeyStore{},
+		Topology: DialTopology{TargetMemberships: target, DialerKnown: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Plan.Candidates) != 1 || got.Plan.Candidates[0].Source != DialAddressFallback {
+		t.Fatalf("candidates = %+v, want only the fallback address", got.Plan.Candidates)
+	}
+	if got.Plan.FallbackOnlyReason != FallbackOnlyDialerUnknown {
+		t.Fatalf("reason = %q, want %q", got.Plan.FallbackOnlyReason, FallbackOnlyDialerUnknown)
+	}
+}
+
+// TestPlanServerDialCandidatesDeduplicatesOtherRegisteredAddresses: 其他已登
+// 记地址与主地址等价时只试一次，并保留主地址这一份。
+func TestPlanServerDialCandidatesDeduplicatesOtherRegisteredAddresses(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-other-physical", "其他物理局域网", models.NetworkPhysical, "192.0.2.20", 1),
+	}
+	srv := entryAt("srv-a", "192.0.2.20", 2202)
+
+	got, err := PlanServerDialCandidates(ServerDialPlanInput{
+		Server: srv,
+		HostKeys: &fakeHostKeyStore{pins: map[string]*store.Pin{
+			srv.ID: {Blob: []byte("anchor"), Format: store.PinFormatBlob},
+		}},
+		Topology: DialTopology{TargetMemberships: target},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Plan.Candidates) != 1 || got.Plan.Candidates[0].Source != DialAddressFallback {
+		t.Fatalf("candidates = %+v, want one deduplicated fallback address", got.Plan.Candidates)
+	}
+}
+
+type staticDialSuccessSource struct {
+	records []DialSuccessRecord
+	present bool
+}
+
+func (s staticDialSuccessSource) ServerDialSuccess(*models.Server) ([]DialSuccessRecord, bool, error) {
+	return s.records, s.present, nil
+}
+
+func (s staticDialSuccessSource) RecordServerDialSuccess(*models.Server, DialSuccessRecord) error {
+	return nil
+}
+
+func (s staticDialSuccessSource) DeleteServerDialSuccess(*models.Server, string) error {
+	return nil
+}
+
+// TestPlanServerDialCandidatesSuccessCacheMovesRegisteredAddress: 最近成功的
+// 目标设备登记的其他网络地址下次先于服务器条目的主地址；共同网络
+// 地址仍排在它前面，没有成功记录的其他网络地址仍排在后面。
+func TestPlanServerDialCandidatesSuccessCacheMovesRegisteredAddress(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.10", 1),
+		membershipAt("device-target", "network-virtual", "虚拟局域网", models.NetworkVirtual, "100.64.10.5", 2),
+		membershipAt("device-target", "network-other-virtual", "其他虚拟局域网", models.NetworkVirtual, "100.64.20.5", 3),
+	}
+	dialer := []*models.NetworkMembership{
+		membershipAt("device-dialer", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.2", 4),
+	}
+	srv := entryAt("srv-a", "198.51.100.10", 2202)
+
+	got, err := PlanServerDialCandidates(ServerDialPlanInput{
+		Server: srv,
+		HostKeys: &fakeHostKeyStore{pins: map[string]*store.Pin{
+			srv.ID: {Blob: []byte("anchor"), Format: store.PinFormatBlob},
+		}},
+		Topology: DialTopology{
+			TargetMemberships: target, DialerMemberships: dialer, DialerKnown: true,
+		},
+		SuccessCache: staticDialSuccessSource{
+			records: []DialSuccessRecord{{
+				Address: "100.64.10.5", SucceededAt: time.Now(), Duration: 20 * time.Millisecond,
+			}},
+			present: true,
+		},
+		Now: time.Now(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"192.0.2.10", "100.64.10.5", "198.51.100.10", "100.64.20.5",
+	}
+	addresses := make([]string, 0, len(got.Plan.Candidates))
+	sources := make([]DialAddressSource, 0, len(got.Plan.Candidates))
+	for _, candidate := range got.Plan.Candidates {
+		addresses = append(addresses, candidate.Address)
+		sources = append(sources, candidate.Source)
+	}
+	if strings.Join(addresses, ",") != strings.Join(want, ",") {
+		t.Fatalf("addresses = %v, want %v", addresses, want)
+	}
+	if sources[1] != DialAddressRegistered {
+		t.Fatalf("cached address source = %s, want %s", sources[1], DialAddressRegistered)
 	}
 }

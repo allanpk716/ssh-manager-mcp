@@ -228,6 +228,12 @@ func seed(dir string) error {
 			return err
 		}
 	}
+	if err := st.WriteAudit(store.AuditRow{
+		TS: time.Now(), Action: "exec-confirm-required", Command: "systemctl restart nginx",
+		Status: "NO-REBOOT", Source: store.AuditSourceAgent,
+	}); err != nil {
+		return err
+	}
 	role := roles.RoleStandalone
 	if os.Getenv("SSHMGR_E2E_ROLE") == "server" {
 		role = roles.RoleServer

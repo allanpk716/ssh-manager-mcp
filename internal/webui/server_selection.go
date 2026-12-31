@@ -35,7 +35,7 @@ func (r ServerSelectionResource) KindLabel() string {
 	case authorizationResourceKindSharedStore:
 		return "共享存储"
 	default:
-		return "机密项"
+		return "密码与密钥"
 	}
 }
 
@@ -95,7 +95,7 @@ func (a AuthorizationClientAccess) ViaText() string {
 	if len(a.ViaServers) == 0 {
 		return "无法拿到"
 	}
-	return "经 " + strings.Join(a.ViaServers, "、")
+	return "因为它能用 " + strings.Join(a.ViaServers, "、")
 }
 
 // AuthorizationClientChange 是确认页里一个电脑的实际取得途径变化。
@@ -131,8 +131,10 @@ type authorizationProfileCard struct {
 }
 
 type authorizationSecretCard struct {
-	Secret      SecretRow
-	ClientCount int
+	Secret          SecretRow
+	ClientCount     int
+	ServerNames     []string
+	MoreServerCount int
 }
 
 type authorizationShareCard struct {
@@ -143,6 +145,7 @@ type authorizationShareCard struct {
 type authorizationField struct {
 	Label string
 	Value string
+	Href  string
 }
 
 type authorizationDetail struct {
@@ -158,7 +161,7 @@ type authorizationDetail struct {
 	CanAdjust     bool
 }
 
-// ServerSelectionConfirm 是 Profile 确认页的数据。机密项与共享存储的确认
+// ServerSelectionConfirm 是 Profile 确认页的数据。密码、密钥与共享存储的确认
 // 复用既有授权预览页，只借 Clients 字段渲染电脑影响。
 type ServerSelectionConfirm struct {
 	KindLabel    string
@@ -180,6 +183,7 @@ type authorizationPage struct {
 	MissingSecretCount int
 	MissingShareCount  int
 	Profiles           []authorizationProfileCard
+	ServerChoices      []ServerRow
 	Secrets            []authorizationSecretCard
 	Shares             []authorizationShareCard
 	Detail             *authorizationDetail

@@ -34,7 +34,7 @@ func (ServerSet) Describe(old, fresh *store.Snapshot) []string {
 	}
 	if len(removed) > 0 {
 		sort.Strings(removed)
-		parts = append(parts, "删除服务器 "+strings.Join(removed, "、"))
+		parts = append(parts, "不能再用服务器 "+strings.Join(removed, "、")+"（已删除，或权限已收回）")
 	}
 	return parts
 }

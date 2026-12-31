@@ -95,6 +95,45 @@ func TestQueryAudit_LimitGate(t *testing.T) {
 	}
 }
 
+// TestQueryAudit_ExcludeActionsAndLimit: 排除的动作在 SQL 里过滤，条数上限
+// 数的是排除之后剩下的行。
+func TestQueryAudit_ExcludeActionsAndLimit(t *testing.T) {
+	s := newTestStore(t)
+	writeAuditRows(t, s,
+		AuditRow{Action: "exec", Command: "first"},
+		AuditRow{Action: "exec", Command: "second"},
+		AuditRow{Action: "admin.login", Command: "登录"},
+		AuditRow{Action: "admin.logout", Command: "退出"},
+		AuditRow{Action: "admin.lockout", Command: "锁定"},
+	)
+
+	rows, err := s.QueryAudit(AuditFilter{
+		ExcludeActions: []string{"admin.login", "admin.logout", "admin.lockout"},
+		Limit:          2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Command != "second" || rows[1].Command != "first" {
+		t.Fatalf("排除动作后应返回两条执行记录：%+v", rows)
+	}
+
+	rows, err = s.QueryAudit(AuditFilter{
+		ExcludeActions: []string{"admin.login"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 4 {
+		t.Fatalf("排除登录后应剩四条记录，实际 %d 条：%+v", len(rows), rows)
+	}
+	for _, row := range rows {
+		if row.Action == "admin.login" {
+			t.Fatalf("结果里不应出现被排除的登录记录：%+v", rows)
+		}
+	}
+}
+
 // TestQueryAudit_SourceAddressAndCursor: 来源、来源地址与编号游标共同支
 // 持 Web UI 审计页过滤和「更早的记录」翻页；返回编号供链接与 JSON 输出使用。
 func TestQueryAudit_SourceAddressAndCursor(t *testing.T) {

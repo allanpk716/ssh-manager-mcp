@@ -51,7 +51,7 @@ func TestE2EIronRule(t *testing.T) {
 	pid, _ := st.AddProfile("agent-profile")
 	_ = st.GrantServers(pid, []string{allowedID}) // only allowed in profile
 
-	server, mgr, tasks, _ := NewServer(st, pid, "proj-test")
+	server, mgr, tasks, _ := newServerWithProject(t, st, pid, "proj-test")
 	defer mgr.CloseAll()
 	defer tasks.CloseAll()
 	client := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "v0"}, nil)
@@ -173,7 +173,7 @@ func TestE2EBackgroundTrioFullFlow(t *testing.T) {
 	pid, _ := st.AddProfile("agent-profile")
 	_ = st.GrantServers(pid, []string{srvID})
 
-	server, mgr, tasks, _ := NewServer(st, pid, "proj-test")
+	server, mgr, tasks, _ := newServerWithProject(t, st, pid, "proj-test")
 	defer mgr.CloseAll()
 	defer tasks.CloseAll()
 	client := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "v0"}, nil)
@@ -345,7 +345,7 @@ func TestE2EUploadContentFullFlow(t *testing.T) {
 	pid, _ := st.AddProfile("agent-profile")
 	_ = st.GrantServers(pid, []string{srvID})
 
-	server, mgr, tasks, _ := NewServer(st, pid, "proj-test")
+	server, mgr, tasks, _ := newServerWithProject(t, st, pid, "proj-test")
 	defer mgr.CloseAll()
 	defer tasks.CloseAll()
 	client := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "v0"}, nil)
@@ -460,7 +460,7 @@ func TestE2EUploadContentFullFlow(t *testing.T) {
 func TestE2ERelayFileToolRegistered(t *testing.T) {
 	st := newStore(t)
 	t.Setenv("SSHMGR_TRANSFER_CHUNK", "67108864") // 64 MiB, inside [16 MiB, 1 GiB] — NOT the 256 MiB default
-	server, mgr, tasks, err := NewServer(st, "p", "proj-relay-desc")
+	server, mgr, tasks, err := newServerWithProject(t, st, "p", "proj-relay-desc")
 	if err != nil {
 		t.Fatalf("construct with legal non-default SSHMGR_TRANSFER_CHUNK: %v", err)
 	}

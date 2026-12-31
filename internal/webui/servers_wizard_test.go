@@ -548,7 +548,7 @@ func TestServerWizardTestFailuresReusesSharedResult(t *testing.T) {
 			AnchorCopied: true, AnchorCopyFromServerName: "sibling", AnchorCopyConflict: true,
 			Result: &ServerConnectionTestResultView{
 				State: ServerConnectionTestFailed, FailureLabel: item.label,
-				Hint: "请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
+				Hint: "检查这台电脑能不能连到它、地址和端口对不对。",
 				Attempts: []ServerConnectionTestAttemptView{{
 					NetworkName: "家A局域网", Address: "192.0.2.20",
 					Source: models.DialAddressSourcePhysical, FailureLabel: item.label,
@@ -563,7 +563,7 @@ func TestServerWizardTestFailuresReusesSharedResult(t *testing.T) {
 			"这台服务器已保存，改好后再测一次即可", ">返回修改<",
 			`class="connection-test-result is-failed"`,
 			"连不上</strong> · " + item.label,
-			"请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
+			"检查这台电脑能不能连到它、地址和端口对不对。",
 			"展开看每个候选地址的结果",
 			`aria-expanded="false"`,
 			"家A局域网",

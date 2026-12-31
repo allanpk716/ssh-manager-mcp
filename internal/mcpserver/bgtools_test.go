@@ -314,7 +314,7 @@ func TestExecBackgroundToolRegistered(t *testing.T) {
 	pid, _ := st.AddProfile("p")
 	_ = st.GrantServers(pid, []string{srvID})
 
-	server, mgr, tasks, err := NewServer(st, pid, "proj-test")
+	server, mgr, tasks, err := newServerWithProject(t, st, pid, "proj-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -743,7 +743,7 @@ func TestExecOutputStopToolRegistered(t *testing.T) {
 	pid, _ := st.AddProfile("p")
 	_ = st.GrantServers(pid, []string{srvID})
 
-	server, mgr, tasks, err := NewServer(st, pid, "proj-test")
+	server, mgr, tasks, err := newServerWithProject(t, st, pid, "proj-test")
 	if err != nil {
 		t.Fatal(err)
 	}

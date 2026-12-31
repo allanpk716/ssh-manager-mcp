@@ -1,26 +1,54 @@
 {{define "content"}}
 <section class="audit-page">
 <h1>操作记录</h1>
-{{if .Caps.CanUpgradeToServer}}<p class="operation-result"><a id="ops-upgrade-server-entry" href="/ui/ops/upgrade-server">让多台电脑共用这份服务器</a></p>{{end}}
+<p class="audit-intro">这里记录 AI 和你做过的每件事。命令原文会保存；命令的输出不会保存。</p>
 <form class="audit-filter" method="get" action="/ui/ops/audit" hx-get="/ui/ops/audit" hx-target="#audit-results" hx-swap="outerHTML" hx-push-url="true">
 <div>
-<label for="audit-since">时间下限</label>
-<input type="datetime-local" id="audit-since" name="since" value="{{.OpsAuditFilter.Since}}">
+<label for="audit-recent">最近多久</label>
+<select id="audit-recent" name="recent">
+<option value="today"{{if eq .OpsAuditFilter.Recent "today"}} selected{{end}}>今天</option>
+<option value="7d"{{if eq .OpsAuditFilter.Recent "7d"}} selected{{end}}>7 天</option>
+<option value="30d"{{if eq .OpsAuditFilter.Recent "30d"}} selected{{end}}>30 天</option>
+<option value="all"{{if or (eq .OpsAuditFilter.Recent "all") (eq .OpsAuditFilter.Recent "")}} selected{{end}}>全部</option>
+</select>
 </div>
 <div>
-<label for="audit-action">动作</label>
-<input type="text" id="audit-action" name="action" value="{{.OpsAuditFilter.Action}}">
+<label for="audit-project">AI 助手</label>
+<select id="audit-project" name="project">
+<option value="">全部</option>
+{{range .OpsAuditFilterOptions.Assistants}}<option value="{{.Value}}"{{if eq $.OpsAuditFilter.Project .Value}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
 </div>
 <div>
 <label for="audit-server">服务器</label>
-<input type="text" id="audit-server" name="server" value="{{.OpsAuditFilter.Server}}">
+<select id="audit-server" name="server">
+<option value="">全部</option>
+{{range .OpsAuditFilterOptions.Servers}}<option value="{{.Value}}"{{if eq $.OpsAuditFilter.Server .Value}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
 </div>
 <div>
-<label for="audit-project">项目</label>
-<input type="text" id="audit-project" name="project" value="{{.OpsAuditFilter.Project}}">
+<label for="audit-view">看什么</label>
+<select id="audit-view" name="view">
+<option value="all"{{if or (eq .OpsAuditFilter.View "all") (eq .OpsAuditFilter.View "")}} selected{{end}}>全部</option>
+<option value="ai_commands"{{if eq .OpsAuditFilter.View "ai_commands"}} selected{{end}}>AI 执行的命令</option>
+<option value="blocked"{{if eq .OpsAuditFilter.View "blocked"}} selected{{end}}>被拦下的命令</option>
+<option value="failed"{{if eq .OpsAuditFilter.View "failed"}} selected{{end}}>失败的</option>
+<option value="own"{{if eq .OpsAuditFilter.View "own"}} selected{{end}}>你自己的改动</option>
+</select>
+</div>
+<button type="submit">查询</button>
+<details class="audit-more-filters">
+<summary>更多筛选</summary>
+<div>
+<label for="audit-since">开始时间</label>
+<input type="datetime-local" id="audit-since" name="since" value="{{.OpsAuditFilter.Since}}">
 </div>
 <div>
-<label for="audit-status">状态</label>
+<label for="audit-action">动作代码</label>
+<input type="text" id="audit-action" name="action" value="{{.OpsAuditFilter.Action}}">
+</div>
+<div>
+<label for="audit-status">状态代码</label>
 <input type="text" id="audit-status" name="status" value="{{.OpsAuditFilter.Status}}">
 </div>
 <div>
@@ -28,7 +56,7 @@
 <select id="audit-source" name="source">
 <option value="">全部</option>
 <option value="cli"{{if eq .OpsAuditFilter.Source "cli"}} selected{{end}}>命令行</option>
-<option value="web_ui"{{if eq .OpsAuditFilter.Source "web_ui"}} selected{{end}}>Web UI</option>
+<option value="web_ui"{{if eq .OpsAuditFilter.Source "web_ui"}} selected{{end}}>你在网页</option>
 <option value="agent"{{if eq .OpsAuditFilter.Source "agent"}} selected{{end}}>AI 助手</option>
 </select>
 </div>
@@ -37,39 +65,10 @@
 <input type="text" id="audit-source-ip" name="source_ip" value="{{.OpsAuditFilter.SourceIP}}">
 </div>
 <label class="audit-owner-choice"><input type="checkbox" name="owner" value="1"{{if .OpsAuditFilter.OwnerOnly}} checked{{end}}>只看管理页面里的操作</label>
-<button type="submit">查询</button>
+</details>
 </form>
 <div id="audit-results">
-{{template "auditResults" .}}
+{{template "auditRecords" .}}
 </div>
 </section>
-{{end}}
-{{define "auditResults"}}
-{{if .OpsAuditRows}}
-<div class="audit-table-scroll{{if .Caps.IsServer}} server-audit{{end}}">
-<table class="server-table audit-table">
-<thead>
-<tr><th scope="col">编号</th><th scope="col">时间</th><th scope="col">项目</th><th scope="col">服务器</th><th scope="col">动作</th><th scope="col">摘要</th><th scope="col">状态</th><th scope="col">来源</th><th scope="col">来源地址</th></tr>
-</thead>
-<tbody>
-{{range .OpsAuditRows}}
-<tr class="audit-row">
-<td>{{.ID}}</td>
-<td>{{formatTime .TS}}</td>
-<td>{{.ProjectDisplay}}</td>
-<td>{{.ServerDisplay}}</td>
-{{if $.Caps.IsServer}}<td class="audit-action">{{if .HasActionLabel}}<span class="audit-action-label">{{.ActionLabel}}</span><small class="audit-action-code">{{.Action}}</small>{{else}}{{.Action}}{{end}}</td><td class="audit-summary">{{.CommandDisplay}}</td>{{else}}<td>{{.Action}}</td><td>{{.CommandDisplay}}</td>{{end}}
-<td>{{.Status}}</td>
-<td>{{.SourceText}}</td>
-<td>{{if .SourceIP}}{{.SourceIP}}{{else}}—{{end}}</td>
-</tr>{{end}}
-</tbody>
-</table>
-</div>
-{{else}}
-<p class="empty-list">没有符合条件的审计记录。</p>
-{{end}}
-{{if .OpsAuditHasMore}}
-<p class="audit-pagination"><a class="older-audit" href="{{.OpsAuditOlderPath}}" hx-get="{{.OpsAuditOlderPath}}" hx-target="#audit-results" hx-swap="outerHTML" hx-push-url="true">更早的记录</a></p>
-{{end}}
 {{end}}

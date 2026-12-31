@@ -49,7 +49,7 @@ func TestUploadContentRecordsSecretDeliveryOnSingleMachine(t *testing.T) {
 	if err := vaultStore.AllowSecrets([]string{"API_TOKEN"}, []string{"real"}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(vaultStore, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, vaultStore, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestUploadContentRecordsWindowsSFTPRealPath(t *testing.T) {
 	if err := vaultStore.AllowSecrets([]string{"WINDOWS_TOKEN"}, []string{"windows-realpath"}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(vaultStore, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, vaultStore, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestFileUploadsDoNotClearSecretDeliveryRecord(t *testing.T) {
 	if err := vaultStore.AllowSecrets([]string{"PRESERVE_TOKEN"}, []string{"real"}, store.CLISource()); err != nil {
 		t.Fatal(err)
 	}
-	server, tunnels, tasks, err := NewServer(vaultStore, profileID, "project-test")
+	server, tunnels, tasks, err := newServerWithProject(t, vaultStore, profileID, "project-test")
 	if err != nil {
 		t.Fatal(err)
 	}

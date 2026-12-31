@@ -69,7 +69,8 @@ func newTopologyTestHandler(t *testing.T, role Role, source TopologySource, clie
 		handler, _, err := NewAuthority(Config{
 			Role: RoleServer, Servers: &stubServerSource{}, Access: &stubAccessStore{},
 			Auth:     &fakeAuthorityAuth{passwordSet: true, password: "correct-password"},
-			Topology: source, TopologyWriter: topologyWriter, AllowedHosts: []string{"127.0.0.1"}, Port: 7879,
+			Topology: source, TopologyWriter: topologyWriter,
+			TopologyProbe: &stubTopologyProbe{}, AllowedHosts: []string{"127.0.0.1"}, Port: 7879,
 		})
 		if err != nil {
 			t.Fatalf("构造权威端 Web UI 失败：%v", err)
@@ -78,8 +79,9 @@ func newTopologyTestHandler(t *testing.T, role Role, source TopologySource, clie
 	}
 	handler, startup, err := New(Config{
 		Role: role, Servers: &stubServerSource{}, Access: &stubAccessStore{},
-		Topology: source, TopologyWriter: topologyWriter, ClientInstance: clientInstance,
-		VersionHint: func() string { return "" }, Port: 18080,
+		Topology: source, TopologyWriter: topologyWriter, TopologyProbe: &stubTopologyProbe{},
+		ClientInstance: clientInstance,
+		VersionHint:    func() string { return "" }, Port: 18080,
 	})
 	if err != nil {
 		t.Fatalf("构造 Web UI 失败：%v", err)
@@ -132,7 +134,8 @@ func TestTopologyNavigationAndPageAvailableForEveryRole(t *testing.T) {
 			}
 			content := string(body)
 			for _, want := range []string{
-				"网络拓扑", `id="topology-canvas"`, "物理视图", "虚拟视图", "叠加视图", "未归类设备",
+				"网络拓扑", `id="topology-canvas"`, "局域网", "虚拟网", "全部", "未归类设备",
+				"从哪台机器检查能不能连通", "还没开始检查",
 			} {
 				if !strings.Contains(content, want) {
 					t.Fatalf("拓扑页应包含 %q：\n%s", want, content)
@@ -147,6 +150,30 @@ func TestTopologyNavigationAndPageAvailableForEveryRole(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTopologyPageWithoutNetworksShowsGuideInsteadOfCanvas(t *testing.T) {
+	handler, startup := newTopologyTestHandler(
+		t, RoleStandalone, &stubTopologySource{data: &TopologyData{}}, "", &stubTopologyWriter{},
+	)
+	resp := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := resp.Cookies()[0]
+	resp.Body.Close()
+
+	page := authorityGet(t, handler, "127.0.0.1:18080", "/ui/topology/", cookie)
+	body, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	content := string(body)
+	for _, want := range []string{
+		"还没有网络", "先登记一个网络，才能把机器分组画出来", `href="/ui/more/locations-networks/?tab=networks"`,
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("空网络拓扑页缺少 %q：\n%s", want, content)
+		}
+	}
+	if strings.Contains(content, `id="topology-canvas"`) || strings.Contains(content, `class="topology-views"`) {
+		t.Fatalf("没有网络时不应显示空画布：\n%s", content)
 	}
 }
 

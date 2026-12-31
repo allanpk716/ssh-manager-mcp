@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"ssh-manager-mcp/internal/store"
 )
 
 const (
@@ -18,7 +20,7 @@ const (
 	secretsConfirmPath = "/ui/secrets/authorization/confirm"
 	secretsValueSuffix = "/value"
 
-	// secretValueLimit 是机密项值本身的上限。请求体另留多部分表单的边界、
+	// secretValueLimit 是密码或密钥内容本身的上限。请求体另留多部分表单的边界、
 	// 其他字段与文件名开销，超过即在读入值之前拒绝。解析多部分表单时的
 	// 内存阈值使用同一个请求体上限，保证文件部分永远不写磁盘临时文件。
 	secretValueLimit           = 64 * 1024
@@ -48,12 +50,12 @@ type SecretAuthorizationServer struct {
 	Name string
 }
 
-// SecretAuthorizationChange 是一个机密项的差异。
+// SecretAuthorizationChange 是一个密码与密钥的差异。
 type SecretAuthorizationChange struct {
 	SecretID   string
 	SecretName string
-	// DisplayName 覆盖差异表第一列的默认机密项名；共享存储反向编辑用它
-	// 逐行显示共享名，避免 owner 必须记忆挂载密码机密项名字。
+	// DisplayName 覆盖差异表第一列的默认密码与密钥名；共享存储反向编辑用它
+	// 逐行显示共享名，避免 owner 必须记忆挂载密码对应的密码与密钥名字。
 	DisplayName string
 	Added       []SecretAuthorizationServer
 	Removed     []SecretAuthorizationServer
@@ -80,9 +82,9 @@ type SecretApplyResult struct {
 
 // ErrSecretMetadataNoChange 表示 Web 表单提交的备注与环境变量名都与当前
 // 值相同；适配层不写数据也不写审计，页面提示没有变化。
-var ErrSecretMetadataNoChange = errors.New("机密项备注与环境变量名都没有变化")
+var ErrSecretMetadataNoChange = errors.New("密码与密钥备注与环境变量名都没有变化")
 
-// SecretFormError 表示机密项表单的提交内容校验失败。Message 是可直接展示
+// SecretFormError 表示密码与密钥表单的提交内容校验失败。Message 是可直接展示
 // 的存储层校验文案；适配层负责把内部错误与本类型区分开。
 type SecretFormError struct {
 	Message string
@@ -90,7 +92,7 @@ type SecretFormError struct {
 
 func (e *SecretFormError) Error() string { return e.Message }
 
-// secretFormMessage 提取可直接展示的机密项校验文案。只有适配层标记过的表
+// secretFormMessage 提取可直接展示的密码与密钥校验文案。只有适配层标记过的表
 // 单错误保留原文；其余内部错误返回 false，调用方必须改用通用文案。
 func secretFormMessage(err error) (string, bool) {
 	var formErr *SecretFormError
@@ -100,14 +102,23 @@ func secretFormMessage(err error) (string, bool) {
 	return "", false
 }
 
-// SecretDetailView 是机密项详情页展示数据。
+// SecretDetailView 是密码与密钥详情页展示数据。
 type SecretDetailView struct {
 	Row             SecretRow
 	Servers         []AccessGrantChoice
 	DeliveryRecords []SecretDeliveryRecordRow
 }
 
-// SecretMatrixView 是机密项与服务器条目的授权矩阵。
+// SecretHowToUseView 是密码与密钥详情页顶部给操作者复制给 AI 的两句话。这里
+// 只有名字与示例路径，永远不包含密码与密钥原文。
+type SecretHowToUseView struct {
+	CommandPrompt string
+	ConfigPrompt  string
+	PathNote      string
+	ShowClientTip bool
+}
+
+// SecretMatrixView 是密码、密钥与服务器条目的授权矩阵。
 type SecretMatrixView struct {
 	Query   string
 	Server  string
@@ -115,16 +126,17 @@ type SecretMatrixView struct {
 	Servers []ServerRow
 }
 
-// SecretMatrixRow 是一个机密项在矩阵中的整行。
+// SecretMatrixRow 是一个密码与密钥在矩阵中的整行。
 type SecretMatrixRow struct {
 	Secret SecretRow
 	Cells  []AccessGrantChoice
 }
 
-// SecretWriter 是机密项页写操作来源。接口只接受写入值，不提供任何读值
+// SecretWriter 是密码与密钥页写操作来源。接口只接受写入值，不提供任何读值
 // 方法。
 type SecretWriter interface {
 	AddSecret(name, note, environmentName string, value []byte, source SecretWriteSource) error
+	AddSecretWithServers(name, note, environmentName string, value []byte, serverIDs []string, source SecretWriteSource) (string, error)
 	SetSecretValue(identifier string, value []byte, source SecretWriteSource) error
 	EditSecretMetadata(identifier, note, environmentName string, source SecretWriteSource) error
 	DeleteSecret(identifier string, source SecretWriteSource) error
@@ -132,7 +144,7 @@ type SecretWriter interface {
 	ApplyAuthorization(target []SecretAuthorizationCell, summary string, source SecretWriteSource) (SecretApplyResult, *SecretAuthorizationConflict, error)
 }
 
-// registerSecretRoutes 注册机密项页路由。电脑没有写来源，只注册列表等
+// registerSecretRoutes 注册密码与密钥页路由。电脑没有写来源，只注册列表等
 // 只读页面。
 func (h *handler) registerSecretRoutes() {
 	if h.cfg.Secrets == nil {
@@ -163,14 +175,14 @@ func (h *handler) handleSecretsRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "机密项列表只接受 GET 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "密码与密钥列表只接受 GET 请求。")
 		return
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("query"))
 	server := strings.TrimSpace(r.URL.Query().Get("server"))
 	rows, err := h.cfg.Secrets.ListSecrets(h.requestClientInstance(r), query, server)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取机密项列表失败", "读取机密项列表失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取密码与密钥列表失败", "读取密码与密钥列表失败，请稍后重试。")
 		return
 	}
 	var servers []ServerRow
@@ -190,13 +202,22 @@ func (h *handler) handleSecretsRoot(w http.ResponseWriter, r *http.Request) {
 		if missingOnly && strings.TrimSpace(row.Note) != "" {
 			continue
 		}
+		serverNames := append([]string(nil), row.AllowedServers...)
+		sort.Strings(serverNames)
+		moreServerCount := 0
+		if len(serverNames) > 3 {
+			moreServerCount = len(serverNames) - 3
+			serverNames = serverNames[:3]
+		}
 		cards = append(cards, authorizationSecretCard{
-			Secret:      row,
-			ClientCount: h.authorizationClientsForServers(serverRefsByNames(servers, row.AllowedServers)),
+			Secret:          row,
+			ClientCount:     h.authorizationClientsForServers(serverRefsByNames(servers, row.AllowedServers)),
+			ServerNames:     serverNames,
+			MoreServerCount: moreServerCount,
 		})
 	}
 	h.renderPage(w, r, http.StatusOK, "secrets.tmpl", pageData{
-		Title: "机密项", Secrets: rows, SecretFilterQuery: query,
+		Title: "密码与密钥", Secrets: rows, SecretFilterQuery: query,
 		SecretFilterServer: server, SecretServerOptions: servers,
 		Authorization: &authorizationPage{
 			Subpage: "secrets", Secrets: cards, Query: query, ServerFilter: server,
@@ -230,19 +251,20 @@ func (h *handler) handleSecretNew(w http.ResponseWriter, r *http.Request) {
 		view := secretFormView{
 			Name: r.URL.Query().Get("name"), Note: r.URL.Query().Get("note"),
 			EnvironmentName: r.URL.Query().Get("environment_name"),
+			Servers:         h.secretServerChoices(r.URL.Query()["server"]),
 		}
 		if r.URL.Query().Get("resume") == "1" && h.cfg.Role == RoleServer {
 			view.NeedsReverify = !h.recentlyVerified(h.currentSession(r))
 			view.ReverifyPath = reverifyPath(secretNewResumePath(view))
 		}
 		h.renderPage(w, r, http.StatusOK, "secret-new.tmpl", pageData{
-			Title: "新增机密项", SecretForm: view,
+			Title: "新增密码与密钥", SecretForm: view,
 			Authorization: &authorizationPage{Subpage: "secrets", MissingSecretCount: h.missingSecretNoteCount()},
 		})
 	case http.MethodPost:
 		h.handleSecretNewPost(w, r)
 	default:
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "新增机密项页只接受 GET 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "新增密码与密钥页只接受 GET 与 POST 请求。")
 	}
 }
 
@@ -250,6 +272,7 @@ type secretFormView struct {
 	Name            string
 	Note            string
 	EnvironmentName string
+	Servers         []AssistantServerChoice
 	Error           string
 	NeedsReverify   bool
 	ReverifyPath    string
@@ -262,6 +285,7 @@ func (h *handler) handleSecretNewPost(w http.ResponseWriter, r *http.Request) {
 	form := secretFormView{
 		Name: strings.TrimSpace(r.PostFormValue("name")), Note: r.PostFormValue("note"),
 		EnvironmentName: strings.TrimSpace(r.PostFormValue("environment_name")),
+		Servers:         h.secretServerChoices(r.PostForm["server"]),
 	}
 	if valueErr != nil {
 		form.Error = valueErr.Error()
@@ -275,34 +299,91 @@ func (h *handler) handleSecretNewPost(w http.ResponseWriter, r *http.Request) {
 	if h.redirectSecretWriteToReverify(w, r, secretNewResumePath(form)) {
 		return
 	}
-	if err := h.cfg.SecretsWriter.AddSecret(
-		form.Name, form.Note, form.EnvironmentName, value,
+	if form.EnvironmentName == "" && store.ValidateSecretEnvironmentName(form.Name) == nil {
+		form.EnvironmentName = form.Name
+	}
+	serverIDs := formServerIDs(form.Servers, r.PostForm["server"])
+	if len(serverIDs) != len(uniqueStrings(r.PostForm["server"])) {
+		form.Error = "选择的服务器不存在，请刷新页面后重试。"
+		h.renderSecretNewForm(w, r, http.StatusBadRequest, form)
+		return
+	}
+	secretID, err := h.cfg.SecretsWriter.AddSecretWithServers(
+		form.Name, form.Note, form.EnvironmentName, value, serverIDs,
 		SecretWriteSource{RemoteAddress: remoteIP(r)},
-	); err != nil {
+	)
+	if err != nil {
 		if message, ok := secretFormMessage(err); ok {
 			form.Error = message
 			h.renderSecretNewForm(w, r, http.StatusBadRequest, form)
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "新增机密项失败", "新增机密项失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "新增密码与密钥失败", "新增密码与密钥失败，请稍后重试。")
 		return
 	}
-	http.Redirect(w, r, authorizationSecretsPath, http.StatusSeeOther)
+	http.Redirect(w, r, authorizationSecretsPath+"/"+secretID+"?saved=1", http.StatusSeeOther)
+}
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
 }
 
 func (h *handler) renderSecretNewForm(w http.ResponseWriter, r *http.Request, status int, form secretFormView) {
 	h.renderPage(w, r, status, "secret-new.tmpl", pageData{
-		Title: "新增机密项", SecretForm: form,
+		Title: "新增密码与密钥", SecretForm: form,
 		Authorization: &authorizationPage{Subpage: "secrets", MissingSecretCount: h.missingSecretNoteCount()},
 	})
 }
 
 func secretNewResumePath(form secretFormView) string {
+	selected := make([]string, 0, len(form.Servers))
+	for _, server := range form.Servers {
+		if server.Checked {
+			selected = append(selected, server.ID)
+		}
+	}
 	values := url.Values{
 		"name": {form.Name}, "note": {form.Note},
 		"environment_name": {form.EnvironmentName}, "resume": {"1"},
 	}
+	for _, serverID := range selected {
+		values.Add("server", serverID)
+	}
 	return secretsNewPath + "?" + values.Encode()
+}
+
+// secretServerChoices 组装密码与密钥新建页的服务器勾选清单。视觉与交互沿
+// 用 AI 助手新建页的服务器选择样式；这里默认不勾选，授权必须由操作者明确
+// 选择。
+func (h *handler) secretServerChoices(selected []string) []AssistantServerChoice {
+	if h.cfg.Servers == nil {
+		return nil
+	}
+	selectedSet := make(map[string]bool, len(selected))
+	for _, id := range selected {
+		selectedSet[id] = true
+	}
+	servers, err := h.cfg.Servers.Servers("")
+	if err != nil {
+		return nil
+	}
+	sort.SliceStable(servers, func(i, j int) bool { return servers[i].Name < servers[j].Name })
+	choices := make([]AssistantServerChoice, 0, len(servers))
+	for _, server := range servers {
+		choices = append(choices, AssistantServerChoice{
+			ID: server.ID, Name: server.Name, Checked: selectedSet[server.ID],
+		})
+	}
+	return choices
 }
 
 func secretValueFromRequest(r *http.Request) ([]byte, error) {
@@ -349,7 +430,7 @@ func (h *handler) handleSecretMatrix(w http.ResponseWriter, r *http.Request) {
 	serverFilter := strings.TrimSpace(r.URL.Query().Get("server"))
 	secrets, err := h.cfg.Secrets.ListSecrets("", query, "")
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取机密项失败", "读取机密项失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取密码与密钥失败", "读取密码与密钥失败，请稍后重试。")
 		return
 	}
 	allServers, err := h.cfg.Servers.Servers("")
@@ -383,7 +464,7 @@ func (h *handler) handleSecretMatrix(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 	h.renderPage(w, r, http.StatusOK, "secret-matrix.tmpl", pageData{
-		Title: "机密项授权矩阵", SecretMatrix: &SecretMatrixView{
+		Title: "密码与密钥授权矩阵", SecretMatrix: &SecretMatrixView{
 			Query: query, Server: serverFilter, Rows: rows, Servers: servers,
 		}, SecretServerOptions: allServers,
 	})
@@ -459,7 +540,7 @@ func (h *handler) handleSecretAuthorizationConfirm(w http.ResponseWriter, r *htt
 		h.renderSecretPreviewPage(w, r, http.StatusConflict, latest, target,
 			safeSecretReturnPath(r.PostFormValue("return_to")),
 			view, serverID, shareID,
-			"机密项授权状态已被其他入口修改，请核对最新预览后再确认。", selectedUnmount)
+			"密码与密钥授权状态已被其他入口修改，请核对最新预览后再确认。", selectedUnmount)
 		return
 	}
 	if result.Applied && len(unmountTargets) > 0 {
@@ -537,7 +618,7 @@ func (h *handler) startAuthorizationUnmountTasks(
 	return taskIDs
 }
 
-// redirectSecretWriteToReverify 在中心机且最近未重新验证时，把机密项写操作
+// redirectSecretWriteToReverify 在中心机且最近未重新验证时，把密码与密钥写操作
 // 跳到重新验证入口并保留 resumePath 描述的提交状态；其他角色直接放行。
 func (h *handler) redirectSecretWriteToReverify(w http.ResponseWriter, r *http.Request, resumePath string) bool {
 	if h.cfg.Role != RoleServer || h.recentlyVerified(h.currentSession(r)) {
@@ -598,7 +679,7 @@ func (h *handler) renderSecretPreviewPage(
 	selectedUnmount map[string]bool,
 ) {
 	data := pageData{
-		Title: "机密项授权预览", SecretAuthorizationPreview: display.Preview,
+		Title: "密码与密钥授权预览", SecretAuthorizationPreview: display.Preview,
 		SecretAuthorizationShareImpact: display.ShareImpactRows,
 		SecretAuthorizationTargets:     target,
 		SecretAuthorizationReturnTo:    returnTo,
@@ -618,8 +699,8 @@ func (h *handler) renderSecretPreviewPage(
 	h.renderPage(w, r, status, "secret-authorization-preview.tmpl", data)
 }
 
-// serverDetailSecretClientImpact 为服务器详情页发起的单机密项授权预览计算
-// 实际能拿到它的电脑如何变化；目标包含多个机密项时无法归因，不显示。
+// serverDetailSecretClientImpact 为服务器详情页发起的单密码与密钥授权预览计算
+// 实际能拿到它的电脑如何变化；目标包含多个密码与密钥时无法归因，不显示。
 func (h *handler) serverDetailSecretClientImpact(
 	r *http.Request, target []SecretAuthorizationCell,
 ) *ServerSelectionConfirm {
@@ -773,7 +854,7 @@ func (h *handler) handleSecretDetailRoutes(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-// FindSecretRow 按标识符或名字在机密项展示行里查找目标；两条入口（页面详
+// FindSecretRow 按标识符或名字在密码与密钥展示行里查找目标；两条入口（页面详
 // 情与 Web 写适配层）共用这一份匹配规则。
 func FindSecretRow(rows []SecretRow, identifier string) (SecretRow, bool) {
 	for i := range rows {
@@ -784,7 +865,7 @@ func FindSecretRow(rows []SecretRow, identifier string) (SecretRow, bool) {
 	return SecretRow{}, false
 }
 
-// secretAllowedServerSet 把一个机密项的可写入服务器条目名转成集合，供矩
+// secretAllowedServerSet 把一个密码与密钥的可写入服务器条目名转成集合，供矩
 // 阵与详情页勾选状态共用。
 func secretAllowedServerSet(row SecretRow) map[string]bool {
 	allowed := make(map[string]bool, len(row.AllowedServers))
@@ -829,7 +910,7 @@ func (h *handler) secretDetail(identifier string) (*SecretDetailView, error) {
 
 func (h *handler) handleSecretDetail(w http.ResponseWriter, r *http.Request, identifier string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "机密项详情只接受 GET 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "密码与密钥详情只接受 GET 请求。")
 		return
 	}
 	if r.URL.Query().Get("resume") == "1" {
@@ -841,14 +922,21 @@ func (h *handler) handleSecretDetail(w http.ResponseWriter, r *http.Request, ide
 		h.renderSecretReadError(w, r, err)
 		return
 	}
-	h.renderPage(w, r, http.StatusOK, "secret-detail.tmpl", pageData{
-		Title:         "机密项 " + detail.Row.Name,
-		SecretDetail:  detail,
-		Authorization: h.authorizationSecretDetail(detail),
-	})
+	data := pageData{
+		Title:             "密码与密钥 " + detail.Row.Name,
+		SecretDetail:      detail,
+		SecretDetailSaved: r.URL.Query().Get("saved") == "1",
+		SecretHowToUse:    secretHowToUse(detail, h.cfg.Role == RoleServer),
+		Authorization:     h.authorizationSecretDetail(detail),
+	}
+	if r.URL.Query().Get("changed") == "1" {
+		data.SecretDetailValueChanged = true
+		data.SecretStaleDeliveryRecords = staleSecretDeliveryRecords(detail)
+	}
+	h.renderPage(w, r, http.StatusOK, "secret-detail.tmpl", data)
 }
 
-// renderSecretDetailWithMetadataResume 渲染保留元数据表单状态的机密项详情
+// renderSecretDetailWithMetadataResume 渲染保留元数据表单状态的密码与密钥详情
 // 页；重新验证跳转回来后 owner 不必重新填写备注与环境变量名。
 func (h *handler) renderSecretDetailWithMetadataResume(
 	w http.ResponseWriter, r *http.Request, identifier string,
@@ -859,19 +947,19 @@ func (h *handler) renderSecretDetailWithMetadataResume(
 		return
 	}
 	data := pageData{
-		Title: "机密项 " + detail.Row.Name, SecretDetail: detail,
+		Title: "密码与密钥 " + detail.Row.Name, SecretDetail: detail,
 		SecretDetailMetadataResume:  true,
 		SecretDetailNote:            r.URL.Query().Get("note"),
 		SecretDetailEnvironmentName: strings.TrimSpace(r.URL.Query().Get("environment_name")),
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
-		data.SecretDetailNotice = "修改机密项元数据前需要重新验证管理密码；表单已保留上次提交内容。"
+		data.SecretDetailNotice = "修改密码与密钥元数据前需要重新验证管理密码；表单已保留上次提交内容。"
 	}
 	data.Authorization = h.authorizationSecretDetail(detail)
 	h.renderPage(w, r, http.StatusOK, "secret-detail.tmpl", data)
 }
 
-// authorizationSecretDetail 把机密项详情组装成授权子页数据：授权服务器、
+// authorizationSecretDetail 把密码与密钥详情组装成授权子页数据：授权服务器、
 // 实际能拿到它的电脑与基础信息卡。
 func (h *handler) authorizationSecretDetail(detail *SecretDetailView) *authorizationPage {
 	servers := make([]AccessServerRef, 0, len(detail.Servers))
@@ -888,7 +976,7 @@ func (h *handler) authorizationSecretDetail(detail *SecretDetailView) *authoriza
 	return &authorizationPage{
 		Subpage: "secrets",
 		Detail: &authorizationDetail{
-			Kind: authorizationResourceKindSecret, KindLabel: "机密项", ID: detail.Row.ID,
+			Kind: authorizationResourceKindSecret, KindLabel: "密码与密钥", ID: detail.Row.ID,
 			Name: detail.Row.Name, Note: detail.Row.Note, Servers: servers,
 			Clients: h.authorizationClientAccess(servers), SelectionPath: selectionPath, CanAdjust: canAdjust,
 			Fields: []authorizationField{
@@ -903,10 +991,10 @@ func (h *handler) authorizationSecretDetail(detail *SecretDetailView) *authoriza
 func (h *handler) renderSecretReadError(w http.ResponseWriter, r *http.Request, err error) {
 	var missing *SecretNotFoundError
 	if errors.As(err, &missing) {
-		h.renderError(w, r, http.StatusNotFound, "机密项不存在", err.Error())
+		h.renderError(w, r, http.StatusNotFound, "密码与密钥不存在", err.Error())
 		return
 	}
-	h.renderError(w, r, http.StatusInternalServerError, "读取机密项失败", "读取机密项失败，请稍后重试。")
+	h.renderError(w, r, http.StatusInternalServerError, "读取密码与密钥失败", "读取密码与密钥失败，请稍后重试。")
 }
 
 func (h *handler) handleSecretMetadataEdit(w http.ResponseWriter, r *http.Request, identifier string) {
@@ -916,7 +1004,7 @@ func (h *handler) handleSecretMetadataEdit(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "修改机密项元数据只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "修改密码与密钥元数据只接受 POST 请求。")
 		return
 	}
 	note := r.PostFormValue("note")
@@ -931,7 +1019,7 @@ func (h *handler) handleSecretMetadataEdit(w http.ResponseWriter, r *http.Reques
 			detail, detailErr := h.secretDetail(identifier)
 			if detailErr == nil {
 				data := pageData{
-					Title: "机密项 " + detail.Row.Name, SecretDetail: detail,
+					Title: "密码与密钥 " + detail.Row.Name, SecretDetail: detail,
 					Authorization:      h.authorizationSecretDetail(detail),
 					SecretDetailNotice: "没有变化，未写入数据或审计。",
 				}
@@ -942,7 +1030,7 @@ func (h *handler) handleSecretMetadataEdit(w http.ResponseWriter, r *http.Reques
 		detail, detailErr := h.secretDetail(identifier)
 		if message, ok := secretFormMessage(err); ok && detailErr == nil {
 			h.renderPage(w, r, http.StatusBadRequest, "secret-detail.tmpl", pageData{
-				Title: "机密项 " + detail.Row.Name, SecretDetail: detail,
+				Title: "密码与密钥 " + detail.Row.Name, SecretDetail: detail,
 				Authorization:     h.authorizationSecretDetail(detail),
 				SecretDetailError: message, SecretDetailNote: note,
 				SecretDetailEnvironmentName: environmentName,
@@ -953,13 +1041,50 @@ func (h *handler) handleSecretMetadataEdit(w http.ResponseWriter, r *http.Reques
 			h.renderSecretReadError(w, r, detailErr)
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "修改机密项失败", "修改机密项失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "修改密码与密钥失败", "修改密码与密钥失败，请稍后重试。")
 		return
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
-// secretMetadataResumePath 构造修改机密项元数据的重新验证回跳地址，保留
+// secretHowToUse 生成两条可以直接复制给 AI 的用法。命令示例使用环境变量
+// 名；没有环境变量名时退回密码与密钥名。配置示例使用第一台可用服务器与一个
+// 常见示例路径。
+func secretHowToUse(detail *SecretDetailView, showClientTip bool) *SecretHowToUseView {
+	name := detail.Row.EnvironmentName
+	if name == "" {
+		name = detail.Row.Name
+	}
+	if len(detail.Row.AllowedServers) == 0 {
+		return &SecretHowToUseView{
+			PathNote: "先勾选服务器，再回来复制这两句话。",
+		}
+	}
+	server := detail.Row.AllowedServers[0]
+	return &SecretHowToUseView{
+		CommandPrompt: "在 " + server + " 上运行 /srv/app/check.sh，它需要 " + name,
+		ConfigPrompt:  "把 " + name + " 写进 " + server + " 的 /srv/app/config.env，替换 API_KEY 那一行",
+		PathNote:      "路径换成你自己的。",
+		ShowClientTip: showClientTip,
+	}
+}
+
+// staleSecretDeliveryRecords 按时间找出换值前写过的文件。写入记录是尽力
+// 登记，不承诺完整；没有记录时页面不显示旧文件提示。
+func staleSecretDeliveryRecords(detail *SecretDetailView) []SecretDeliveryRecordRow {
+	out := make([]SecretDeliveryRecordRow, 0, len(detail.DeliveryRecords))
+	for _, record := range detail.DeliveryRecords {
+		if record.WrittenAt.Unix() <= detail.Row.ValueUpdatedAt {
+			out = append(out, record)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// secretMetadataResumePath 构造修改密码与密钥元数据的重新验证回跳地址，保留
 // 备注与环境变量名提交值。
 func secretMetadataResumePath(target, note, environmentName string) string {
 	values := url.Values{"note": {note}, "environment_name": {environmentName}, "resume": {"1"}}
@@ -993,7 +1118,7 @@ func (h *handler) handleSecretValue(w http.ResponseWriter, r *http.Request, iden
 			h.renderSecretValueWriteError(w, r, identifier, err)
 			return
 		}
-		http.Redirect(w, r, target, http.StatusSeeOther)
+		http.Redirect(w, r, target+"?changed=1", http.StatusSeeOther)
 	default:
 		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "换值页只接受 GET 与 POST 请求。")
 	}
@@ -1058,15 +1183,15 @@ func (h *handler) handleSecretDelete(w http.ResponseWriter, r *http.Request, ide
 				return
 			}
 			if message, ok := secretFormMessage(err); ok {
-				h.renderError(w, r, http.StatusBadRequest, "删除机密项失败", message)
+				h.renderError(w, r, http.StatusBadRequest, "删除密码与密钥失败", message)
 				return
 			}
-			h.renderError(w, r, http.StatusInternalServerError, "删除机密项失败", "删除机密项失败，请稍后重试。")
+			h.renderError(w, r, http.StatusInternalServerError, "删除密码与密钥失败", "删除密码与密钥失败，请稍后重试。")
 			return
 		}
 		http.Redirect(w, r, secretsPath, http.StatusSeeOther)
 	default:
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除机密项页只接受 GET 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除密码与密钥页只接受 GET 与 POST 请求。")
 	}
 }
 

@@ -69,6 +69,10 @@ func testSettingsRows() []OpsSetting {
 			Key: "serve.public_addresses", Type: OpsSettingTypePublicAddresses,
 			DefaultValue: "", CurrentValue: "", Source: OpsSettingSourceDefault, Effect: "立即生效",
 		},
+		{
+			Key: "pair.default_max_offline", Type: OpsSettingTypeDuration, DefaultValue: "0",
+			CurrentValue: "0", Source: OpsSettingSourceDefault, Effect: "下次配对时生效",
+		},
 	}
 }
 
@@ -111,9 +115,11 @@ func TestOpsSettingsPageRendersTableAndRole(t *testing.T) {
 		t.Fatalf("单机应打开设置页，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
-		"serve.pairing", "约 5 秒内生效", "当前被覆盖，修改设置存储不会立即生效",
+		"允许新电脑加入", "开启后，中心机可以等待新电脑加入。", "技术键名：serve.pairing",
+		"当前值", "默认值", "约 5 秒内生效", "当前被覆盖，修改设置存储不会立即生效",
 		"serve.ui_port", "重启服务后生效", "pair.default_profile", "下次配对时生效",
 		"serve.public_addresses", "多个本机对外地址用英文逗号分隔",
+		"允许电脑离线时长", "0（不限制）", "0 = 不限制",
 		"standalone", "已完成", "/tmp/vault/role.json",
 	} {
 		if !strings.Contains(body, want) {
@@ -122,6 +128,12 @@ func TestOpsSettingsPageRendersTableAndRole(t *testing.T) {
 	}
 	if !strings.Contains(body, `<option value="ops">ops</option>`) {
 		t.Fatalf("默认 profile 应由设置项表生成候选：\n%s", body)
+	}
+	if !strings.Contains(body, "<dd>开</dd>") {
+		t.Fatalf("开关值应显示为开或关：\n%s", body)
+	}
+	if setting := (OpsSetting{Type: OpsSettingTypeSwitch, CurrentValue: "false", DefaultValue: "false"}); setting.CurrentValueText() != "关" || setting.DefaultValueText() != "关" {
+		t.Fatalf("关闭状态应显示为关，实际：%q / %q", setting.CurrentValueText(), setting.DefaultValueText())
 	}
 }
 

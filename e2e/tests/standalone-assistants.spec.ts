@@ -411,9 +411,9 @@ test("AI 助手可手动配置并完成主页三步", async ({ page }, testInfo)
     await saveScreenshot(page, `home-one-${suffix}`);
 
     await gotoUIPath(page, "/ui/authorization/profiles");
-    await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "权限分组（Profile）" })).toBeVisible();
     await gotoUIPath(page, "/ui/ops/access-tokens");
-    await expect(page.getByRole("heading", { name: "MCP 访问令牌" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "访问令牌（MCP）" })).toBeVisible();
 
     await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "AI 助手" }).click();
     await expect(page.getByRole("heading", { name: "还没有 AI 助手" })).toBeVisible();
@@ -470,9 +470,9 @@ test("AI 助手可手动配置并完成主页三步", async ({ page }, testInfo)
     await expect(page.getByRole("heading", { name: "还没有 AI 助手" })).toBeVisible();
 
     await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "更多" }).click();
-    await expect(page.getByRole("heading", { name: "更多" })).toBeVisible();
-    await page.getByText("高级功能").click();
-    await expect(page.getByText("权限分组（Profile）")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "更多", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "权限分组（Profile）" }).click();
+    await expect(page.getByRole("heading", { name: "权限分组（Profile）" })).toBeVisible();
     await expectLayout(page);
     await saveScreenshot(page, `more-${suffix}`);
   } finally {

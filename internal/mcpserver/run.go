@@ -21,7 +21,7 @@ import (
 	"ssh-manager-mcp/internal/vault"
 )
 
-// RunStdio resolves the token to a project+profile, builds the scoped server, and runs it over stdio.
+// RunStdio resolves the token to its project, builds the scoped server, and runs it over stdio.
 // Returns an error if the store is locked or the token is unknown (caller prints to stderr + exits).
 //
 // The platform master-key KeyProvider is INJECTED by the caller (the cli/keychain
@@ -40,7 +40,7 @@ func RunStdio(token string, kp store.KeyProvider) error {
 	if project == nil {
 		return fmt.Errorf("invalid or unknown token")
 	}
-	srv, tunnels, tasks, err := newLocalVaultServer(st, project.ProfileID, project.ID)
+	srv, tunnels, tasks, err := newLocalVaultServer(st, project.ID)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,6 @@ type cacheStoreHolder struct {
 	reload    func() (*store.Snapshot, bool, error)
 	token     string
 	auditFile *os.File
-	profileID string
 	device    string // device-code name for ApplyForwardedEntryPin metadata
 
 	mu       sync.Mutex // serializes rebuilds
@@ -109,6 +108,7 @@ type cacheStoreHolder struct {
 	// temporaryStores 保存每一代已导入快照的临时客户端缓存；进程退出时统
 	// 一关闭数据库并删除数据库文件和附属文件。
 	temporaryStores []store.TemporaryClientCacheStore
+	cleaned         bool // guarded by mu — cleanup 只执行一次，清理后不再热加载
 }
 
 // refresh 是桥唯一的「换上新快照」入口:先询问重新加载回调,变化才
@@ -128,6 +128,9 @@ func (h *cacheStoreHolder) refresh() *store.Store {
 	// sequence prevents out-of-order stale serving.
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.cleaned {
+		return h.cur.Load()
+	}
 	snap, changed, err := h.reload()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sshmgr: cache reload check failed (keeping current snapshot): %v\n", err)
@@ -151,17 +154,9 @@ func (h *cacheStoreHolder) refresh() *store.Store {
 	if snap == h.lastSnap {
 		return h.cur.Load()
 	}
-	temporary, project, err := hydrateCacheStore(h.token, snap, h.auditFile, h.device)
+	temporary, _, err := hydrateCacheStore(h.token, snap, h.auditFile, h.device)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sshmgr: cache hot-reload failed (keeping current snapshot): %v\n", err)
-		return h.cur.Load()
-	}
-	if project.ProfileID != h.profileID {
-		// The owner rebound the project to a different profile mid-session; the
-		// tool closures still scope by the startup profileID, so serving the new
-		// store would show the wrong set. Keep the old store + log.
-		fmt.Fprintf(os.Stderr, "sshmgr: cache snapshot changed the project's profile (keeping current snapshot to preserve scoping)\n")
-		_ = temporary.Close()
 		return h.cur.Load()
 	}
 	if hint := effectiveSnapshotComparer(h.changes).Hint(h.lastSnap, snap); hint != "" {
@@ -193,13 +188,16 @@ func (h *cacheStoreHolder) CurrentRevision() int64 {
 	return h.lastSnap.SnapshotRevision
 }
 
-// cleanup closes every hydrated store and removes every temp db. Called once,
-// deferred from RunStdioCache.
-//
-// Reading temporaryStores without the mutex is safe: cleanup is invoked exactly
-// once via defer after srv.Run returns, at which point no in-flight tool calls
-// remain to race a rebuild.
+// cleanup closes every hydrated store and removes every temp db. Called once
+// via the process-exit shutdown closure (or earlier when the session is
+// revoked). It locks mu so an in-flight reload cannot race the cleanup.
 func (h *cacheStoreHolder) cleanup() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cleaned {
+		return
+	}
+	h.cleaned = true
 	for i := range h.temporaryStores {
 		_ = h.temporaryStores[i].Close()
 	}
@@ -207,20 +205,17 @@ func (h *cacheStoreHolder) cleanup() {
 }
 
 // newCacheStoreHolderFromSnapshot constructs the holder EXACTLY as RunStdioCache
-// needs it: hydrates the initial snapshot, verifies the token, and pins the
-// holder's profileID to the VERIFIED project's profile. That pin is load-bearing:
-// Current()'s drift guard compares every hot-reload candidate's ProfileID against
-// it, so a holder built with profileID unset rejects EVERY genuine change — hot
-// reload silently disabled (the production-path bug this constructor exists to
-// make impossible). Shared with the seam test so the production construction and
-// the tested construction can never drift apart.
+// needs it: hydrates the initial snapshot and verifies the token. The returned
+// project is only used to build the initial tool face; after that every tool
+// call re-reads the project's current profile from the store generation it is
+// serving. Shared with the seam test so the production construction and the
+// tested construction can never drift apart.
 func newCacheStoreHolderFromSnapshot(token string, snap *store.Snapshot, af *os.File, reload func() (*store.Snapshot, bool, error), device string) (*cacheStoreHolder, *models.Project, error) {
 	h := &cacheStoreHolder{reload: reload, token: token, auditFile: af, device: device, changes: snapshotdiff.Default()}
 	temporary, project, err := hydrateCacheStore(token, snap, af, device)
 	if err != nil {
 		return nil, nil, err
 	}
-	h.profileID = project.ProfileID // set BEFORE the holder is served: Current()'s drift guard depends on it
 	h.lastSnap = snap
 	h.cur.Store(temporary.Store)
 	h.temporaryStores = append(h.temporaryStores, temporary)
@@ -287,7 +282,7 @@ func (h *cacheStoreHolder) versionHint() []string {
 //
 // Agent-surface invariant: the broker reads the cache via the exact same
 // list_servers / exec_command / download_file / upload_file / forward_port / close_port
-// tools, gated by the SAME profile scoping (profileID from the verified project) and attributing
+// tools, gated by the same permission group re-read from the current store on each call and attributing
 // audit to the SAME project id. The only difference from RunStdio is that the store is read-only
 // (mutations refused) and audit is sidecar'd (per-machine, single-direction, zero-merge).
 // RunStdioCache 的最后一个可选参数注入软件清单在线查询能力；生产入口由
@@ -304,6 +299,13 @@ type CacheRefresher interface {
 	CurrentRevision() int64
 	// ReloadNow 立即经统一换快照入口热加载一次;失败保留旧快照并记日志。
 	ReloadNow()
+}
+
+// SnapshotReadSyncer 是客户端缓存桥在读工具调用前的快照保鲜能力。实现必须
+// 在返回前完成核对、拉取与热加载；失败时静默沿用当前快照。nil 表示单机、
+// 权威端或明确禁止自动拉取的缓存桥不做这一步。
+type SnapshotReadSyncer interface {
+	SyncBeforeRead(ctx context.Context, refresher CacheRefresher)
 }
 
 // RunStdioCacheWithRefresher 是 RunStdioCache 的扩展入口:桥装配完成后、开始
@@ -323,19 +325,25 @@ func RunStdioCacheWithRefresher(token string, snap *store.Snapshot, auditPath st
 // RunStdioCacheWithRefresherAndDeliveryRecorder 在缓存桥中注入下发记录转
 // 发能力；生产入口由命令行按客户端实例构造，测试可以直接驱动同一装配。
 func RunStdioCacheWithRefresherAndDeliveryRecorder(token string, snap *store.Snapshot, auditPath string, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, mountSnapshotSyncer MountShareSnapshotSyncer, startBackground func(CacheRefresher) func(), deliveryRecorder SecretDeliveryRecorder, inventoryQuerier ...SoftwareInventoryQuerier) error {
+	return RunStdioCacheWithReadSyncerAndDeliveryRecorder(
+		token, snap, auditPath, reload, fwdBinder, device, metaEditor, mountSnapshotSyncer, nil,
+		startBackground, deliveryRecorder, inventoryQuerier...,
+	)
+}
+
+// RunStdioCacheWithReadSyncerAndDeliveryRecorder 额外注入读工具调用前的快
+// 照保鲜能力。生产入口由命令行传入；测试可以省略。
+func RunStdioCacheWithReadSyncerAndDeliveryRecorder(token string, snap *store.Snapshot, auditPath string, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, mountSnapshotSyncer MountShareSnapshotSyncer, readSnapshotSyncer SnapshotReadSyncer, startBackground func(CacheRefresher) func(), deliveryRecorder SecretDeliveryRecorder, inventoryQuerier ...SoftwareInventoryQuerier) error {
 	af, err := os.OpenFile(auditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	srv, tunnels, tasks, h, err := newCacheBroker(token, snap, af, reload, fwdBinder, device, metaEditor, deliveryRecorder, mountSnapshotSyncer, inventoryQuerier)
+	srv, _, _, h, shutdown, err := newCacheBroker(token, snap, af, reload, fwdBinder, device, metaEditor, deliveryRecorder, mountSnapshotSyncer, readSnapshotSyncer, inventoryQuerier)
 	if err != nil {
 		af.Close()
 		return err
 	}
-	defer af.Close()
-	defer h.cleanup()
-	defer tunnels.CloseAll()
-	defer tasks.CloseAll()
+	defer shutdown()
 	if startBackground != nil {
 		if stop := startBackground(h); stop != nil {
 			// 注册在其余收尾之后:停止顺序为 先停后台循环,再关任务/隧道/桥。
@@ -350,9 +358,10 @@ func RunStdioCacheWithRefresherAndDeliveryRecorder(token string, snap *store.Sna
 // profile scoping RunStdioCache serves, as a directly drivable *mcp.Server
 // (RunStdioCache runs it over stdio; the Plan 48 cache-forwarding integration
 // tests drive it over in-memory transports so the tested wiring IS the served
-// wiring). cleanup releases the hydrated stores, their temp dbs, and the audit
-// sidecar handle exactly once; the caller SHOULD also defer tunnels.CloseAll /
-// tasks.CloseAll (MCP-shutdown teardown, as in RunStdio). Parameters carry the
+// wiring). cleanup stops tunnels and background tasks, releases the hydrated
+// stores, their temp dbs, and the audit sidecar handle exactly once (it is the
+// same shutdown used by session revocation); the caller may still defer
+// tunnels.CloseAll / tasks.CloseAll (both are idempotent). Parameters carry the
 // same contract as RunStdioCache.
 // NewCacheBroker 的最后一个可选参数注入软件清单在线查询能力（票 #185）。
 func NewCacheBroker(token string, snap *store.Snapshot, auditPath string, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, inventoryQuerier ...SoftwareInventoryQuerier) (*mcp.Server, *TunnelManager, *TaskManager, func(), error) {
@@ -377,16 +386,25 @@ func NewCacheBrokerWithRefresher(token string, snap *store.Snapshot, auditPath s
 // NewCacheBrokerWithRefresherAndDeliveryRecorder 构建带下发记录转发能力的
 // 缓存桥，返回形状与 NewCacheBrokerWithRefresher 完全一致。
 func NewCacheBrokerWithRefresherAndDeliveryRecorder(token string, snap *store.Snapshot, auditPath string, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, mountSnapshotSyncer MountShareSnapshotSyncer, deliveryRecorder SecretDeliveryRecorder, inventoryQuerier ...SoftwareInventoryQuerier) (*mcp.Server, *TunnelManager, *TaskManager, CacheRefresher, func(), error) {
+	return NewCacheBrokerWithReadSyncerAndDeliveryRecorder(
+		token, snap, auditPath, reload, fwdBinder, device, metaEditor, mountSnapshotSyncer,
+		nil, deliveryRecorder, inventoryQuerier...,
+	)
+}
+
+// NewCacheBrokerWithReadSyncerAndDeliveryRecorder 构建带读工具调用前快照
+// 保鲜能力的缓存桥，返回形状与 NewCacheBrokerWithRefresher 完全一致。
+func NewCacheBrokerWithReadSyncerAndDeliveryRecorder(token string, snap *store.Snapshot, auditPath string, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, mountSnapshotSyncer MountShareSnapshotSyncer, readSnapshotSyncer SnapshotReadSyncer, deliveryRecorder SecretDeliveryRecorder, inventoryQuerier ...SoftwareInventoryQuerier) (*mcp.Server, *TunnelManager, *TaskManager, CacheRefresher, func(), error) {
 	af, err := os.OpenFile(auditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}
-	srv, tunnels, tasks, h, err := newCacheBroker(token, snap, af, reload, fwdBinder, device, metaEditor, deliveryRecorder, mountSnapshotSyncer, inventoryQuerier)
+	srv, tunnels, tasks, h, shutdown, err := newCacheBroker(token, snap, af, reload, fwdBinder, device, metaEditor, deliveryRecorder, mountSnapshotSyncer, readSnapshotSyncer, inventoryQuerier)
 	if err != nil {
 		af.Close()
 		return nil, nil, nil, nil, nil, err
 	}
-	return srv, tunnels, tasks, h, func() { h.cleanup(); af.Close() }, nil
+	return srv, tunnels, tasks, h, shutdown, nil
 }
 
 // newCacheBroker assembles the hot-reloading read-only broker exactly as
@@ -394,10 +412,10 @@ func NewCacheBrokerWithRefresherAndDeliveryRecorder(token string, snap *store.Sn
 // exported NewCacheBroker so the tested wiring cannot drift from the served
 // wiring. The binder is invoked once with the holder's Current; the resulting
 // wrapper is a process-lifetime value (it captures no store pointer).
-func newCacheBroker(token string, snap *store.Snapshot, af *os.File, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, deliveryRecorder SecretDeliveryRecorder, mountSnapshotSyncer MountShareSnapshotSyncer, inventoryQuerier []SoftwareInventoryQuerier) (*mcp.Server, *TunnelManager, *TaskManager, *cacheStoreHolder, error) {
+func newCacheBroker(token string, snap *store.Snapshot, af *os.File, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, deliveryRecorder SecretDeliveryRecorder, mountSnapshotSyncer MountShareSnapshotSyncer, readSnapshotSyncer SnapshotReadSyncer, inventoryQuerier []SoftwareInventoryQuerier) (*mcp.Server, *TunnelManager, *TaskManager, *cacheStoreHolder, func(), error) {
 	h, project, err := newCacheStoreHolderFromSnapshot(token, snap, af, reload, device)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	var hkFn func() sshbroker.HostKeyStore
 	if fwdBinder != nil {
@@ -412,11 +430,21 @@ func newCacheBroker(token string, snap *store.Snapshot, af *os.File, reload func
 	if len(inventoryQuerier) > 0 && inventoryQuerier[0] != nil {
 		inventory = inventoryQuerier[0]
 	}
-	srv, tunnels, tasks, err := NewServerFromSourceWithDeliveryRecorder(h.Current, project.ProfileID, project.ID, hkFn, metaEditor, inventory, mountSnapshotSyncer, deliveryRecorder, h.changeHint, h.versionHint)
+	srv, tunnels, tasks, err := NewServerFromSourceWithDeliveryRecorder(h.Current, "", project.ID, hkFn, metaEditor, inventory, mountSnapshotSyncer, deliveryRecorder, h.changeHint, h.versionHint)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
-	return srv, tunnels, tasks, h, nil
+	shutdown := sync.OnceFunc(func() {
+		tasks.CloseAll()
+		tunnels.CloseAll()
+		h.cleanup()
+		_ = af.Close()
+	})
+	if revocation, ok := readSnapshotSyncer.(SessionRevocation); ok {
+		attachSessionRevocationGuard(srv, revocation, shutdown)
+	}
+	attachSnapshotReadSyncer(srv, h, readSnapshotSyncer)
+	return srv, tunnels, tasks, h, shutdown, nil
 }
 
 // serveBridge 在一个已构造好的 broker 服务面上接入桥热升级(stdio 两形态

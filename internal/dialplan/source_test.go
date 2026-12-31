@@ -85,6 +85,81 @@ func TestStoreSourceReadsCurrentTopology(t *testing.T) {
 	}
 }
 
+// TestStoreSourceAddingTargetNetworkKeepsFallbackConnection 钉住空页快速
+// 建网络的安全边界：只把目标服务器放进网络、本机不在同一网络时，拨号计
+// 划仍只使用服务器条目原来的兜底地址，不改变既有连接。
+func TestStoreSourceAddingTargetNetworkKeepsFallbackConnection(t *testing.T) {
+	vaultDir := t.TempDir()
+	t.Setenv("SSHMGR_STORE", filepath.Join(vaultDir, "store.db"))
+	if err := roles.Save(roles.State{Role: roles.RoleStandalone, SetupComplete: true}); err != nil {
+		t.Fatal(err)
+	}
+	masterKey, err := store.GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(filepath.Join(vaultDir, "store.db"), masterKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	if _, err := st.AddSite("默认地点", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetwork(models.Network{
+		Name: "默认局域网", Type: models.NetworkPhysical, SiteName: "默认地点",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddDevice("工作站", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	local, err := st.AddDevice("笔记本", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := roles.SetLocalDeviceID(local.ID); err != nil {
+		t.Fatal(err)
+	}
+	result, err := st.AddServerWithCredentialsToDevice(&models.Server{
+		Name: "工作站入口", Host: "192.0.2.10", Port: 22, User: "owner",
+	}, nil, nil, "工作站")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := st.GetServer(result.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := NewStoreSource(st, "")
+	before, err := source.ServerDialTopology(srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforePlan := sshbroker.PlanServerDialAddresses(before.TargetMemberships, before.DialerMemberships, srv.Host)
+	if len(beforePlan.Candidates) != 1 || beforePlan.Candidates[0].Address != srv.Host ||
+		beforePlan.Candidates[0].Source != sshbroker.DialAddressFallback {
+		t.Fatalf("加入网络前应只尝试原兜底地址：%+v", beforePlan)
+	}
+
+	if _, err := st.AddNetworkMembership("工作站", "默认局域网", srv.Host); err != nil {
+		t.Fatal(err)
+	}
+	after, err := source.ServerDialTopology(srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterPlan := sshbroker.PlanServerDialAddresses(after.TargetMemberships, after.DialerMemberships, srv.Host)
+	if len(afterPlan.Candidates) != 1 || afterPlan.Candidates[0].Address != srv.Host ||
+		afterPlan.Candidates[0].Source != sshbroker.DialAddressFallback {
+		t.Fatalf("目标加入网络后仍应只尝试原兜底地址：%+v", afterPlan)
+	}
+	if refreshed, err := st.GetServer(srv.ID); err != nil || refreshed.Host != srv.Host {
+		t.Fatalf("加入网络不应修改服务器条目连接地址：%+v %v", refreshed, err)
+	}
+}
+
 // TestStoreSourceSuccessCacheLocationByRole: 客户端实例的成功地址缓存放
 // 实例目录；单机部署与权威端放在本机状态目录（role.json 所在目录）。
 func TestStoreSourceSuccessCacheLocationByRole(t *testing.T) {

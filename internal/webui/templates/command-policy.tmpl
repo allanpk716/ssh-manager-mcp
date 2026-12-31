@@ -1,0 +1,215 @@
+{{define "content"}}
+<section class="command-policy-page">
+<h1>危险命令保护</h1>
+{{template "feature-intro" (.FeatureIntro "command_policy")}}
+{{if .Caps.IsClient}}<p class="readonly-notice">这台电脑只能查看当前规则。修改请到中心机的管理页面，电脑下次更新后开始使用新规则。</p>{{end}}
+{{if .Caps.IsServer}}<p class="page-intro">这里的规则对所有加入的电脑生效。电脑下次同步后开始用新规则。</p>{{end}}
+
+<section class="command-policy-test" aria-labelledby="command-policy-test-heading">
+<h2 id="command-policy-test-heading">试一条命令</h2>
+<p class="page-intro">只做判断，不会真的执行。</p>
+<form class="command-policy-test-form" method="post" action="/ui/command-policy/test">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<div class="form-field">
+<label for="command-policy-command">命令</label>
+<input type="text" id="command-policy-command" name="command" value="{{.CommandPolicy.TestCommand}}" placeholder="例如：rm -rf /tmp/old" required>
+</div>
+<div class="form-field">
+<label for="command-policy-system">按哪种系统判断</label>
+<select id="command-policy-system" name="system">
+<option value="posix"{{if eq .CommandPolicy.TestSystem "posix"}} selected{{end}}>Linux 或 macOS</option>
+<option value="powershell"{{if eq .CommandPolicy.TestSystem "powershell"}} selected{{end}}>Windows PowerShell</option>
+<option value="cmd"{{if eq .CommandPolicy.TestSystem "cmd"}} selected{{end}}>Windows cmd</option>
+</select>
+</div>
+<button type="submit" class="primary-button">看看会怎样</button>
+</form>
+{{if .CommandPolicy.TestError}}<div class="operation-refusal" role="alert">{{.CommandPolicy.TestError}}</div>{{end}}
+{{if .CommandPolicy.Test}}
+<article class="command-policy-result command-policy-result-{{.CommandPolicy.Test.Disposition}}" role="status">
+<p><strong>{{.CommandPolicy.Test.ResultText}}</strong></p>
+<p>{{.CommandPolicy.Test.Reason}}</p>
+<p class="command-policy-rule-name">命中的规则：{{.CommandPolicy.Test.RuleName}}{{if .CommandPolicy.Test.RuleID}}（{{.CommandPolicy.Test.RuleID}}）{{end}}</p>
+</article>
+{{end}}
+</section>
+
+{{if .CommandPolicy.DisabledRuleCount}}
+{{range .CommandPolicy.BlockRules}}{{if .Disabled}}{{template "commandPolicyDisabledRule" .}}{{end}}{{end}}
+{{range .CommandPolicy.ConfirmRules}}{{if .Disabled}}{{template "commandPolicyDisabledRule" .}}{{end}}{{end}}
+{{end}}
+
+{{if .Caps.CanWrite}}
+<section class="command-policy-custom" aria-labelledby="command-policy-custom-heading">
+<h2 id="command-policy-custom-heading">我自己加的规则</h2>
+{{if .CommandPolicy.Notice}}<div class="operation-result" role="status">{{.CommandPolicy.Notice}}</div>{{end}}
+<div class="command-policy-rule-list">
+{{range .CommandPolicy.CustomRules}}
+{{template "commandPolicyCustomRule" .}}
+{{else}}<p class="empty-list">还没有自己加的规则。</p>{{end}}
+</div>
+{{template "commandPolicyAddForm" .}}
+</section>
+{{end}}
+
+{{if .Caps.CanWrite}}
+<section class="command-policy-built-in" aria-labelledby="command-policy-block-heading">
+<h2 id="command-policy-block-heading">直接拦下</h2>
+<div class="command-policy-rule-list">
+{{range .CommandPolicy.BlockRulesGeneral}}
+{{template "commandPolicyBuiltInRule" .}}
+{{else}}<p class="empty-list">没有这类内置规则。</p>{{end}}
+</div>
+</section>
+
+<section class="command-policy-built-in" aria-labelledby="command-policy-confirm-heading">
+<h2 id="command-policy-confirm-heading">先问你</h2>
+<div class="command-policy-rule-list">
+{{range .CommandPolicy.ConfirmRulesGeneral}}
+{{template "commandPolicyBuiltInRule" .}}
+{{else}}<p class="empty-list">没有这类内置规则。</p>{{end}}
+</div>
+</section>
+<details class="command-policy-windows-group">
+<summary>Windows 服务器的规则（{{.CommandPolicy.WindowsRuleCount}} 条）</summary>
+<div class="command-policy-rule-list">
+{{range .CommandPolicy.BlockRulesWindows}}{{template "commandPolicyBuiltInRule" .}}{{end}}
+{{range .CommandPolicy.ConfirmRulesWindows}}{{template "commandPolicyBuiltInRule" .}}{{end}}
+</div>
+</details>
+{{else}}
+<section class="command-policy-built-in" aria-labelledby="command-policy-block-heading">
+<h2 id="command-policy-block-heading">直接拦下</h2>
+<div class="command-policy-rule-list">
+{{range .CommandPolicy.BlockRulesGeneral}}{{template "commandPolicyBuiltInRule" .}}{{end}}
+</div>
+</section>
+<section class="command-policy-built-in" aria-labelledby="command-policy-confirm-heading">
+<h2 id="command-policy-confirm-heading">先问你</h2>
+<div class="command-policy-rule-list">
+{{range .CommandPolicy.ConfirmRulesGeneral}}{{template "commandPolicyBuiltInRule" .}}{{end}}
+</div>
+</section>
+<details class="command-policy-windows-group">
+<summary>Windows 服务器的规则（{{.CommandPolicy.WindowsRuleCount}} 条）</summary>
+<div class="command-policy-rule-list">
+{{range .CommandPolicy.BlockRulesWindows}}{{template "commandPolicyBuiltInRule" .}}{{end}}
+{{range .CommandPolicy.ConfirmRulesWindows}}{{template "commandPolicyBuiltInRule" .}}{{end}}
+</div>
+</details>
+{{end}}
+
+<p class="command-policy-honesty">它能防 AI 不小心，挡不住故意绕开。重要服务器仍应使用权限小的账号。</p>
+</section>
+{{end}}
+
+{{define "commandPolicyCustomRule"}}
+<article class="command-policy-rule">
+<header class="command-policy-rule-header">
+<h3>{{.Name}}</h3>
+</header>
+<p class="command-policy-why">{{.Why}}</p>
+<dl class="command-policy-facts">
+<div><dt>编号</dt><dd>{{.ID}}</dd></div>
+<div><dt>命令名</dt><dd>{{if .Commands}}{{joinTags .Commands}}{{else}}不限{{end}}</dd></div>
+<div><dt>命令里还要出现</dt><dd>{{if .Args}}{{.ArgsText}}{{else}}不限{{end}}</dd></div>
+<div><dt>处理方式</dt><dd>{{if eq .Disposition "block"}}直接拦下{{else}}先问我{{end}}</dd></div>
+<div><dt>适用系统</dt><dd>{{.SystemText}}</dd></div>
+</dl>
+{{if .Advanced}}<p class="command-policy-advanced">用命令行添加，含高级条件。</p>{{end}}
+{{if .CanWrite}}
+<form class="inline-form confirm-form" method="post" action="/ui/command-policy/rules/delete">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="id" value="{{.ID}}">
+<label class="confirm-choice"><input type="checkbox" name="confirm" value="1" required>确认删除</label>
+<button type="submit" class="secondary-button command-policy-delete">删除</button>
+</form>
+{{end}}
+</article>
+{{end}}
+
+{{define "commandPolicyAddForm"}}
+<form class="command-policy-add-form" method="post" action="/ui/command-policy/rules/add">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<h3>新增一条规则</h3>
+{{if .CommandPolicy.Form.Error}}<div class="operation-refusal" role="alert">{{.CommandPolicy.Form.Error}}</div>{{end}}
+<div class="form-field">
+<label for="command-policy-add-command">命令名</label>
+<input type="text" id="command-policy-add-command" name="command" value="{{.CommandPolicy.Form.Command}}" placeholder="例如：systemctl" required>
+</div>
+<div class="form-field">
+<label for="command-policy-add-args">命令里还要出现的内容</label>
+<input type="text" id="command-policy-add-args" name="args" value="{{.CommandPolicy.Form.Args}}" placeholder="可空，例如：restart nginx">
+<p class="form-help">多项用空格分开。每一项都要逐字出现。</p>
+</div>
+<div class="form-field">
+<label for="command-policy-add-disposition">处理方式</label>
+<select id="command-policy-add-disposition" name="disposition">
+<option value="confirm"{{if .CommandPolicy.Form.DispositionSelected "confirm"}} selected{{end}}>先问我</option>
+<option value="block"{{if .CommandPolicy.Form.DispositionSelected "block"}} selected{{end}}>直接拦下</option>
+</select>
+</div>
+<div class="form-field">
+<label for="command-policy-add-reason">原因</label>
+<input type="text" id="command-policy-add-reason" name="reason" value="{{.CommandPolicy.Form.Explanation}}" required>
+<p class="form-help">AI 被拦下时会看到这句话。</p>
+</div>
+<details class="command-policy-more-options">
+<summary>更多选项</summary>
+<fieldset class="command-policy-systems">
+<legend>适用系统</legend>
+<p class="form-help">不选就是全部系统。</p>
+<div class="profile-choices">
+<label class="form-field choice"><input type="checkbox" name="system" value="posix"{{if .CommandPolicy.Form.SystemSelected "posix"}} checked{{end}}>Linux 或 macOS</label>
+<label class="form-field choice"><input type="checkbox" name="system" value="powershell"{{if .CommandPolicy.Form.SystemSelected "powershell"}} checked{{end}}>Windows PowerShell</label>
+<label class="form-field choice"><input type="checkbox" name="system" value="cmd"{{if .CommandPolicy.Form.SystemSelected "cmd"}} checked{{end}}>Windows cmd</label>
+</div>
+</fieldset>
+</details>
+<button type="submit" class="primary-button">添加规则</button>
+</form>
+{{end}}
+
+{{define "commandPolicyDisabledRule"}}
+<div class="command-policy-disabled-rule">
+<p><strong>{{.Name}}</strong> 已关闭，AI 能直接执行这类命令。</p>
+{{if .CanWrite}}
+<form method="post" action="/ui/command-policy/default-rules/toggle">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="enabled" value="1">
+<button type="submit" class="secondary-button">重新开启</button>
+</form>
+{{else}}
+<p>到中心机的管理页面重新开启。</p>
+{{end}}
+</div>
+{{end}}
+
+{{define "commandPolicyBuiltInRule"}}
+<article class="command-policy-rule{{if .Disabled}} command-policy-disabled{{end}}">
+<header class="command-policy-rule-header">
+<h3>{{.Name}}</h3>{{if .Disabled}}<small class="command-policy-state">已关闭</small>{{else}}<small>{{.ID}}</small>{{end}}
+</header>
+<dl class="command-policy-facts">
+<div><dt>命令例子</dt><dd><code>{{.Example}}</code></dd></div>
+<div><dt>处理方式</dt><dd>{{if eq .Disposition "block"}}直接拦下{{else}}先问我{{end}}</dd></div>
+</dl>
+<details class="command-policy-rule-details">
+<summary>详情</summary>
+<p class="command-policy-why">{{.Why}}</p>
+<dl class="command-policy-facts">
+<div><dt>适用系统</dt><dd>{{.SystemText}}</dd></div>
+</dl>
+{{if and .CanWrite (not .Disabled)}}
+<form class="inline-form confirm-form" method="post" action="/ui/command-policy/default-rules/toggle">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="id" value="{{.ID}}">
+<input type="hidden" name="enabled" value="0">
+<label class="confirm-choice"><input type="checkbox" name="confirm" value="1" required>我知道关闭后 AI 能直接执行这类命令</label>
+<button type="submit" class="secondary-button">关闭</button>
+</form>
+{{end}}
+</details>
+</article>
+{{end}}

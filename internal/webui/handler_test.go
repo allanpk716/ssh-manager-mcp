@@ -678,8 +678,8 @@ func TestUnknownUIPathReturnsChinese404WithSession(t *testing.T) {
 	}
 }
 
-// TestSecretsRouteFollowsCapability 覆盖审查第 6 项：未配置机密项读取来
-// 源时，机密项路由不出现。
+// TestSecretsRouteFollowsCapability 覆盖审查第 6 项：未配置密码与密钥读取来
+// 源时，密码与密钥路由不出现。
 func TestSecretsRouteFollowsCapability(t *testing.T) {
 	withoutSecrets, startup := newTestHandler(t, RoleStandalone, nil)
 	resp := exchangeStartupToken(t, withoutSecrets, startup.URL("127.0.0.1:18080"))
@@ -690,25 +690,25 @@ func TestSecretsRouteFollowsCapability(t *testing.T) {
 	list := doGetWithCookie(t, withoutSecrets, cookies[0], "/ui/secrets/")
 	listBody := readResponseBody(t, list)
 	if list.StatusCode != http.StatusNotFound {
-		t.Fatalf("未配置机密项读来源时不应注册机密项路由，状态码=%d 页面：\n%s", list.StatusCode, listBody)
+		t.Fatalf("未配置密码与密钥读来源时不应注册密码与密钥路由，状态码=%d 页面：\n%s", list.StatusCode, listBody)
 	}
 
 	withSecrets, startupWithSecrets := newTestHandlerWithSecrets(t, RoleStandalone, nil)
 	respWithSecrets := exchangeStartupToken(t, withSecrets, startupWithSecrets.URL("127.0.0.1:18080"))
 	listWithSecrets := doGetWithCookie(t, withSecrets, respWithSecrets.Cookies()[0], "/ui/secrets/")
 	listBodyWithSecrets := readResponseBody(t, listWithSecrets)
-	if listWithSecrets.StatusCode != http.StatusOK || !strings.Contains(listBodyWithSecrets, "<h1>机密项</h1>") {
-		t.Fatalf("配置机密项读来源后应打开机密项页，状态码=%d 页面：\n%s",
+	if listWithSecrets.StatusCode != http.StatusOK || !strings.Contains(listBodyWithSecrets, "<h1>密码与密钥（机密项）</h1>") {
+		t.Fatalf("配置密码与密钥读来源后应打开密码与密钥页，状态码=%d 页面：\n%s",
 			listWithSecrets.StatusCode, listBodyWithSecrets)
 	}
 }
 
-// stubSecretSource 是测试用的机密项读取来源，不返回任何值。
+// stubSecretSource 是测试用的密码与密钥读取来源，不返回任何值。
 type stubSecretSource struct{}
 
 func (stubSecretSource) ListSecrets(string, string, string) ([]SecretRow, error) { return nil, nil }
 
-// newTestHandlerWithSecrets 在测试 Handler 里注入机密项读取来源。
+// newTestHandlerWithSecrets 在测试 Handler 里注入密码与密钥读取来源。
 func newTestHandlerWithSecrets(t *testing.T, role Role, rows []ServerRow) (http.Handler, Startup) {
 	t.Helper()
 	h, startup, err := New(Config{

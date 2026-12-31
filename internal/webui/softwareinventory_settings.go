@@ -28,11 +28,11 @@ type SoftwareInventoryCollectorForm struct {
 	SudoError        string
 }
 
-// handleSoftwareInventoryDeviceCollector 处理设备详情高级区的采集执行者
+// handleSoftwareInventoryDeviceCollector 处理设备详情高级区的采集设置
 // 登记表单。校验与授权判断在领域层完成，失败时回到设备页并展开高级区。
 func (h *handler) handleSoftwareInventoryDeviceCollector(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "登记采集执行者只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "保存采集设置只接受 POST 请求。")
 		return
 	}
 	collector := strings.TrimSpace(r.PostFormValue("collector"))
@@ -43,7 +43,7 @@ func (h *handler) handleSoftwareInventoryDeviceCollector(w http.ResponseWriter, 
 		ServerEntry: strings.TrimSpace(r.PostFormValue("server_entry")),
 	}
 	if form.Device == "" {
-		h.renderError(w, r, http.StatusBadRequest, "缺少设备名", "登记采集执行者请求缺少设备名。")
+		h.renderError(w, r, http.StatusBadRequest, "缺少设备名", "保存采集设置请求缺少设备名。")
 		return
 	}
 	if err := h.cfg.SoftwareInventory.SetSoftwareInventoryCollector(
@@ -54,23 +54,23 @@ func (h *handler) handleSoftwareInventoryDeviceCollector(w http.ResponseWriter, 
 			h.renderSoftwareInventoryDevice(w, r, http.StatusBadRequest, form.Device, &form, "", false)
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "登记采集执行者失败", "登记采集执行者失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "保存采集设置失败", "保存采集设置失败，请稍后重试。")
 		return
 	}
 	target := url.Values{"device": {form.Device}, "notice": {"collector-set"}}
 	http.Redirect(w, r, "/ui/software-inventory/devices?"+target.Encode(), http.StatusSeeOther)
 }
 
-// handleSoftwareInventoryDeviceSudo 处理设备详情高级区的 sudo 采集开关。
+// handleSoftwareInventoryDeviceSudo 处理设备详情高级区的 sudo 设置。
 // 打开沿用敏感写操作的重新验证要求；重新验证回跳后保留表单状态。
 func (h *handler) handleSoftwareInventoryDeviceSudo(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "设置 sudo 采集开关只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "保存 sudo 设置只接受 POST 请求。")
 		return
 	}
 	device := strings.TrimSpace(r.PostFormValue("device"))
 	if device == "" {
-		h.renderError(w, r, http.StatusBadRequest, "缺少设备名", "设置 sudo 采集开关请求缺少设备名。")
+		h.renderError(w, r, http.StatusBadRequest, "缺少设备名", "保存 sudo 设置请求缺少设备名。")
 		return
 	}
 	server := strings.TrimSpace(r.PostFormValue("server_entry"))
@@ -91,7 +91,7 @@ func (h *handler) handleSoftwareInventoryDeviceSudo(w http.ResponseWriter, r *ht
 			h.renderSoftwareInventoryDevice(w, r, http.StatusBadRequest, device, &form, server, enabled)
 			return
 		}
-		h.renderError(w, r, http.StatusInternalServerError, "设置 sudo 采集开关失败", "设置 sudo 采集开关失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "保存 sudo 设置失败", "保存 sudo 设置失败，请稍后重试。")
 		return
 	}
 	state := "sudo-disabled"

@@ -156,16 +156,17 @@ func (s *Store) AuditRows(limit int) ([]AuditRow, error) {
 
 // AuditFilter narrows QueryAudit. Zero value = all rows, newest first.
 type AuditFilter struct {
-	Since      int64 // unix seconds; 0 = no lower bound
-	ServerIDs  []string
-	ProjectIDs []string
-	OwnerOnly  bool // only rows with an empty project_id (owner actions)
-	Actions    []string
-	Statuses   []string
-	Source     string // 空 表示不过滤来源
-	SourceIP   string // 空 表示不过滤来源地址
-	BeforeID   int64  // 0 表示不限制编号；正数只返回编号小于它的行
-	Limit      int    // rows to return; 0 = unlimited; negative = error
+	Since          int64 // unix seconds; 0 = no lower bound
+	ServerIDs      []string
+	ProjectIDs     []string
+	OwnerOnly      bool // only rows with an empty project_id (owner actions)
+	Actions        []string
+	ExcludeActions []string
+	Statuses       []string
+	Source         string // 空 表示不过滤来源
+	SourceIP       string // 空 表示不过滤来源地址
+	BeforeID       int64  // 0 表示不限制编号；正数只返回编号小于它的行
+	Limit          int    // rows to return; 0 = unlimited; negative = error
 }
 
 // QueryAudit returns audit rows newest-first (ORDER BY id DESC — the
@@ -200,6 +201,13 @@ func (s *Store) QueryAudit(f AuditFilter) ([]AuditRow, error) {
 	in("project_id", f.ProjectIDs)
 	in("action", f.Actions)
 	in("status", f.Statuses)
+	if len(f.ExcludeActions) > 0 {
+		ph := strings.Repeat("?,", len(f.ExcludeActions))
+		conds = append(conds, "action NOT IN ("+ph[:len(ph)-1]+")")
+		for _, v := range f.ExcludeActions {
+			args = append(args, v)
+		}
+	}
 	if f.OwnerOnly {
 		conds = append(conds, "(project_id IS NULL OR project_id = '')")
 	}

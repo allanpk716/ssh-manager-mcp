@@ -1049,6 +1049,38 @@ func TestPairFinishConflictShowsServerMessage(t *testing.T) {
 	}
 }
 
+func TestPairFinishManualProjectShowsChinese(t *testing.T) {
+	fs := newFakePairServer(t, http.StatusOK)
+	inner := fs.server.Config.Handler
+	fs.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pair/finish" {
+			http.Error(w, "项目 pair-manual-dev 已被占用，且不是配对功能生成的项目，不能自动接管", http.StatusUnprocessableEntity)
+			return
+		}
+		inner.ServeHTTP(w, r)
+	})
+
+	s, err := NewPairSession(sessionOpts(fs.url, fs.spki, "manual-dev"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := s.Enroll(ctx); err != nil {
+		t.Fatalf("Enroll: %v", err)
+	}
+	if err := s.WaitApproval(ctx, nil); err != nil {
+		t.Fatalf("WaitApproval: %v", err)
+	}
+	err = s.Finish(ctx)
+	if err == nil {
+		t.Fatal("Finish must fail for a manual same-name project")
+	}
+	want := "中心机上有一个同名的手工项目，不能自动接管。请换一个电脑名，或请管理员先处理那个项目。"
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("Finish error must carry the Chinese guidance %q, got %v", want, err)
+	}
+}
+
 // TestPairForce_FinishTruncated_DoublePathHint_RerunAdmitted 注入 finish 响应
 // 截断(serve 已铸码、客户端 200 到手但信封不完整):错误文案含双路径指引;
 // 且 serve 端确已提交(active-从未pull)→ 重跑同名 enroll 必须被放行 = 全链
