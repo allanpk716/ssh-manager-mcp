@@ -100,6 +100,9 @@ func TestDocsMcpSnippetsMatchProjectsAddOutput(t *testing.T) {
 
 	docs := []string{
 		"../../README.md",
+		"../../docs/reference.md",
+		"../../docs/agent-install.md",
+		"../../docs/agent-quickstart.md",
 		"../../docs/agent-access.md",
 		"../../docs/getting-started.md",
 		"../../docs/quickstart-single-machine.md",

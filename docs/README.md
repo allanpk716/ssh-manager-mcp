@@ -2,7 +2,7 @@
 
 这是一份面向**操作者（你）**的实操手册：怎么把你的 SSH 服务器接进来、怎么管、怎么授权给 AI agent（Claude Code / Cursor / 任何 MCP 客户端）去安全地操作它们。
 
-> 仓库根目录的 [README](../README.md) 是英文的项目概览（它解决什么、安全模型、能力边界）。本目录是**“我作为人类操作者，一步步怎么做”**的展开。
+> 仓库根目录的 [README](../README.md) 是项目首页，讲它是什么、怎么装、怎么开始用。全部工具、命令和安全模型的汇总在 [reference.md](./reference.md)。
 
 ---
 
@@ -11,7 +11,7 @@
 | 角色 | 是谁 | 用什么 | 能看到凭据吗 |
 |---|---|---|---|
 | **Owner（你）** | 人类操作者 | `sshmgr` 命令行（owner CLI） | 能（持有 master key，可解锁保险柜） |
-| **Agent（AI）** | Claude Code / Cursor 等 | MCP 工具（`list_servers` / `exec_command` / …）；手册：[agent-tools.md](./agent-tools.md) | **永远不能**（只拿到命令输出 / 文件字节 / 转发端口） |
+| **Agent（AI）** | Claude Code / Cursor 等 | MCP 工具（`list_servers` / `exec_command` / …）；教程：[agent-quickstart.md](./agent-quickstart.md) | **永远不能**（只拿到命令输出 / 文件字节 / 转发端口） |
 
 核心安全模型（**铁律**）：凭据（密码 / 私钥）只存在加密保险柜里；agent 用一个 **project token** 认证到 MCP server（即 broker），broker 自己开 SSH 连接，只把**结果**返回给 agent——**凭据字节永远不会出现在任何工具返回里**。Agent 自己的 `ssh`（就算它有 shell）也登不进去，因为 `~/.ssh` 和 `ssh-agent` 里根本没有它能用的凭据。
 
@@ -24,6 +24,8 @@
 | 文档 | 解决什么 |
 |---|---|
 | [quickstart-single-machine.md](./quickstart-single-machine.md) | **单机版新手教程（图文 + 视频）**：第一次用先看这篇。从下载、启动、添加服务器到让 AI 真正查一次，全程用浏览器页面操作，不需要任何基础。 |
+| [agent-install.md](./agent-install.md) | **给 AI agent 的安装教程**：让你手上的 AI 帮你下载、校验、启动，密码由你自己在页面里填。 |
+| [agent-quickstart.md](./agent-quickstart.md) | **给 AI agent 的使用教程**：两分钟读完，讲清楚用哪个工具、哪些事不能做、报错怎么办，附可贴进 CLAUDE.md 的规则。 |
 | [deployment-modes.md](./deployment-modes.md) | **部署形态全景（选型总览）**：单机 / 多机部署 + 管理面——一共几种部署方案、各自优劣、怎么选。第一次选部署方式先看这篇。 |
 | [getting-started.md](./getting-started.md) | **从零到跑通**：装好 → 解锁 → 加第一台服务器 → 建 profile + project → 配进 Claude Code → 让 agent 跑第一个任务。喜欢用命令行、想了解全部选项的看这篇。 |
 | [managing-servers.md](./managing-servers.md) | **新增 / 编辑 / 维护 / 删除服务器**：`servers add` / `edit` / `ls` / `rm`、`import` 批量导入、`gc` 的全部用法，含换密钥、sudo、tags、备注（description）。 |
@@ -34,7 +36,8 @@
 | [backup-restore.md](./backup-restore.md) | **备份与迁移（export / import）**：把整个 vault 导出成口令加密的便携文件（跨机、可恢复）——备份 / 迁移 / 灾难恢复；安全模型（KeePass 式）、限制、与复制 store.db 的对比。**定时加密备份（本地目录）+ NUC10 部署 runbook（Plan 49）**：`backup create` 加密模式、`backup.json` 三字段、计划任务安装与 A1–A8 验收表；与 Plan 13 NAS 明文备份两条路线并列、边界写清。 |
 | [web-ui-single-machine.md](./web-ui-single-machine.md) | **单机 Web UI 教程**（浏览器表单操作，逐步附命令行等价命令）：初始化向导走查、页面参考、典型任务与排错。 |
 | [web-ui-multi-machine.md](./web-ui-multi-machine.md) | **联机 Web UI 教程**（权威端管理页面 + 工作机客户端页面）：初始化向导、配对批准页、实例切换、典型任务。 |
-| [agent-tools.md](./agent-tools.md) | **给 AI agent 的工具手册**（可贴进 CLAUDE.md 的规则模板在内）：铁律、逐工具语义、错误对照、部署形态与吊销三路径、行为依据表。 |
+| [reference.md](./reference.md) | **详细参考**：全部 MCP 工具、命令行、安全模型、多机部署、环境变量的汇总。 |
+| [agent-tools.md](./agent-tools.md) | **给 AI agent 的完整工具手册**：铁律、逐工具语义、错误对照、部署形态与吊销三路径、行为依据表。 |
 | [compat-matrix.md](./compat-matrix.md) | **client↔serve 版本兼容矩阵**：已验证组合 / 破坏性变更 / 升级顺序铁律（含 Plan 42 批1 三步迁移 + v0.13.0 四项 breaking 面/迁移总册）。升级任何一端之前先看这篇。 |
 | [backlog.md](./backlog.md) | **欠账清单（活跃面 = P2 四条 + 测试自助化 + 明确不做留痕；已销项条目归档在后）**：后续 plan 的取货架。2026-08-21 grilling 缺口分析排期的 P0/P1 已全数销项归档。 |
 | [acceptance/](./acceptance/README.md) | **真机验收册**：发版后真机验收的正式手册（前置条件 + 步骤 + 取证要求 + 通过判据）。执行者分工、人工保留面（SAS 比对 / 观感 / 物理操作）、破坏性演练一次性靶子护栏见其总则（ADR 0003）。 |
