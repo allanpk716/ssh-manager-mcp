@@ -374,7 +374,7 @@ sshmgr cache-tokens add --name laptop --profile team-a
 #   # (or) set SSHMGR_SERVE_PIN=sha256:abcd1234... and pass --token <设备码>
 ```
 
-> 也可在权威端 Web UI 的「设备码」页签发——表单里选绑定 profile，设备码 + 指纹 + `cache pull` 示例命令一次性显示（见 [README 的 Web 管理界面](../README.md#web-管理界面sshmgr-ui)）。
+> 也可在权威端 Web UI 的「设备码」页签发——表单里选绑定 profile，设备码 + 指纹 + `cache pull` 示例命令一次性显示（见 [详细参考的 Web 管理界面](./reference.md#web-管理界面sshmgr-ui)）。
 
 - **`--profile` 必填（Plan 39）**：设备码绑定一个 profile，**该设备拉到的就是、且只是这个 profile 授权的服务器（含凭据）**——未授权服务器及其凭据不出服务器。一台机 = 一个码 = 一个 profile；要让某台机只看部分服务器，建一个专用 profile 授权那几台再绑它。
 - **存量未绑码**（Plan 39 之前签发的）：拉取被拒（**403，不毁本地缓存**），owner 跑 `sshmgr cache-tokens bind <name> <profile>` 原地补绑（保留名字/状态/拉取历史）即可恢复。
@@ -1044,5 +1044,5 @@ sshmgr cache instances rm laptop-agentA    # 删一个命名实例:槽目录 + D
 - [managing-servers.md](./managing-servers.md)——服务器增删改查（在 serve 那台**服务器**上操作）。
 - [broker-host-agent.md](./broker-host-agent.md)——broker 主机上自己跑 agent 的姿势（零距离 client + 应急附录）。
 - [scenarios.md](./scenarios.md)——应用场景示例（GPU 巡检、部署、端口转发……，两种模式都适用）。
-- 仓库根 [README 的 "Multi-machine"](../README.md#multi-machine-bridge-posture-on-a-vlan) 节（英文概览）。
+- [详细参考的 "Multi-machine"](./reference.md#multi-machine-bridge-posture-on-a-vlan) 节（英文概览）。
 - [compat-matrix.md](./compat-matrix.md)——client↔serve 版本兼容矩阵（升级任何一端之前先看；含 Plan 42 三步迁移）。

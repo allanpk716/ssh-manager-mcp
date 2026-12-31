@@ -2,6 +2,13 @@
 
 > **你是谁**：你是一个拿到 ssh MCP 工具的 AI agent（Claude Code / Cursor / 任何
 > MCP 客户端）。这份手册教你安全高效地用它们。
+>
+> **第一次用先看 [agent-quickstart.md](./agent-quickstart.md)**，两分钟读完；本文是完整手册，遇到
+> 不确定的行为再查。还没有安装 sshmgr，看 [agent-install.md](./agent-install.md)。
+>
+> **工具前缀取决于配置里的名字**：在管理页面点「连接 AI 助手」写入的名字是 `sshmgr`，前缀就是
+> `mcp__sshmgr__*`；用命令行 `projects add` 给出的配置片段，名字是 `ssh`，前缀是 `mcp__ssh__*`。
+> 本文统一写后一种，以你实际看到的工具名为准。
 
 ## 铁律
 
@@ -15,7 +22,7 @@
    任何工具结果里都不会出现凭据。不要试图索取、解码或猜测它们。
 
 为什么敢这么设计、owner 侧如何配授权，见 [agent-access.md](./agent-access.md)
-「安全模型回顾（铁律）」与 [../README.md](../README.md) "The security model"。
+「安全模型回顾（铁律）」与 [reference.md](./reference.md#the-security-model-the-iron-rule) "The security model"。
 
 ## 机密项输出遮蔽
 
@@ -981,8 +988,8 @@ HEAD，后续重构以符号名为准）：
 | 工具面一致性（cache 与在线共用同一注册包装点与 profile 授权；只读工具含 `list_secrets`，仅写操作被拒 + 审计走 sidecar） | `internal/mcpserver/run.go:230-249`；`internal/mcpserver/server.go` |
 | ErrReadOnly 文案 + SetReadOnly 语义（cache hydrate 后置只读） | `internal/store/store.go:46-54`；`internal/mcpserver/run.go:76` |
 | 离线 cache 模式：未知 host key 被拒（TOFU 无法记录，包 ErrReadOnly；已知 key 正常匹配） | `internal/sshbroker/hostkey.go:33-34`；`internal/sshbroker/hostkey_readonly_test.go:33-58`；`internal/mcpserver/run.go:211-213` |
-| 凭据字节永不出现在任何工具结果（owner 侧模型） | `internal/mcpserver/types.go:5`；docs/agent-access.md「安全模型回顾（铁律）」；../README.md "The security model" |
-| 每次工具调用全程审计（project/server/action/status/命令/耗时） | `internal/mcpserver/core.go:81-89` 等；../README.md "What the agent gets" |
+| 凭据字节永不出现在任何工具结果（owner 侧模型） | `internal/mcpserver/types.go:5`；docs/agent-access.md「安全模型回顾（铁律）」；reference.md "The security model" |
+| 每次工具调用全程审计（project/server/action/status/命令/耗时） | `internal/mcpserver/core.go:81-89` 等；reference.md "What the agent gets" |
 | 命令策略门在取凭据、建 SSH 连接之前（拦截 / 需确认都不建连接，拦截零字节到服务器）；判定内核是纯函数，权威端与客户端同一条代码路径，离线用最后一次拉到的规则 | `internal/mcpserver/policygate.go`（policyJudge）；`internal/mcpserver/core.go`（ExecCommandForProfile 的 gate 段）；`internal/mcpserver/bgtools.go`（后台同款门）；`internal/policy/policy.go`（Evaluate） |
 | probe_connectivity：只测 TCP 建连与耗时、只探测登记过的共同网络组合（不测兜底主机）、结果只存发起实例本地；经服务器探测执行固定命令、不经命令策略但写审计 | 规格 #142；ADR 0007（命令策略是护栏不是安全边界） |
 | query_topology：按出发点输出所属网络、同在物理局域网、只能经虚拟局域网到达、无共同网络不可达与未登记服务器五段；传入 to 时输出逐对全部共同网络、网络属性，并标记 sshmgr 真正拨号时会优先尝试的网络（与按服务器条目拨号的共用入口同一条候选地址规划）；`detail=true` 展开参数显示地址与设备角色，地址遵守 ExposeHost 主机披露开关；可达行附本实例最新探测结果；只读登记、成功地址缓存与本地观察，不探测、不建 SSH、不写审计、不改成功地址缓存与快照修订号；旧权威端快照固定报错；`from` 为服务器编号且 `to` 为唯一共享地址时，按挂载点约定翻译成这台服务器上的实际路径并说明是否可挂载，主机只用于识别共享存储 | 规格 #234、票 #241、票 #242、票 #243；`internal/mcpserver/query_topology.go`（QueryTopologyForProfile）；`internal/shareaddress/address.go`（Parse 与 Resolve）；`internal/sshbroker/entrydial.go`（PlanServerDialCandidates）；`internal/mcpserver/server.go`（query_topology 注册） |

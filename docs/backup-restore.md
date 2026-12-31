@@ -476,7 +476,7 @@ wmic UserAccount where Name='<你的用户名>' set PasswordExpires=False
 
 ### 限制
 
-- **Windows only**：DPAPI master key + `serve install`（Task Scheduler）只在 Windows 实现。Linux/macOS 继续用 keychain（`KeyringKeyProvider`）+ `FileKeyProvider` 兜底（无 keychain 的 headless 环境），**`serve install` 在 Linux/macOS 报 `not yet supported`**（spec §3.4 / §9 defer 到专门 plan，见 [multi-machine.md 的 Linux/macOS 章节](./multi-machine.md#linuxmacos-尚未支持)）。
+- **Windows only**：DPAPI master key + `serve install`（Task Scheduler）只在 Windows 实现。Linux/macOS 继续用 keychain（`KeyringKeyProvider`）+ `FileKeyProvider` 兜底（无 keychain 的 headless 环境），**`serve install` 在 Linux/macOS 报 `not yet supported`**（spec §3.4 / §9 defer 到专门 plan，见 [multi-machine.md 的 `serve install` 一节](./multi-machine.md#serve-install-三平台一条龙plan-16kardianos)）。
 - **迁移必须交互式 session**：v0.2.0 → DPAPI 的迁移（`unlock` 触发）依赖读旧 keychain slot，只在本地终端 / RDP 通；sshd / 非交互 session 读不出（1312），程序会提示重跑（不自动生成新 key）。
 - **user→machine 迁移必须交互式 session**：user-scope → machine-scope 的迁移（Plan 15 的 `migrateDpapiScope`）依赖读现有 user-scope master.key，只在本地终端 / RDP 通；sshd / 非交互 session 读不出（user-scope 绑用户 SID），程序会提示重跑（不自动生成新 key）。
 - **machine-scope 威胁模型**：同机其他用户进程能解 DPAPI（machine-scope 不绑用户 SID），但文件夹 ACL 阻止读文件（`icacls /inheritance:r /grant "<user>:(OI)(CI)F"`）。这是 defense-in-depth。
