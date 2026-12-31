@@ -43,8 +43,8 @@ func TestClientHomeShowsConnectionServersAndAssistantStep(t *testing.T) {
 	page := getWithCookie(t, handler, cookie, "/ui/")
 
 	for _, want := range []string{
-		"已加入中心机", "https://192.0.2.10:7878", "laptop", "5 分钟前", "立即更新",
-		"还差一步：连接 AI 助手", "能用的服务器", "web", "最近活动",
+		"已加入中心机", "192.0.2.10:7878", "laptop", "5 分钟前", "立即更新",
+		"还差一步：连接 AI 助手", "能用的服务器", "web",
 		">AI 助手<", ">更多<",
 	} {
 		if !strings.Contains(page, want) {
@@ -75,10 +75,14 @@ func TestClientHomeQuarantineShowsRejoinInsteadOfErrorPage(t *testing.T) {
 	page := getWithCookie(t, handler, cookie, "/ui/")
 	for _, want := range []string{
 		"中心机已经不承认这台电脑了。", "重新加入", "技术细节",
-		"中心机还没有给这台电脑分配服务器",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("隔离后的主页应包含 %q：\n%s", want, page)
+		}
+	}
+	for _, banned := range []string{"已加入中心机", "还差一步", "能用的服务器"} {
+		if strings.Contains(page, banned) {
+			t.Fatalf("需要重新加入时主页不应显示 %q：\n%s", banned, page)
 		}
 	}
 	if strings.Contains(page, "读取主页数据失败") {

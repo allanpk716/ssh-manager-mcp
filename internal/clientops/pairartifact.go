@@ -40,7 +40,7 @@ func ReadPairProjectToken(instance string) (string, error) {
 	if err := json.Unmarshal(blob, &artifact); err != nil {
 		return "", fmt.Errorf("parse pair MCP configuration file: %w", err)
 	}
-	server := artifact.MCPServers["sshmgr"]
+	server := artifact.MCPServers[pairMCPServerName]
 	if server.Env == nil || server.Env["SSHMGR_TOKEN"] == "" {
 		return "", errors.New("pair MCP configuration file has no project token")
 	}

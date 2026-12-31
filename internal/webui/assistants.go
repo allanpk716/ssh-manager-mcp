@@ -64,7 +64,7 @@ func (a AssistantSummary) LastUsedText() string {
 	if a.LastUsedAt == nil {
 		return ""
 	}
-	return a.LastUsedAt.Format("2006-01-02 15:04")
+	return a.LastUsedAt.Local().Format("2006-01-02 15:04")
 }
 
 // AssistantServerChoice 是新建或修改 AI 助手时的一台可选服务器。
@@ -118,6 +118,14 @@ type AssistantResultView struct {
 	Manual          AssistantManualGuide
 	Rotated         bool
 	TokenPersistent bool
+	// FinishAction is set by the joined-computer result page: its finish
+	// button must also record that an AI tool was configured. Empty keeps the
+	// standalone page's link.
+	FinishAction string
+	// ReplaceAction 与 ReplaceToolID 只在已加入电脑的旧配置提示里填写，提供
+	// 一键重新提交；单机页面保持为空，渲染不变。
+	ReplaceAction string
+	ReplaceToolID string
 }
 
 // registerAssistantRoutes registers the AI assistant pages. Standalone keeps

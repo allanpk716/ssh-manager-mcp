@@ -36,18 +36,24 @@ type HomeStandaloneStep struct {
 
 // ClientHomeView is the home page for a computer that joined a center machine.
 type ClientHomeView struct {
-	ComputerName    string
-	CenterAddress   string
-	UpdatedText     string
-	NeedsRejoin     bool
-	RejoinTitle     string
-	RejoinDetail    string
-	SyncError       string
-	TechnicalDetail string
-	NeedsAssistant  bool
-	Servers         []ServerListEntry
-	ServerCount     int
-	RecentChanges   []HomeRecentChange
+	ComputerName          string
+	CenterAddress         string
+	CenterAddressDisplay  string
+	UpdatedText           string
+	NeedsRejoin           bool
+	RejoinTitle           string
+	RejoinDetail          string
+	SyncError             string
+	TechnicalDetail       string
+	NeedsAssistant        bool
+	NeedsAssistantTrial   bool
+	AssistantExample1     string
+	AssistantExample2     string
+	AssistantNoServerHint bool
+	Servers               []ServerListEntry
+	ServerCount           int
+	ServersAvailable      bool
+	RecentChanges         []HomeRecentChange
 }
 
 // homeView 是主页状态总览的展示数据。
@@ -113,6 +119,7 @@ func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) 
 		}
 		view.ComputerName = clientInstanceDisplay(status.Instance)
 		view.CenterAddress = status.AuthorityURL
+		view.CenterAddressDisplay = joinAddressHostAndPort(status.AuthorityURL)
 		view.UpdatedText = relativeTimeText(status.PulledAt, h.cfg.now())
 	}
 
@@ -124,6 +131,7 @@ func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) 
 	} else {
 		view.Servers = servers
 		view.ServerCount = len(servers)
+		view.ServersAvailable = true
 	}
 	if status.ReadError != "" {
 		title, detail := clientRejoinText(errors.New(status.ReadError))
@@ -133,8 +141,8 @@ func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) 
 			view.TechnicalDetail = plainClientErrorText(status.ReadError)
 		}
 	}
+	agentTried := false
 	if h.cfg.Ops != nil && h.caps.CanQueryClientAudit {
-		view.NeedsAssistant = true
 		rows, auditErr := h.cfg.Ops.QueryClientAudit(instance, 20)
 		if auditErr == nil {
 			view.RecentChanges = homeRecentChangesForRole(h.cfg.Role, rows[:min(len(rows), 5)])
@@ -144,13 +152,31 @@ func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) 
 			}
 			for _, row := range rows {
 				if row.Source == "agent" || row.ProjectName != "" {
-					view.NeedsAssistant = false
+					agentTried = true
 					break
 				}
 			}
 		}
-	} else {
+	}
+	assistantConfigured := false
+	if h.cfg.ClientAssistantState != nil {
+		configured, err := h.cfg.ClientAssistantState.AssistantConfigured(instance)
+		if err != nil {
+			h.logError(r, "读取 AI 助手配置状态", err)
+		} else {
+			assistantConfigured = configured
+		}
+	}
+	if !agentTried && !assistantConfigured {
 		view.NeedsAssistant = true
+	} else if !agentTried {
+		view.NeedsAssistantTrial = true
+		view.AssistantExample1 = "列出我可以用的服务器"
+		if view.ServerCount > 0 {
+			view.AssistantExample2 = "看看 " + view.Servers[0].Name + " 的磁盘还剩多少"
+		} else {
+			view.AssistantNoServerHint = true
+		}
 	}
 	return view, nil
 }
@@ -477,7 +503,7 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 			}
 		}
 		changes = append(changes, HomeRecentChange{
-			TimeText: row.TS.Format("2006-01-02 15:04:05"),
+			TimeText: row.TS.Local().Format("2006-01-02 15:04:05"),
 			Summary:  summary,
 		})
 	}
@@ -514,7 +540,7 @@ func standaloneHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 			summary += "（失败）"
 		}
 		changes = append(changes, HomeRecentChange{
-			TimeText: row.TS.Format("2006-01-02 15:04:05"),
+			TimeText: row.TS.Local().Format("2006-01-02 15:04:05"),
 			Summary:  summary,
 		})
 	}

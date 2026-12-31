@@ -12,7 +12,7 @@ func TestAuthorityClientListShowsInstancesAndPairingCard(t *testing.T) {
 	store := pairingTestStore()
 	store.clients = []ClientSummary{{
 		ID: "client-1", Name: "笔记本", ProfileName: "运维", ServerCount: 2,
-		LastPullAt:    time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC),
+		LastPullAt:    time.Date(2026, 11, 18, 10, 0, 0, 0, time.Local),
 		ClientVersion: "v0.22.0", RecommendedVersion: "v0.23.0", MachineName: "工作站", Paired: true,
 	}}
 	handler, _ := newAuthorityForPairingTest(t, store)

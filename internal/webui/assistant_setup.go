@@ -54,3 +54,10 @@ type AssistantSetupStore interface {
 	Configure(request AssistantSetupRequest) (AssistantSetupResult, error)
 	ManualGuide(request AssistantSetupRequest) (AssistantManualGuide, error)
 }
+
+// ClientAssistantState records whether the joined computer has configured an
+// AI tool. The implementation stores a marker without any credential.
+type ClientAssistantState interface {
+	AssistantConfigured(instance string) (bool, error)
+	MarkAssistantConfigured(instance string) error
+}

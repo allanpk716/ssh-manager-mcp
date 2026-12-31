@@ -184,6 +184,9 @@ type Config struct {
 	// PairProjectTokenSource 从本机配对生成的配置文件读取 AI 工具需要的
 	// 项目令牌；只有客户端角色注入。
 	PairProjectTokenSource PairProjectTokenSource
+	// ClientAssistantState 记录已加入电脑是否完成过 AI 工具配置。只有客户
+	// 端角色注入；页面层不直接访问客户端配置目录。
+	ClientAssistantState ClientAssistantState
 	// InitializationClientConfig 是初始化向导完成后切换到的客户端正式页面
 	// 配置。只有初始化向导注入；普通客户端配置不需要这个嵌套字段。
 	InitializationClientConfig *Config

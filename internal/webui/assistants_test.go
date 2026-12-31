@@ -213,7 +213,7 @@ func newAssistantHandler(
 }
 
 func TestAssistantPageListsProjectsProfilesAndLastUse(t *testing.T) {
-	lastUsed := time.Date(2026, 12, 30, 15, 30, 0, 0, time.UTC)
+	lastUsed := time.Date(2026, 12, 30, 15, 30, 0, 0, time.Local)
 	store := &assistantAccessStore{stubAccessStore: &stubAccessStore{}}
 	store.profiles = []AccessProfileSummary{{
 		ID: "profile-1", Name: "AI 助手 · agent",

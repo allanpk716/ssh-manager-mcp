@@ -1,4 +1,7 @@
 {{define "join-status-content"}}
+<header class="join-header">
+<h1>{{if eq .JoinStatus.Phase "approved"}}核对数字{{else if eq .JoinStatus.Phase "failed"}}加入中心机失败{{else}}等待中心机批准{{end}}</h1>
+</header>
 {{if eq .JoinStatus.Phase "approved"}}
 <div class="join-sas-panel">
 <p class="join-sas-label">中心机页面上的数字</p>
@@ -19,11 +22,12 @@
 </div>
 {{else if eq .JoinStatus.Phase "failed"}}
 {{if .JoinStatus.ErrorText}}<div class="operation-refusal"><p>{{.JoinStatus.ErrorText}}</p></div>{{end}}
-<a class="primary-button" href="/ui/join/">重新申请加入</a>
+{{if .JoinStatus.NextActionText}}<a class="primary-button" href="{{.JoinStatus.NextActionHref}}">{{.JoinStatus.NextActionText}}</a>{{end}}
 {{if .JoinStatus.TechnicalDetail}}
 <details class="tech-details"><summary>技术细节</summary><pre>{{.JoinStatus.TechnicalDetail}}</pre></details>
 {{end}}
 {{else if eq .JoinStatus.Phase "starting"}}
+<div class="join-status-poll" hx-get="/ui/join/status" hx-trigger="every 2s" hx-target="#join-status" hx-swap="innerHTML">
 <div class="join-sas-panel">
 <p class="join-searching">正在向中心机申请，请稍等…</p>
 <p class="join-countdown">{{.JoinStatus.RemainingText}}</p>
@@ -32,7 +36,10 @@
 <button class="secondary-button" type="submit">取消</button>
 </form>
 </div>
+</div>
 {{else}}
+{{if .JoinStatus.ErrorText}}<div class="operation-refusal"><p>{{.JoinStatus.ErrorText}}</p></div>{{end}}
+<div class="join-status-poll" hx-get="/ui/join/status" hx-trigger="every 2s" hx-target="#join-status" hx-swap="innerHTML">
 <div class="join-sas-panel">
 <p class="join-sas-label">请核对这 6 位数字</p>
 <p class="join-sas-value"><strong>{{.JoinStatus.SASDisplay}}</strong></p>
@@ -41,11 +48,13 @@
 <div><dt>中心机地址</dt><dd>{{.JoinStatus.CenterAddress}}</dd></div>
 </dl>
 <p class="join-instruction">请到中心机的管理页面打开「电脑」，核对这三项，然后点批准。</p>
+<p class="join-countdown-note">不是你在管理中心机？把这三项告诉管理员，请他批准。</p>
 <p class="join-countdown">{{.JoinStatus.RemainingText}}</p>
 <form method="post" action="/ui/join/cancel" class="join-actions">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <button class="secondary-button" type="submit">取消</button>
 </form>
+</div>
 </div>
 {{end}}
 {{end}}

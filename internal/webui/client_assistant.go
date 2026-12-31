@@ -26,7 +26,10 @@ func (h *handler) registerClientAssistantRoutes() {
 		http.Redirect(w, r, "/ui/assistants/new", http.StatusSeeOther)
 	})
 	h.mux.HandleFunc(assistantsNewPath, h.requireSession(h.handleClientAssistantNew))
+	h.mux.HandleFunc(clientAssistantCompletePath, h.requireSession(h.handleClientAssistantComplete))
 }
+
+const clientAssistantCompletePath = "/ui/assistants/complete"
 
 func (h *handler) handleClientAssistantNew(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != assistantsNewPath {
@@ -137,15 +140,51 @@ func (h *handler) handleClientAssistantConnect(w http.ResponseWriter, r *http.Re
 			result = configured
 		}
 	}
+	if result.Configured {
+		h.markClientAssistantConfigured(r, instance)
+	}
+	replaceAction := ""
+	if result.AlreadyExists || result.ForeignEntry {
+		replaceAction = assistantsNewPath
+	}
 	manual, manualErr := h.cfg.AssistantSetup.ManualGuide(request)
 	if manualErr != nil {
 		manual = AssistantManualGuide{JSON: "", JSONNote: "生成手动配置失败。"}
 	}
-	h.renderPage(w, r, http.StatusOK, "client-assistant-result.tmpl", pageData{
+	h.renderAssistantResult(w, r, "assistant-result.tmpl", pageData{
 		Title: assistantResultTitle(result),
 		AssistantResult: &AssistantResultView{
 			AssistantName: clientInstanceDisplay(instance), ToolID: tool.ID, ToolName: tool.Name,
 			Token: token, Setup: result, Manual: manual, TokenPersistent: true,
+			FinishAction:  clientAssistantCompletePath,
+			ReplaceAction: replaceAction, ReplaceToolID: tool.ID,
 		},
 	})
+}
+
+func (h *handler) handleClientAssistantComplete(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != clientAssistantCompletePath || r.Method != http.MethodPost {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "完成 AI 助手配置只接受提交表单。")
+		return
+	}
+	instance := h.requestClientInstance(r)
+	if h.cfg.ClientAssistantState == nil {
+		http.Redirect(w, r, "/ui/", http.StatusSeeOther)
+		return
+	}
+	if err := h.cfg.ClientAssistantState.MarkAssistantConfigured(instance); err != nil {
+		h.logError(r, "记录 AI 助手配置状态", err)
+		h.renderError(w, r, http.StatusInternalServerError, "完成失败", "记录 AI 助手配置状态失败，请稍后重试。")
+		return
+	}
+	http.Redirect(w, r, "/ui/", http.StatusSeeOther)
+}
+
+func (h *handler) markClientAssistantConfigured(r *http.Request, instance string) {
+	if h.cfg.ClientAssistantState == nil {
+		return
+	}
+	if err := h.cfg.ClientAssistantState.MarkAssistantConfigured(instance); err != nil {
+		h.logError(r, "记录 AI 助手配置状态", err)
+	}
 }

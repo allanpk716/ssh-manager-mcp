@@ -324,7 +324,7 @@ var pageFuncs = template.FuncMap{
 	},
 	"formatUnixTime":         formatUnixTime,
 	"sharesSMBPrerequisites": func() string { return sharesSMBPrerequisites },
-	"formatTime":             func(value time.Time) string { return value.Format("2006-01-02 15:04:05 Z07:00") },
+	"formatTime":             func(value time.Time) string { return value.Local().Format("2006-01-02 15:04:05") },
 	"formatConnectionTestCardTime": func(value time.Time) string {
 		return formatConnectionTestCardTime(value, time.Now())
 	},
@@ -332,7 +332,7 @@ var pageFuncs = template.FuncMap{
 		if value == nil {
 			return "-"
 		}
-		return value.Format("2006-01-02 15:04:05 Z07:00")
+		return value.Local().Format("2006-01-02 15:04:05")
 	},
 	"addOne":          func(v int) int { return v + 1 },
 	"credentialLabel": CredentialTypeLabel,

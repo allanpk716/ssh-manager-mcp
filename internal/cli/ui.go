@@ -44,6 +44,10 @@ var uiReadSnapshot = machineinit.ReadSnapshot
 // 固定默认 Web UI 端口上的 serve 探测结果，其余行为仍走真实实现。
 var uiWizardInitializer webui.Initializer = machineInitializer{}
 
+// uiAssistantSetup 构造本机 AI 工具检测与自动配置实现；测试注入替身，
+// 不执行真实的外部 AI 工具命令。
+var uiAssistantSetup = func() webui.AssistantSetupStore { return assistantsetup.New() }
+
 // newUICmd 构造 `sshmgr ui` 命令：单机与客户端角色在本机回环地址的随机端口
 // 上按需启动 Web UI，命令退出即停止。
 func newUICmd() *cobra.Command {
@@ -230,7 +234,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		}
 		// 不解析符号链接：AI 工具配置要保留 owner 启动命令对应的稳定路径，
 		// 不应跟随临时版本目录。
-		config.AssistantSetup = assistantsetup.New()
+		config.AssistantSetup = uiAssistantSetup()
 		config.AssistantExecutablePath = executablePath
 	}
 	if webRole == webui.RoleClient {
@@ -238,10 +242,11 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		if err != nil {
 			return fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
 		}
-		config.AssistantSetup = assistantsetup.New()
+		config.AssistantSetup = uiAssistantSetup()
 		config.AssistantExecutablePath = executablePath
 		config.Joiner = uiJoiner
 		config.PairProjectTokenSource = clientUIPairTokenSource{}
+		config.ClientAssistantState = clientUIAssistantState{}
 	}
 	if initializing {
 		uiJoiner = newClientUIJoiner(uiContext)
@@ -261,10 +266,11 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 				AllowRemoteOrigin: false,
 			}),
 			Ops:                     webuiops.ClientPageStoreWithUpdates(uiUpdateService(webui.RoleClient, ""), uiClientPull),
-			AssistantSetup:          assistantsetup.New(),
+			AssistantSetup:          uiAssistantSetup(),
 			AssistantExecutablePath: config.AssistantExecutablePath,
 			PairProjectTokenSource:  clientUIPairTokenSource{},
 			Joiner:                  uiJoiner,
+			ClientAssistantState:    clientUIAssistantState{},
 			VersionHint:             func() string { return "" },
 		}
 		config.InitializationClientConfig = clientConfig

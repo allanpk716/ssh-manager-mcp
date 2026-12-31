@@ -337,7 +337,7 @@ func TestClientPageShowsStatusAndInstanceMaterials(t *testing.T) {
 	body := readResponseBody(t, response)
 	for _, want := range []string{
 		"https://authority:7878", "sha256:aa", "团队", "88", "1.2.0",
-		pulledAt.Format("2006-01-02 15:04:05"), "1 分钟前", "本地数据、数据加密密钥", "不能使用",
+		pulledAt.Local().Format("2006-01-02 15:04:05"), "1 分钟前", "本地数据、数据加密密钥", "不能使用",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("客户端页缺少 %q：\n%s", want, body)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
+
 	"ssh-manager-mcp/internal/joinaddress"
 	"strconv"
 	"strings"
@@ -36,8 +38,9 @@ const (
 
 // JoinCenter is one center machine found on the local network.
 type JoinCenter struct {
-	Name    string
-	Address string
+	Name           string
+	Address        string
+	DisplayAddress string
 }
 
 // JoinStart describes one join request. Address is the complete join address
@@ -103,14 +106,20 @@ type JoinFindView struct {
 	DefaultComputerName string
 	ComputerName        string
 	Address             string
+	ManualAddress       string
+	ManualAddressOpen   bool
+	ReplaceOld          bool
+	FocusName           bool
 	Warning             string
 	Error               string
+	TechnicalDetail     string
 }
 
 // JoinSearchView is the htmx fragment for network search results.
 type JoinSearchView struct {
-	Centers []JoinCenter
-	Error   string
+	Centers         []JoinCenter
+	Error           string
+	TechnicalDetail string
 }
 
 // JoinStatusView is the waiting or confirmation page.
@@ -124,6 +133,7 @@ type JoinStatusView struct {
 	Warning         string
 	ErrorText       string
 	NextActionText  string
+	NextActionHref  string
 	TechnicalDetail string
 }
 
@@ -161,13 +171,23 @@ func (h *handler) handleJoinPage(w http.ResponseWriter, r *http.Request) {
 			DefaultComputerName: h.cfg.Joiner.DefaultComputerName(),
 			ComputerName:        status.ComputerName,
 			Address:             status.CenterAddress,
-			Warning:             "这个电脑名已经在这台电脑上加入过。继续会替换旧的授权；失败时旧授权不会被删除。",
+			ManualAddress:       status.CenterAddress,
+			ManualAddressOpen:   true,
+			ReplaceOld:          true,
+			Warning:             joinReplaceWarning,
 		})
 		return
 	}
+	focusName := r.URL.Query().Get("focus") == "name"
+	computerName := h.cfg.Joiner.DefaultComputerName()
+	if status.Phase == JoinPhaseFailed && status.Failure != nil &&
+		status.Failure.Kind == JoinFailureNameUsed && status.ComputerName != "" {
+		computerName = status.ComputerName
+	}
 	h.renderJoinFind(w, r, &JoinFindView{
 		DefaultComputerName: h.cfg.Joiner.DefaultComputerName(),
-		ComputerName:        h.cfg.Joiner.DefaultComputerName(),
+		ComputerName:        computerName,
+		FocusName:           focusName,
 	})
 }
 
@@ -190,9 +210,7 @@ func (h *handler) handleJoinSearch(w http.ResponseWriter, r *http.Request) {
 	centers, err := h.cfg.Joiner.SearchCenters(r)
 	if err != nil {
 		view.Error = "现在找不到中心机。请确认中心机正在运行，然后点「再找一次」。"
-		if detail := joinTechnicalDetail(err); detail != "" {
-			view.Error += "技术细节：" + detail
-		}
+		view.TechnicalDetail = joinTechnicalDetail(err)
 	} else {
 		view.Centers = centers
 	}
@@ -219,6 +237,9 @@ func (h *handler) handleJoinStart(w http.ResponseWriter, r *http.Request) {
 		ComputerName:        strings.TrimSpace(r.PostFormValue("name")),
 	}
 	view.Address = strings.TrimSpace(r.PostFormValue("address"))
+	view.ManualAddress = strings.TrimSpace(r.PostFormValue("manual_address"))
+	view.ManualAddressOpen = view.ManualAddress != "" ||
+		r.PostFormValue("manual_address_open") == "1"
 	if manualAddress := strings.TrimSpace(r.PostFormValue("manual_address")); manualAddress != "" {
 		view.Address = manualAddress
 	}
@@ -231,15 +252,14 @@ func (h *handler) handleJoinStart(w http.ResponseWriter, r *http.Request) {
 		ReplaceOld:   r.PostFormValue("replace_old") == "1",
 	})
 	if status.NeedsReplace {
-		view.Warning = "这个电脑名已经加入过。继续会替换旧的授权；失败时旧授权不会被删除。"
+		view.Warning = joinReplaceWarning
+		view.ReplaceOld = view.ComputerName == status.ComputerName
 		h.renderJoinFind(w, r, view)
 		return
 	}
 	if err != nil {
 		view.Error = joinFailureText(err)
-		if detail := joinTechnicalDetail(err); detail != "" {
-			view.Error += " 技术细节：" + detail
-		}
+		view.TechnicalDetail = joinTechnicalDetail(err)
 		h.renderJoinFind(w, r, view)
 		return
 	}
@@ -330,7 +350,7 @@ func (h *handler) handleJoinCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.cfg.Joiner.CancelJoin(); err != nil {
 		view := joinStatusView(h.cfg.Joiner.JoinStatus(), h.cfg.now())
-		view.ErrorText = "这次申请已经结束。"
+		view.ErrorText = joinCancelFailureText(err)
 		view.TechnicalDetail = joinTechnicalDetail(err)
 		h.renderPage(w, r, http.StatusBadRequest, "join-waiting.tmpl", pageData{
 			Title: "取消加入", JoinStatus: view,
@@ -338,6 +358,13 @@ func (h *handler) handleJoinCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, joinPath, http.StatusSeeOther)
+}
+
+func joinCancelFailureText(err error) string {
+	if strings.Contains(err.Error(), "正在完成") {
+		return "正在完成，请稍等。"
+	}
+	return "这次申请已经结束。"
 }
 
 func joinStatusView(status JoinStatus, now time.Time) *JoinStatusView {
@@ -356,8 +383,25 @@ func joinStatusView(status JoinStatus, now time.Time) *JoinStatusView {
 	if status.Failure != nil {
 		view.ErrorText = joinFailureTextForKind(status.Failure.Kind)
 		view.TechnicalDetail = status.Failure.TechnicalDetail
+		view.NextActionText, view.NextActionHref = joinFailureAction(status.Failure.Kind)
+	}
+	if status.Phase == JoinPhaseFailed && view.NextActionText == "" {
+		view.NextActionText, view.NextActionHref = "重新申请加入", joinPath
 	}
 	return view
+}
+
+const joinReplaceWarning = "继续会替换这台电脑上同名电脑的旧授权：加入成功后，旧授权立即失效，中心机只承认这次加入的授权；加入失败时旧授权不会被删除。"
+
+func joinFailureAction(kind JoinFailureKind) (string, string) {
+	switch kind {
+	case JoinFailureNameUsed:
+		return "换个名字再申请", joinPath + "?focus=name"
+	case JoinFailureWriteInterrupted:
+		return "打开主页", "/ui/"
+	default:
+		return "重新申请加入", joinPath
+	}
 }
 
 func formatSAS(value string) string {
@@ -426,9 +470,9 @@ func joinFailureKind(err error) JoinFailureKind {
 func joinFailureTextForKind(kind JoinFailureKind) string {
 	switch kind {
 	case JoinFailureConnection:
-		return "连不上中心机。请检查地址有没有抄错、防火墙有没有放行，然后点「再试一次」。"
+		return "连不上中心机。请检查地址有没有抄错、防火墙有没有放行，然后点「重新申请加入」。"
 	case JoinFailureNameUsed:
-		return "这个名字已经被另一台电脑用了。请换一个名字；或者请管理员在中心机的「电脑」页移除旧的那台。"
+		return "这个名字已经被另一台电脑用了。请点「换个名字再申请」，先改名字；或者请管理员在中心机的「电脑」页移除旧的那台。"
 	case JoinFailureEnded:
 		return "这次申请被拒绝或已经过期。请回到上一页重新申请。"
 	case JoinFailureTimeout:
@@ -438,14 +482,22 @@ func joinFailureTextForKind(kind JoinFailureKind) string {
 	case JoinFailureMissingFingerpr:
 		return "加入地址缺少证书指纹。请复制完整的一串，末尾应像 #sha256:后跟 64 位字符。"
 	case JoinFailureBusy:
-		return "中心机现在太忙。请等一分钟，然后点「再试一次」。"
+		return "中心机现在太忙。请等一分钟，然后点「重新申请加入」。"
 	case JoinFailureWriteInterrupted:
 		return "加入的最后一步中断了。凭据可能已经保存。请重新运行 sshmgr ui，打开主页后点「立即更新」。"
 	case JoinFailureCanceled:
 		return "这次申请已经取消。需要加入时请重新申请。"
 	default:
-		return "加入没有完成。请再试一次；如果仍然失败，请把下面的技术细节发给管理员。"
+		return "加入没有完成。请点「重新申请加入」；如果仍然失败，请把下面的技术细节发给管理员。"
 	}
+}
+
+func joinAddressHostAndPort(rawURL string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Host == "" {
+		return rawURL
+	}
+	return parsed.Host
 }
 
 func joinTechnicalDetail(err error) string {

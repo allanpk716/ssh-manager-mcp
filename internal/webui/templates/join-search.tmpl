@@ -1,13 +1,16 @@
 {{define "content"}}
 {{if .JoinSearch.Error}}
 <div class="notice notice-warning"><p>{{.JoinSearch.Error}}</p></div>
+{{if .JoinSearch.TechnicalDetail}}
+<details class="tech-details"><summary>技术细节</summary><pre>{{.JoinSearch.TechnicalDetail}}</pre></details>
+{{end}}
 {{else if .JoinSearch.Centers}}
 <fieldset class="join-center-list">
 <legend>找到的中心机</legend>
 {{range .JoinSearch.Centers}}
 <label class="join-center-option">
 <input type="radio" name="address" value="{{.Address}}"{{if eq .Address (index $.JoinSearch.Centers 0).Address}} checked{{end}}>
-<span><strong>{{.Name}}</strong><em>{{.Address}}</em></span>
+<span><strong>{{.Name}}</strong><em>{{if .DisplayAddress}}{{.DisplayAddress}}{{else}}{{.Address}}{{end}}</em></span>
 </label>
 {{end}}
 </fieldset>

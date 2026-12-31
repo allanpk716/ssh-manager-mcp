@@ -86,7 +86,7 @@ func (h *handler) buildMoreView(r *http.Request) (*moreView, error) {
 		case err != nil:
 			view.BackupSummary = "读取失败"
 		case status.HasLatest:
-			view.BackupSummary = "最近备份：" + status.LatestTime.Format("2006-01-02 15:04")
+			view.BackupSummary = "最近备份：" + status.LatestTime.Local().Format("2006-01-02 15:04")
 		default:
 			view.BackupSummary = "尚无备份"
 		}

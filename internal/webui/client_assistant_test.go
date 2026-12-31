@@ -14,6 +14,25 @@ type clientAssistantSetupStub struct {
 	configure AssistantSetupResult
 }
 
+type stubClientAssistantState struct {
+	instance string
+	marked   bool
+	err      error
+}
+
+func (s *stubClientAssistantState) AssistantConfigured(instance string) (bool, error) {
+	return s.marked, s.err
+}
+
+func (s *stubClientAssistantState) MarkAssistantConfigured(instance string) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.marked = true
+	s.instance = instance
+	return nil
+}
+
 func (s *clientAssistantSetupStub) DetectTools() ([]AssistantTool, error) {
 	if s.tools == nil {
 		s.tools = []AssistantTool{{ID: "codex", Name: "Codex", Detected: true, SupportsAutoConfigure: true}}
@@ -77,8 +96,9 @@ func TestClientAssistantPageConfiguresWithPairTokenAndClientArguments(t *testing
 	})
 	body := readBody(t, response)
 	for _, want := range []string{
-		"已连接", "把 AI 工具完全退出再重新打开", "列出我可以用的服务器",
+		"已连接", "Codex 已接好", "重新打开 Codex", "列出我可以用的服务器",
 		"/opt/sshmgr mcp --cache --instance laptop", "pair-token",
+		"查看配置内容", "复制 JSON", "令牌保存在本机加入时生成的配置文件里",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("客户端 AI 助手结果页应包含 %q：\n%s", want, body)
@@ -116,6 +136,79 @@ func TestClientAssistantMissingTokenFileGuidesRejoin(t *testing.T) {
 	page := getWithCookie(t, handler, cookie, "/ui/assistants/new")
 	if !strings.Contains(page, "本机找不到加入时生成的配置文件") || !strings.Contains(page, "重新加入") {
 		t.Fatalf("缺少配对文件时应提示重新加入：\n%s", page)
+	}
+}
+
+func TestClientAssistantPageUsesStandaloneToolLayout(t *testing.T) {
+	setup := &clientAssistantSetupStub{tools: []AssistantTool{
+		{ID: "codex", Name: "Codex", Detected: true, SupportsAutoConfigure: true},
+		{ID: "cursor", Name: "Cursor", Detected: true},
+	}}
+	handler, cookie := newClientAssistantHandler(t, setup, stubPairTokenSource{token: "pair-token"})
+	page := getWithCookie(t, handler, cookie, "/ui/assistants/new")
+	for _, want := range []string{
+		`data-auto-for="codex"`, "帮我自动写好配置", "Cursor", "已检测到",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("客户端 AI 助手页应沿用单机版工具版式，包含 %q：\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, `data-auto-for="cursor"`) {
+		t.Fatalf("Cursor 不支持自动配置时不应出现对应勾选：\n%s", page)
+	}
+}
+
+func TestClientAssistantConfiguredMarkerShowsTrialPrompt(t *testing.T) {
+	state := &stubClientAssistantState{marked: true}
+	ops := &stubClientOpsStore{stubOpsStore: &stubOpsStore{}}
+	ops.statusFunc = func(string) (OpsClientStatus, error) {
+		return OpsClientStatus{Instance: "laptop", AuthorityURL: "https://192.0.2.10:7878"}, nil
+	}
+	handler, startup, err := New(Config{
+		Role: RoleClient, Port: 18080, ClientInstance: "laptop",
+		Servers: &stubServerSource{rows: []ServerRow{{ID: "srv-1", Name: "web"}}},
+		Ops:     ops, ClientAssistantState: state,
+	})
+	if err != nil {
+		t.Fatalf("构造客户端 Web UI 失败：%v", err)
+	}
+	response := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := response.Cookies()[0]
+	response.Body.Close()
+	page := getWithCookie(t, handler, cookie, "/ui/")
+	for _, want := range []string{"让 AI 试一次", "列出我可以用的服务器", "看看 web 的磁盘还剩多少"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("已配置 AI 工具但还没有操作记录的主页应包含 %q：\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, "还差一步：连接 AI 助手") {
+		t.Fatalf("已经配置过 AI 工具时不应再显示连接卡片：\n%s", page)
+	}
+}
+
+func TestClientAssistantCompleteWritesMarker(t *testing.T) {
+	state := &stubClientAssistantState{}
+	fullHandler, startup, err := New(Config{
+		Role: RoleClient, Port: 18080, ClientInstance: "laptop",
+		Servers: &stubServerSource{}, Ops: &stubOpsStore{},
+		AssistantSetup: &clientAssistantSetupStub{}, AssistantExecutablePath: "/opt/sshmgr",
+		PairProjectTokenSource: stubPairTokenSource{token: "pair-token"},
+		ClientAssistantState:   state,
+	})
+	if err != nil {
+		t.Fatalf("构造客户端 Web UI 失败：%v", err)
+	}
+	response := exchangeStartupToken(t, fullHandler, startup.URL("127.0.0.1:18080"))
+	cookie := response.Cookies()[0]
+	response.Body.Close()
+	page := getWithCookie(t, fullHandler, cookie, "/ui/assistants/new")
+	complete := postWithCookie(t, fullHandler, cookie, "/ui/assistants/complete", hiddenInputValue(t, page, "csrf_token"), url.Values{})
+	complete.Body.Close()
+	if complete.StatusCode != http.StatusSeeOther || complete.Header.Get("Location") != "/ui/" {
+		t.Fatalf("完成应写标记并回主页，状态码=%d 跳转=%q", complete.StatusCode, complete.Header.Get("Location"))
+	}
+	if !state.marked || state.instance != "laptop" {
+		t.Fatalf("完成按钮应写入标记：%+v", state)
 	}
 }
 

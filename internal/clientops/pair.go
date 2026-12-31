@@ -55,6 +55,10 @@ var (
 	pairPollMax      = 10 * time.Minute
 )
 
+// pairMCPServerName is the server key in pair.<name>.mcp.json. The writer and
+// the reader must use this same value.
+const pairMCPServerName = "ssh-manager"
+
 // PairOpts is one `pair` invocation. Stdin/Stdout/Stderr are injected so the
 // CLI and tests drive the same flow.
 type PairOpts struct {
@@ -316,7 +320,7 @@ func forceCleanInstance(instance string) error {
 func pairArtifactJSON(instance, token string) ([]byte, error) {
 	blob, err := json.MarshalIndent(pairMCPArtifact{
 		MCPServers: map[string]pairMCPServer{
-			"ssh-manager": {
+			pairMCPServerName: {
 				Command: "sshmgr",
 				Args:    []string{"mcp", "--cache", "--instance", instance},
 				Env:     map[string]string{"SSHMGR_TOKEN": token},

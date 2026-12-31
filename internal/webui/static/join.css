@@ -11,6 +11,33 @@
   padding-top: 0.75rem;
 }
 
+.initialization-multi-card {
+  grid-column: 1 / -1;
+  border: 1px solid var(--color-panel-border, #d0d5dd);
+  border-radius: 12px;
+  background: var(--color-panel, #fff);
+  padding: 1rem;
+}
+
+.initialization-multi-card p {
+  margin: 0.25rem 0 0;
+}
+
+.initialization-multi-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 1rem;
+}
+
+.initialization-multi-actions form {
+  margin: 0;
+}
+
+.initialization-multi-actions button {
+  width: 100%;
+}
+
 .join-header h1,
 .assistant-result-page h1 {
   margin-bottom: 0.5rem;
@@ -136,6 +163,15 @@
   font-weight: 600;
 }
 
+.join-countdown-note {
+  margin: 0.5rem 0 0;
+  color: var(--muted-foreground, #475467);
+}
+
+.join-status-poll {
+  margin-top: 0;
+}
+
 .join-secondary-action {
   margin-top: 0.5rem;
   text-align: center;
@@ -223,5 +259,9 @@
 
   .join-sas-details dd {
     text-align: left;
+  }
+
+  .initialization-multi-actions {
+    grid-template-columns: 1fr;
   }
 }

@@ -13,7 +13,14 @@
 <p>重新打开 {{.AssistantResult.ToolName}}，然后对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p>
 <button type="button" class="copy-button" data-copy-target="assistant-success-prompt">复制这句话</button>
 <span id="assistant-success-prompt" hidden>列出我可以用的服务器</span>
+{{if .AssistantResult.FinishAction}}
+<form method="post" action="{{.AssistantResult.FinishAction}}" class="assistant-finish-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button class="primary-button assistant-finish-button" type="submit">完成</button>
+</form>
+{{else}}
 <a class="primary-button assistant-finish-button" href="/ui/">完成</a>
+{{end}}
 </div>
 <details class="assistant-config-details">
 <summary>查看配置内容（通常用不到）</summary>
@@ -21,7 +28,7 @@
 <p><strong>配置令牌</strong></p>
 <code id="assistant-token-value" class="token-value">{{.AssistantResult.Token}}</code>
 <button type="button" class="copy-button" data-copy-target="assistant-token-value">复制令牌</button>
-<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>
+{{if .AssistantResult.TokenPersistent}}<p class="token-warning">令牌保存在本机加入时生成的配置文件里。</p>{{else}}<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>{{end}}
 </div>
 {{if .AssistantResult.Manual.Command}}
 <div class="token-block">
@@ -57,6 +64,16 @@
 <li><p>重新打开 {{.AssistantResult.ToolName}}，对它说：<span class="assistant-prompt">列出我可以用的服务器</span></p></li>
 </ol>
 {{if .AssistantResult.Setup.ForeignEntry}}<p>这个同名配置不是 sshmgr 的，sshmgr 没有改动它。</p>{{end}}
+{{if and .AssistantResult.ReplaceAction .AssistantResult.ReplaceToolID}}
+<form method="post" action="{{.AssistantResult.ReplaceAction}}" class="assistant-replace-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="tool" value="{{.AssistantResult.ReplaceToolID}}">
+<input type="hidden" name="auto_configure" value="1">
+<input type="hidden" name="replace_existing" value="1">
+<button class="primary-button" type="submit">替换成中心机的配置</button>
+</form>
+<p class="assistant-manual-note">替换前会先移除同名旧配置。确认电脑名和中心机地址正确后再点。</p>
+{{end}}
 </div>
 <details class="assistant-config-details">
 <summary>查看配置内容（通常用不到）</summary>
@@ -64,7 +81,7 @@
 <p><strong>配置令牌</strong></p>
 <code id="assistant-token-value" class="token-value">{{.AssistantResult.Token}}</code>
 <button type="button" class="copy-button" data-copy-target="assistant-token-value">复制令牌</button>
-<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>
+{{if .AssistantResult.TokenPersistent}}<p class="token-warning">令牌保存在本机加入时生成的配置文件里。</p>{{else}}<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>{{end}}
 </div>
 </details>
 {{else}}
@@ -108,7 +125,7 @@
 <p><strong>配置令牌</strong></p>
 <code id="assistant-token-value" class="token-value">{{.AssistantResult.Token}}</code>
 <button type="button" class="copy-button" data-copy-target="assistant-token-value">复制令牌</button>
-<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>
+{{if .AssistantResult.TokenPersistent}}<p class="token-warning">令牌保存在本机加入时生成的配置文件里。</p>{{else}}<p class="token-warning">令牌只显示这一次，离开本页后不能再查看。</p>{{end}}
 </div>
 </details>
 {{end}}

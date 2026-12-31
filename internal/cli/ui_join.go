@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -17,19 +19,21 @@ import (
 
 // clientUIJoiner adapts the pairing state machine to the Web UI. It owns one
 // background request; starting a new one is refused until the old one ends.
+// The parent context is only canceled when the process exits; every join
+// request gets its own context so one request cannot cancel a later request.
 type clientUIJoiner struct {
-	context context.Context
-	cancel  context.CancelFunc
+	parent context.Context
 
 	mutex   sync.Mutex
 	state   webui.JoinStatus
 	session *clientops.PairSession
 	running bool
+	request uint64
+	cancels map[uint64]context.CancelFunc
 }
 
 func newClientUIJoiner(parent context.Context) *clientUIJoiner {
-	ctx, cancel := context.WithCancel(parent)
-	return &clientUIJoiner{context: ctx, cancel: cancel}
+	return &clientUIJoiner{parent: parent, cancels: make(map[uint64]context.CancelFunc)}
 }
 
 // DefaultComputerName turns the operating system host name into a legal
@@ -74,13 +78,20 @@ func normalizeComputerName(raw string) string {
 	return name
 }
 
-// SearchCenters runs the same local-network search as the command line.
-func (j *clientUIJoiner) SearchCenters(*http.Request) ([]webui.JoinCenter, error) {
+// clientUIDiscoverCenters runs the local-network search used by the web join
+// page. It is a test seam: end-to-end tests must not broadcast on the host's
+// real networks.
+var clientUIDiscoverCenters = func() ([]clientops.Discovered, error) {
 	targets, err := clientops.NonLoopbackIPv4Broadcasts()
 	if err != nil {
 		return nil, err
 	}
-	found, err := clientops.Discover(targets, 0)
+	return clientops.Discover(targets, 0)
+}
+
+// SearchCenters runs the same local-network search as the command line.
+func (j *clientUIJoiner) SearchCenters(*http.Request) ([]webui.JoinCenter, error) {
+	found, err := clientUIDiscoverCenters()
 	if err != nil {
 		return nil, err
 	}
@@ -88,11 +99,20 @@ func (j *clientUIJoiner) SearchCenters(*http.Request) ([]webui.JoinCenter, error
 	for _, item := range found {
 		address := fmt.Sprintf("https://%s:%d", item.Addr, item.TCPPort)
 		centers = append(centers, webui.JoinCenter{
-			Name:    clientops.StripC0C1(item.Name),
-			Address: joinaddress.Format(address, item.SPKI),
+			Name:           clientops.StripC0C1(item.Name),
+			Address:        joinaddress.Format(address, item.SPKI),
+			DisplayAddress: hostAndPort(address),
 		})
 	}
 	return centers, nil
+}
+
+func hostAndPort(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" {
+		return rawURL
+	}
+	return parsed.Host
 }
 
 // StartJoin validates the complete join address and starts the background
@@ -118,49 +138,78 @@ func (j *clientUIJoiner) StartJoin(input webui.JoinStart) (webui.JoinStatus, err
 		}
 		return j.state, nil
 	}
-	j.cancel()
-	context, cancel := context.WithCancel(j.context)
-	j.cancel = cancel
+	requestID := j.nextRequestLocked()
+	requestContext, cancel := context.WithCancel(j.parent)
+	j.cancels[requestID] = cancel
 	j.state = webui.JoinStatus{
 		Phase: webui.JoinPhaseStarting, ComputerName: input.ComputerName,
 		CenterAddress: address.URL,
 	}
 	j.running = true
-	go j.run(context, input, address)
+	go j.run(requestID, requestContext, cancel, input, address)
 	return j.state, nil
 }
 
-func (j *clientUIJoiner) run(context context.Context, input webui.JoinStart, address joinaddress.Address) {
+func (j *clientUIJoiner) run(
+	requestID uint64, requestContext context.Context, cancel context.CancelFunc,
+	input webui.JoinStart, address joinaddress.Address,
+) {
 	options := clientops.PairOpts{
 		URL: address.URL, Pin: address.Fingerprint, Instance: input.ComputerName,
 		Force: input.ReplaceOld, Stdout: io.Discard, Stderr: io.Discard,
 	}
 	session, err := clientops.NewPairSession(options)
 	if err == nil {
-		err = session.Enroll(context)
+		err = session.Enroll(requestContext)
 	}
 	if err != nil {
-		j.fail(err)
+		j.fail(requestID, err)
+		cancel()
 		return
 	}
+	if !j.setCurrentSession(requestID, session, input.ComputerName, address.URL) {
+		cancel()
+		return
+	}
+	if err := session.WaitApproval(requestContext, nil); err != nil {
+		j.fail(requestID, err)
+		cancel()
+		return
+	}
+	if !j.setCurrentPhaseApproved(requestID, input.ComputerName, address.URL, session.SAS()) {
+		cancel()
+		return
+	}
+}
+
+func (j *clientUIJoiner) setCurrentSession(
+	requestID uint64, session *clientops.PairSession, computerName, centerAddress string,
+) bool {
 	j.mutex.Lock()
+	defer j.mutex.Unlock()
+	if j.request != requestID {
+		return false
+	}
 	j.session = session
 	j.state = webui.JoinStatus{
-		Phase: webui.JoinPhaseWaiting, ComputerName: input.ComputerName,
-		CenterAddress: address.URL, SAS: session.SAS(),
+		Phase: webui.JoinPhaseWaiting, ComputerName: computerName,
+		CenterAddress: centerAddress, SAS: session.SAS(),
 		ExpiresAt: session.ApprovalDeadline(),
 	}
-	j.mutex.Unlock()
-	if err := session.WaitApproval(context, nil); err != nil {
-		j.fail(err)
-		return
-	}
+	return true
+}
+
+func (j *clientUIJoiner) setCurrentPhaseApproved(requestID uint64, computerName, centerAddress, sas string) bool {
 	j.mutex.Lock()
-	j.state = webui.JoinStatus{
-		Phase: webui.JoinPhaseApproved, ComputerName: input.ComputerName,
-		CenterAddress: address.URL, SAS: session.SAS(),
+	defer j.mutex.Unlock()
+	if j.request != requestID {
+		return false
 	}
-	j.mutex.Unlock()
+	j.state = webui.JoinStatus{
+		Phase: webui.JoinPhaseApproved, ComputerName: computerName,
+		CenterAddress: centerAddress, SAS: sas,
+	}
+	return true
 }
 
 // JoinStatus returns a copy of the safe status.
@@ -180,26 +229,40 @@ func (j *clientUIJoiner) ConfirmJoin() (webui.JoinStatus, error) {
 		return status, fmt.Errorf("这次申请还不能确认数字")
 	}
 	session := j.session
+	requestID := j.request
 	j.state.Phase = webui.JoinPhaseConfirming
 	status := j.state
+	requestContext, cancel := context.WithCancel(j.parent)
+	if previous, ok := j.cancels[requestID]; ok {
+		previous()
+	}
+	j.cancels[requestID] = cancel
 	j.mutex.Unlock()
 
-	if err := session.Finish(j.context); err != nil {
-		j.fail(err)
+	if err := session.Finish(requestContext); err != nil {
+		j.fail(requestID, err)
+		cancel()
 		return j.JoinStatus(), err
 	}
-	if _, err := session.WriteAndPull(j.context); err != nil {
-		j.fail(err)
+	if _, err := session.WriteAndPull(requestContext); err != nil {
+		j.fail(requestID, err)
+		cancel()
 		return j.JoinStatus(), err
 	}
+	cancel()
+
 	j.mutex.Lock()
+	if j.request != requestID {
+		j.mutex.Unlock()
+		return j.JoinStatus(), errors.New("这次申请已经结束")
+	}
 	j.state = webui.JoinStatus{
 		Phase: webui.JoinPhaseComplete, ComputerName: status.ComputerName,
 		CenterAddress: status.CenterAddress, Finished: true,
 	}
 	j.running = false
 	j.session = nil
-	j.cancel()
+	j.endRequestLocked(requestID)
 	j.mutex.Unlock()
 	return j.state, nil
 }
@@ -210,10 +273,13 @@ func (j *clientUIJoiner) CancelJoin() error {
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
 	if !j.running {
-		j.cancel()
+		j.resetStateLocked()
 		return nil
 	}
-	j.cancel()
+	if j.state.Phase == webui.JoinPhaseConfirming {
+		return errors.New("正在完成加入，请稍等")
+	}
+	requestID := j.request
 	j.state = webui.JoinStatus{
 		Phase: webui.JoinPhaseFailed, ComputerName: j.state.ComputerName,
 		CenterAddress: j.state.CenterAddress,
@@ -221,14 +287,16 @@ func (j *clientUIJoiner) CancelJoin() error {
 	}
 	j.running = false
 	j.session = nil
+	j.nextRequestLocked()
+	j.endRequestLocked(requestID)
 	return nil
 }
 
-func (j *clientUIJoiner) fail(err error) {
+func (j *clientUIJoiner) fail(requestID uint64, err error) {
 	failure := webui.JoinFailureForError(err)
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
-	if j.context.Err() != nil && j.state.Phase == webui.JoinPhaseFailed {
+	if j.request != requestID || j.state.Phase == webui.JoinPhaseFailed {
 		return
 	}
 	j.state = webui.JoinStatus{
@@ -237,7 +305,27 @@ func (j *clientUIJoiner) fail(err error) {
 	}
 	j.running = false
 	j.session = nil
-	j.cancel()
+	j.endRequestLocked(requestID)
+}
+
+func (j *clientUIJoiner) nextRequestLocked() uint64 {
+	j.request++
+	return j.request
+}
+
+func (j *clientUIJoiner) endRequestLocked(requestID uint64) {
+	if cancel, ok := j.cancels[requestID]; ok {
+		cancel()
+		delete(j.cancels, requestID)
+	}
+}
+
+func (j *clientUIJoiner) resetStateLocked() {
+	if j.request != 0 {
+		j.endRequestLocked(j.request)
+	}
+	j.state = webui.JoinStatus{}
+	j.session = nil
 }
 
 // clientUIPairTokenSource is the CLI adapter for reading the pairing file.
@@ -245,4 +333,16 @@ type clientUIPairTokenSource struct{}
 
 func (clientUIPairTokenSource) PairProjectToken(instance string) (string, error) {
 	return clientops.ReadPairProjectToken(instance)
+}
+
+// clientUIAssistantState records whether the joined computer has configured an
+// AI tool. The marker file contains no token.
+type clientUIAssistantState struct{}
+
+func (clientUIAssistantState) AssistantConfigured(instance string) (bool, error) {
+	return clientops.AssistantConfigured(instance)
+}
+
+func (clientUIAssistantState) MarkAssistantConfigured(instance string) error {
+	return clientops.MarkAssistantConfigured(instance)
 }

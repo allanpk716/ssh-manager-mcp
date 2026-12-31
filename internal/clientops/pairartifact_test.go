@@ -14,7 +14,7 @@ func TestReadPairProjectToken(t *testing.T) {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	content := `{"mcpServers":{"sshmgr":{"command":"sshmgr","args":["mcp","--cache","--instance","laptop"],"env":{"SSHMGR_TOKEN":"pair-token"}}}}`
+	content := `{"mcpServers":{"ssh-manager":{"command":"sshmgr","args":["mcp","--cache","--instance","laptop"],"env":{"SSHMGR_TOKEN":"pair-token"}}}}`
 	if err := os.WriteFile(filepath.Join(directory, "pair.laptop.mcp.json"), []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

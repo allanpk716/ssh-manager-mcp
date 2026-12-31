@@ -173,6 +173,10 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	if strings.Contains(choice, "正式服务器") {
 		t.Fatalf("向导模式不应显示正式页面服务器数据：\n%s", choice)
 	}
+	if strings.Count(choice, "几台电脑一起用") != 1 ||
+		strings.Count(choice, "密码和私钥只存在一台中心机上") != 1 {
+		t.Fatalf("多电脑选择应是一张卡片，说明文字不重复：\n%s", choice)
+	}
 	if strings.Contains(choice, `aria-label="一级导航"`) {
 		t.Fatalf("初始化向导未完成时不应显示一级导航：\n%s", choice)
 	}
