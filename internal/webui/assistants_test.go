@@ -31,13 +31,14 @@ func (s *assistantAccessStore) ListProfiles() ([]AccessProfileSummary, error) {
 	return append([]AccessProfileSummary(nil), s.profiles...), nil
 }
 
-func (s *assistantAccessStore) AddProfile(name string, source AccessWriteSource) error {
+func (s *assistantAccessStore) AddProfile(name string, source AccessWriteSource) (string, error) {
 	s.addProfileNames = append(s.addProfileNames, name)
 	s.nextProfileID++
+	profileID := fmt.Sprintf("profile-%d", s.nextProfileID)
 	s.profiles = append(s.profiles, AccessProfileSummary{
-		ID: fmt.Sprintf("profile-%d", s.nextProfileID), Name: name,
+		ID: profileID, Name: name,
 	})
-	return nil
+	return profileID, nil
 }
 
 func (s *assistantAccessStore) DeleteProfile(id string, source AccessWriteSource) (*AccessProfileInUse, error) {
@@ -213,7 +214,7 @@ func newAssistantHandler(
 }
 
 func TestAssistantPageListsProjectsProfilesAndLastUse(t *testing.T) {
-	lastUsed := time.Date(2026, 12, 30, 15, 30, 0, 0, time.UTC)
+	lastUsed := time.Date(2026, 12, 30, 15, 30, 0, 0, time.Local)
 	store := &assistantAccessStore{stubAccessStore: &stubAccessStore{}}
 	store.profiles = []AccessProfileSummary{{
 		ID: "profile-1", Name: "AI 助手 · agent",

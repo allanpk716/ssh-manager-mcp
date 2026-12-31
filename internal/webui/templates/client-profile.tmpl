@@ -1,8 +1,8 @@
 {{define "content"}}
 <section class="client-profile-page">
-<a class="back-link" href="/ui/clients/{{.Client.ID}}" aria-label="返回客户端详情"><span aria-hidden="true">‹</span>客户端详情</a>
-<h1>更换 profile</h1>
-<p>选择 {{.Client.Name}} 要绑定的新 profile。确认前先核对它将新增与失去的访问范围。</p>
+<a class="back-link" href="/ui/clients/{{.Client.ID}}" aria-label="返回电脑详情"><span aria-hidden="true">‹</span>电脑详情</a>
+<h1>更换权限分组</h1>
+<p>选择 {{.Client.Name}} 要使用的权限分组（Profile）。确认前先核对它将新增与失去的访问范围。</p>
 <nav class="profile-choice-list">
 {{range .AccessProfiles}}{{if ne .ID $.Client.ProfileID}}<a class="profile-choice" href="/ui/clients/{{$.Client.ID}}/profile?profile={{.ID}}">{{.Name}} · {{len .Servers}} 台服务器</a>{{end}}{{end}}
 </nav>

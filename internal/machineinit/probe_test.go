@@ -46,9 +46,10 @@ func TestProbeServeWebUI(t *testing.T) {
 		t.Fatalf("地址列表应包含 127.0.0.1：%v", silent.Addresses)
 	}
 
-	// 本地 HTTPS 测试服务器：自签证书，覆盖「有响应」分支。
+	// 本地 HTTPS 测试服务器：自签证书，返回 sshmgr 登录页标识，覆盖「能
+	// 确认是 sshmgr」分支。
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("<html><body><h1>管理员登录</h1><p>sshmgr 管理界面</p></body></html>"))
 	}))
 	defer server.Close()
 	runningPort := server.Listener.Addr().(*net.TCPAddr).Port

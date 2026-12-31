@@ -1,5 +1,7 @@
 # 部署形态全景：单机 / 多机部署 + 管理面（选型总览 · Plan 42 起 4→2）
 
+> **只想快点用起来**：一台电脑看[单机版新手教程](./quickstart-single-machine.md)，几台电脑共用看[多台电脑共用新手教程](./quickstart-multi-machine.md)。界面上的「中心机」就是本文的权威端，「电脑」就是客户端。
+>
 > **场景**：你的目标是"让 AI agent 用 SSH 控制我的服务器"。本页一屏看全本项目共有哪几种部署方案、各自的优劣、怎么选——**第一次选部署方式，或忘了有几种用法时，看这篇**。每种姿势的具体配置步骤链接到对应展开文档。
 >
 > **Plan 42 批1 起的模式缩减（4 → 2 + 管理面）**：旧的 ②a「在线 HTTP 直连」已**移除**（serve 不再提供任何远程 MCP 面——根路径 404，不是降级）；②c 降为应急附录；曾用于人工管理的终端图形界面（TUI）已删除，人工操作一律走 Web UI（`sshmgr ui`）或命令行。多机从此只有一种接入方式：**经桥接入**（工作机 = 本地只读缓存的零距离 client），配对入口 = `sshmgr pair` 一条龙，批准在权威端 Web UI 的配对页。
@@ -97,7 +99,7 @@ vault、master key、agent 全在**同一台机**：`.mcp.json` 里 `command: ss
 
 一台权威机器常驻 `sshmgr serve`（**权威 vault + `/snapshot` 拉取 + `/pair` 配对 + 独立 Web UI**——serve 收窄为这四件事，不再承载任何 agent 会话）。每台工作机装 `sshmgr` 二进制，以**零距离 client** 接入：
 
-1. **配对（一条龙）**：`sshmgr pair --instance <名>`——LAN 广播发现 broker（或 `--url` 直指）→ SAS 三件套人闸比对 → owner 在权威端 Web UI 的配对列表页一屏核对并批准（或 `serve pair approve`）→ 凭据自动加密下发 → 首拉落盘 → 产物 `pair.<名>.mcp.json` 抄进 agent 配置（或 `--write-mcp` 直落）。工作机的初始化向导（`sshmgr ui` 选「客户端」）只显示这条配对命令的写法，配对仍在终端执行；`SSHMGR_PAIR_ASSUME_SAS` 自动化跳比对仅命令行有。
+1. **配对（一条龙）**：`sshmgr pair --instance <名>`——LAN 广播发现 broker（或 `--url` 直指）→ SAS 三件套人闸比对 → owner 在权威端 Web UI 的配对列表页一屏核对并批准（或 `serve pair approve`）→ 凭据自动加密下发 → 首拉落盘 → 产物 `pair.<名>.mcp.json` 抄进 agent 配置（或 `--write-mcp` 直落）。工作机也可以全程用网页完成：`sshmgr ui` 选「加入已有的中心机」；`SSHMGR_PAIR_ASSUME_SAS` 自动化跳比对仅命令行有。
 2. **干活**：`.mcp.json` 用 `args: ["mcp", "--cache"]` + `env SSHMGR_TOKEN`——agent 的本地子进程用本地只读缓存干活，**命令从工作机直拨目标服务器**；缓存自动保鲜（≤30min），断网照常用（只读）。
 
 - 需要**两样凭据**：设备码（管拉取，pair 批准时自动铸发；手工路径用 `cache-tokens add --name <机> --profile <profile>` 签发）+ project token（管 spawn，pair 一并下发；手工路径 `projects add` 签发）。

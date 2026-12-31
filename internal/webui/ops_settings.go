@@ -100,9 +100,9 @@ func (r OpsRole) RoleText() string {
 	case "standalone":
 		return "单机"
 	case "server":
-		return "权威端"
+		return "中心机"
 	case "client":
-		return "客户端"
+		return "电脑"
 	case "":
 		return "尚未初始化"
 	default:

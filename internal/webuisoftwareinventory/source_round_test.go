@@ -95,13 +95,13 @@ func TestSourceStartsRoundAndBuildsRoundView(t *testing.T) {
 	if !view.Refreshing {
 		t.Fatalf("仍有等待设备的轮次应继续刷新：%+v", view)
 	}
-	if view.StatusText != "本机采集已完成，等待客户端实例回传结果" {
-		t.Fatalf("整轮状态 = %q，应为等待客户端实例回传结果", view.StatusText)
+	if view.StatusText != "本机采集已完成，等待电脑回传结果" {
+		t.Fatalf("整轮状态 = %q，应为等待电脑回传结果", view.StatusText)
 	}
 	if view.ScopeText != "" {
 		t.Fatalf("全部轮次不应有采集范围说明：%q", view.ScopeText)
 	}
-	if view.SummaryText != "已完成 1/2 台，成功 1 台，等待客户端实例 1 台，失败 0 台" {
+	if view.SummaryText != "已完成 1/2 台，成功 1 台，等待电脑 1 台，失败 0 台" {
 		t.Fatalf("汇总 = %q", view.SummaryText)
 	}
 	statusByText := map[string]string{}
@@ -111,7 +111,7 @@ func TestSourceStartsRoundAndBuildsRoundView(t *testing.T) {
 	if statusByText["工作站"] != "成功，共 3 条" {
 		t.Fatalf("本机设备文案 = %q", statusByText["工作站"])
 	}
-	if statusByText["客户端采集设备"] != "已登记，等待客户端实例 mini6 执行，实例从未同步" {
+	if statusByText["客户端采集设备"] != "已登记，等待电脑 mini6 执行，实例从未同步" {
 		t.Fatalf("等待设备文案 = %q", statusByText["客户端采集设备"])
 	}
 	if status, err := st.SoftwareCollectionStatusForDevice("客户端采集设备"); err != nil || !status.PendingImmediate {
@@ -136,7 +136,7 @@ func TestSourceStartsRoundAndBuildsRoundView(t *testing.T) {
 	if view.StatusText != "采集已完成" {
 		t.Fatalf("全部设备出结果后状态 = %q", view.StatusText)
 	}
-	if view.SummaryText != "已完成 2/2 台，成功 2 台，等待客户端实例 0 台，失败 0 台" {
+	if view.SummaryText != "已完成 2/2 台，成功 2 台，等待电脑 0 台，失败 0 台" {
 		t.Fatalf("完成后的汇总 = %q", view.SummaryText)
 	}
 	statusByText = map[string]string{}
@@ -204,16 +204,16 @@ func TestSourceStartsSingleDeviceRound(t *testing.T) {
 	if len(view.Devices) != 1 || view.Devices[0].DeviceName != "客户端采集设备" {
 		t.Fatalf("单台轮次应只包含客户端采集设备：%+v", view.Devices)
 	}
-	if view.StatusText != "本机采集已完成，等待客户端实例回传结果" {
+	if view.StatusText != "本机采集已完成，等待电脑回传结果" {
 		t.Fatalf("整轮状态 = %q", view.StatusText)
 	}
 	if !view.Refreshing {
 		t.Fatalf("仍有等待设备的轮次应继续刷新：%+v", view)
 	}
-	if view.SummaryText != "已完成 0/1 台，成功 0 台，等待客户端实例 1 台，失败 0 台" {
+	if view.SummaryText != "已完成 0/1 台，成功 0 台，等待电脑 1 台，失败 0 台" {
 		t.Fatalf("汇总 = %q", view.SummaryText)
 	}
-	if !strings.Contains(view.Devices[0].StatusText, "已登记，等待客户端实例 mini6 执行") {
+	if !strings.Contains(view.Devices[0].StatusText, "已登记，等待电脑 mini6 执行") {
 		t.Fatalf("等待设备文案 = %q", view.Devices[0].StatusText)
 	}
 	if view.ScopeText != "本轮只采集设备 客户端采集设备" {
@@ -238,7 +238,7 @@ func TestSourceStartsSingleDeviceRound(t *testing.T) {
 	if view.StatusText != "采集已完成" {
 		t.Fatalf("结果送达后的整轮状态 = %q", view.StatusText)
 	}
-	if view.SummaryText != "已完成 1/1 台，成功 1 台，等待客户端实例 0 台，失败 0 台" {
+	if view.SummaryText != "已完成 1/1 台，成功 1 台，等待电脑 0 台，失败 0 台" {
 		t.Fatalf("完成后的汇总 = %q", view.SummaryText)
 	}
 	if view.Devices[0].StatusText != "成功，共 1 条" {
@@ -311,7 +311,7 @@ func TestSourceRoundSurvivesCancelledRequestContext(t *testing.T) {
 	view := waitRoundView(t, source, func(view *webui.SoftwareInventoryRoundView) bool {
 		return view.StatusText == "采集已完成"
 	})
-	if view.SummaryText != "已完成 1/1 台，成功 1 台，等待客户端实例 0 台，失败 0 台" {
+	if view.SummaryText != "已完成 1/1 台，成功 1 台，等待电脑 0 台，失败 0 台" {
 		t.Fatalf("轮次应在请求上下文取消后照样完成，汇总 = %q", view.SummaryText)
 	}
 }

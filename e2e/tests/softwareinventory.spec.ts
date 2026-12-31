@@ -66,8 +66,11 @@ test("设备详情按类别分组并展示未识别进程信息", async ({ page,
   await expect(area).toContainText("采集时间");
   await expect(area).toContainText("正常");
 
-  for (const name of ["操作系统与内核", "服务程序", "容器镜像", "驱动与固件", "未识别进程"]) {
+  for (const name of ["操作系统与内核", "监听程序", "容器", "驱动与固件"]) {
     await expect(area.getByRole("heading", { name, exact: true })).toBeVisible();
+  }
+  for (const oldName of ["服务程序", "容器镜像", "未识别进程"]) {
+    await expect(area.getByRole("heading", { name: oldName, exact: true })).toHaveCount(0);
   }
   await expect(area.getByRole("heading", { name: /系统包（\d+ 条，默认折叠）/ })).toBeVisible();
   const packages = area.locator("h2", { hasText: "系统包" }).locator("xpath=following-sibling::details[1]");
@@ -95,7 +98,7 @@ test("设备详情高级采集设置默认折叠并支持采集", async ({ page,
   await expect(advanced.getByLabel("采集执行者")).toBeHidden();
   await advanced.locator("summary").click();
   await expect(advanced.getByLabel("采集执行者")).toBeVisible();
-  await expect(advanced.getByLabel("采集执行者")).toContainText("权威端");
+  await expect(advanced.getByLabel("采集执行者")).toContainText("中心机");
   await expect(advanced.getByLabel("采集执行者")).toContainText("laptop-client");
 
   await advanced.getByLabel("采集执行者").selectOption("laptop-client");
@@ -122,6 +125,6 @@ test("设备详情高级采集设置默认折叠并支持采集", async ({ page,
   const round = page.locator("section.software-inventory-round");
   await expect(round.getByRole("heading", { name: "工作站", exact: true })).toBeVisible();
   await expect(round).toContainText("本轮只采集设备 工作站");
-  await expect(round).toContainText(/已登记，等待客户端实例 laptop-client 执行/);
-  await expect(round).toContainText("等待客户端 1 台");
+  await expect(round).toContainText(/已登记，等待电脑 laptop-client 执行/);
+  await expect(round).toContainText("等待电脑 1 台");
 });

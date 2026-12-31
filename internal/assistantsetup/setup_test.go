@@ -94,6 +94,41 @@ func TestManualGuideUsesSSHMGRServiceAndEnvironment(t *testing.T) {
 	}
 }
 
+func TestManualGuideUsesAdditionalArgumentsForClient(t *testing.T) {
+	store := New()
+	request := webui.AssistantSetupRequest{
+		ToolID: "codex", ToolName: "Codex",
+		ExecutablePath: "/opt/sshmgr", Token: "client-token",
+		CommandArguments: []string{"mcp", "--cache", "--instance", "laptop"},
+	}
+	guide, err := store.ManualGuide(request)
+	if err != nil {
+		t.Fatalf("ManualGuide failed: %v", err)
+	}
+	// Windows 上 `--` 必须带引号，否则会被 PowerShell 吃掉。
+	separator := "--"
+	if runtime.GOOS == "windows" {
+		separator = `"--"`
+	}
+	if !strings.Contains(guide.Command, separator+" /opt/sshmgr mcp --cache --instance laptop") {
+		t.Fatalf("command should include client arguments: %s", guide.Command)
+	}
+	var decoded struct {
+		McpServers map[string]struct {
+			Command string   `json:"command"`
+			Args    []string `json:"args"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal([]byte(guide.JSON), &decoded); err != nil {
+		t.Fatalf("JSON should be valid: %v\n%s", err, guide.JSON)
+	}
+	want := []string{"mcp", "--cache", "--instance", "laptop"}
+	got := decoded.McpServers["sshmgr"].Args
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("JSON args = %#v, want %#v", got, want)
+	}
+}
+
 func TestDisplayCommandQuotesOnlyArgumentsThatNeedQuoting(t *testing.T) {
 	tests := []struct {
 		operatingSystem string
@@ -104,6 +139,11 @@ func TestDisplayCommandQuotesOnlyArgumentsThatNeedQuoting(t *testing.T) {
 			operatingSystem: "windows",
 			arguments:       []string{"mcp", "add", "sshmgr", "--", `C:\Program Files\sshmgr.exe`, "mcp"},
 			want:            `claude mcp add sshmgr "--" "C:\Program Files\sshmgr.exe" mcp`,
+		},
+		{
+			operatingSystem: "windows",
+			arguments:       []string{"--", `C:\Program Files\sshmgr.exe`, "mcp", "--cache", "--instance", "我的电脑"},
+			want:            `claude "--" "C:\Program Files\sshmgr.exe" mcp --cache --instance "我的电脑"`,
 		},
 		{
 			operatingSystem: "windows",

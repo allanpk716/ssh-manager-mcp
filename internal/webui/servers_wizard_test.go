@@ -41,7 +41,7 @@ func TestAuthorityServerWizardStagesCredentialForReverify(t *testing.T) {
 		Now:                    func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	auth.now = auth.now.Add(6 * time.Minute)
@@ -141,7 +141,7 @@ func TestAuthorityServerWizardDraftExpiresAndCanBeCleared(t *testing.T) {
 		Now:                    func() time.Time { return auth.now },
 	})
 	if err != nil {
-		t.Fatalf("构造权威端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造中心机 Web UI Handler 失败：%v", err)
 	}
 	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 	auth.now = auth.now.Add(6 * time.Minute)
@@ -548,7 +548,7 @@ func TestServerWizardTestFailuresReusesSharedResult(t *testing.T) {
 			AnchorCopied: true, AnchorCopyFromServerName: "sibling", AnchorCopyConflict: true,
 			Result: &ServerConnectionTestResultView{
 				State: ServerConnectionTestFailed, FailureLabel: item.label,
-				Hint: "请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。",
+				Hint: "请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
 				Attempts: []ServerConnectionTestAttemptView{{
 					NetworkName: "家A局域网", Address: "192.0.2.20",
 					Source: models.DialAddressSourcePhysical, FailureLabel: item.label,
@@ -563,7 +563,7 @@ func TestServerWizardTestFailuresReusesSharedResult(t *testing.T) {
 			"这台服务器已保存，改好后再测一次即可", ">返回修改<",
 			`class="connection-test-result is-failed"`,
 			"连不上</strong> · " + item.label,
-			"请补登记本机设备与目标设备的共同网络；单机部署与权威端也可先设定本机设备。",
+			"请补登记本机设备与目标设备的共同网络；单机部署与中心机也可先设定本机设备。",
 			"展开看每个候选地址的结果",
 			`aria-expanded="false"`,
 			"家A局域网",

@@ -85,7 +85,8 @@ func VaultDirIsUserLevel() (bool, error) {
 	}
 	userDir, err := userLevelVaultDir()
 	if err != nil {
-		return false, err
+		// systemd 等系统服务没有 HOME，此时不存在用户级目录。
+		return false, nil
 	}
 	return samePath(dir, userDir), nil
 }

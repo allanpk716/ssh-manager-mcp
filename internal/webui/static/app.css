@@ -139,7 +139,6 @@ main {
 
 .header-actions a,
 .header-actions button,
-.login-page button,
 .password-page button,
 .reverify-page button {
   color: var(--color-accent);
@@ -153,14 +152,21 @@ main {
 }
 
 .header-actions button:hover,
-.login-page button:hover,
 .password-page button:hover,
 .reverify-page button:hover {
   border-color: var(--color-accent);
 }
 
-.version-hint,
-.readonly-notice {
+/* 登录页未登录时没有一级导航，卡片与主按钮单独居中。 */
+.login-page {
+  margin: 0 auto;
+}
+
+.login-page button[type="submit"] {
+  width: 100%;
+}
+
+.version-hint {
   max-width: 960px;
   margin: var(--space-medium) auto 0;
   padding: var(--space-small) var(--space-medium);
@@ -168,6 +174,12 @@ main {
   border-radius: 8px;
   background: var(--color-warning-background);
   color: var(--color-warning-text);
+}
+
+/* 电脑端的只读说明用普通文字，不用警告配色。 */
+.readonly-notice {
+  margin: 0 0 var(--space-medium);
+  color: var(--color-muted);
 }
 
 h1 {
@@ -524,6 +536,39 @@ h1 {
   overflow-x: auto;
 }
 
+/* 操作记录页列多、内容长：表格在自己的横向滚动容器里，页面本体不横向
+   溢出；窄屏沿用卡片布局。 */
+.audit-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.audit-table th,
+.audit-table td {
+  overflow-wrap: anywhere;
+}
+
+.server-audit .audit-table th,
+.server-audit .audit-table td {
+  white-space: nowrap;
+}
+
+.server-audit .audit-table .audit-summary {
+  min-width: 20rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.server-audit .audit-action-label,
+.server-audit .audit-action-code {
+  display: block;
+}
+
+.server-audit .audit-action-code {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
 .secret-matrix-table th {
   white-space: nowrap;
 }
@@ -824,10 +869,10 @@ h1 {
 }
 
 .pairing-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-medium);
+  align-items: stretch;
   margin-top: var(--space-medium);
 }
 
@@ -856,9 +901,19 @@ h1 {
   line-height: 1.6;
 }
 
-.pairing-form,
-.pairing-reject-form {
-  align-items: flex-start;
+.pairing-actions > form {
+  min-width: 0;
+  width: 100%;
+}
+
+.pairing-actions > .pairing-reject-form:not(:has(button)) {
+  display: none;
+}
+
+.pairing-form {
+  display: grid;
+  gap: 12px;
+  align-items: stretch;
 }
 
 .pairing-form select,
@@ -1662,6 +1717,11 @@ button.danger {
 .home-card-list {
   display: grid;
   gap: 12px;
+}
+
+/* 电脑列表页：说明文字与列表之间留出呼吸空间。 */
+.client-list {
+  margin-top: var(--space-large);
 }
 
 .home-task {

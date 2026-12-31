@@ -1,187 +1,235 @@
-# 多机快速上手（Quickstart · pair 一条龙版）
+# 多台电脑共用：新手教程
 
-> **场景**：你在**多台机器**（笔记本 / 台式机 / 家用服务器）上工作，想让所有机器上的 AI agent 共用**同一份**服务器清单 —— 但凭据只存在一台权威 broker 上，工作机只持本地只读缓存。
->
-> 全文只讲「最少要做什么」。架构 / 配对协议细节 / 多实例 / runbook 看详尽版 [`multi-machine.md`](./multi-machine.md)。
->
-> **Plan 42 批1 起**：新机入网 = `sshmgr pair` 一条命令（不再跨机手抄设备码/token/指纹三串字符串；想看指引可在工作机 `sshmgr ui` 的初始化向导里选「客户端」），批准在权威端 Web UI 的配对页；agent 一律走本地只读缓存（多机 agent 只读 + 执行，写操作在管理面）。
+> 几台电脑共用一份服务器清单：密码和私钥只存在一台机器上，其他电脑加入以后，上面的 AI 就能直接用。
+> 不需要任何基础，跟着做一遍大约 15 分钟。
 
----
+只有一台电脑？看[单机版新手教程](./quickstart-single-machine.md)，更简单。以后想多台一起用，再回来按这篇做，已经添加的服务器可以一起搬过来。
 
-## 架构一句话
+## 它是怎么工作的
 
-一台 **VLAN 服务器**跑 `sshmgr serve`（常驻，持有权威 vault；只做三件事：**权威 vault + `/snapshot` 拉取 + `/pair` 配对**，另由 serve 进程的独立监听提供 Web UI）；各工作机 `sshmgr pair` 一条龙入网，之后 agent 用**本地只读缓存**干活。**命令实际从工作机直拨目标服务器**，broker 不在命令路径上。
-
-```
- ┌──工作机（笔记本/台式机）──┐  pair 入网+保鲜拉取 ┌──VLAN 服务器──┐
- │  Claude Code            │ ──TLS+指纹钉死──▶ │  sshmgr   │
- │  （agent）              │                  │  serve         │ ← 权威 vault
- │  本地只读缓存 cache.bin │ ◀── 凭据自动下发 ──│  （常驻）       │   + /snapshot
- └──────────┬────────────┘   （SAS 人闸后）     └────────────────┘   + /pair
-            │ agent 跑命令时直拨
-            ▼
-        目标服务器们
+```text
+        中心机（一直开着的那台）
+        保存服务器清单、密码、私钥
+          │                │
+     你批准后同步      你批准后同步
+          ▼                ▼
+       笔记本            台式机
+       AI 助手           AI 助手
+          │                │
+          └──登录并执行──▶ 服务器
 ```
 
+- **中心机**：保存服务器清单和密码的那一台。你在它的管理页面里添加服务器、批准电脑、决定每台电脑能用哪些服务器。
+- **电脑**：你平时干活的机器，上面有 AI 工具。加入中心机以后，会在本机留一份加密的副本，所以**中心机临时关机也照样能用**。
+- 命令是从你手上这台电脑直接连到服务器的，不经过中心机。所以**电脑自己要能连到那些服务器**。
+
+## 开始之前，准备好这些
+
+1. **选一台当中心机**：最好一直开着，并且其他电脑能连到它，例如家里的小主机、办公室的服务器、不关机的台式机。Windows、macOS、Linux 都可以。你需要有它的管理员权限。
+2. **至少一台要加入的电脑**，装有 Claude Code、Codex、Cursor 或其他支持 MCP 的 AI 工具，和中心机在同一个网络里。
+3. **一台服务器的登录信息**：地址、用户名，以及密码或私钥文件。
+
 ---
 
-## 关键：自动加密（零证书配置）
+## 第一部分：安装中心机
 
-`serve` **首次启动自动生成一张自签证书**，从此强制 TLS —— 你**不用碰 openssl、不用分发 CA 证书、不用配信任库**。工作机用证书的 **SPKI 指纹**钉死对端（首次连接即校验，防 MITM）；pair 时代指纹**自动交付**（discovery offer 自带、pair 信封内封入），没有任何要手抄的证书材料。
+下面这些在**中心机**上做。
 
----
+### 1. 下载并解压
 
-## Step 1 — 服务器侧：建清单 + 启动 serve
+打开[发布页](https://github.com/allanpk716/ssh-manager-mcp/releases/latest)，下载对应的压缩包：
 
-在将常驻 broker 的那台 VLAN 服务器上操作。
+| 中心机的系统 | 选文件名里带这几个字的 |
+|---|---|
+| 大多数 Windows 电脑 | `windows_amd64.zip` |
+| 苹果电脑，M 系列芯片 | `darwin_arm64.tar.gz` |
+| 苹果电脑，英特尔芯片 | `darwin_amd64.tar.gz` |
+| Linux，大多数电脑 | `linux_amd64.tar.gz` |
 
-**Web UI（推荐）**：运行 `sshmgr ui`，初始化向导选**权威端**，按「建 vault → 设管理员口令 → 安装 serve」三步走：
+解压到一个**固定的文件夹**，以后不要移动：中心机每次开机都从这里启动它。
 
-1. 建 vault（随机主密钥文件加密）——命令行等价命令：`sshmgr init --role server`；
-2. 设管理员口令（两遍输入）——命令行等价命令：`sshmgr serve admin set`；
-3. 安装 serve——向导按操作系统显示完整提权命令与复制按钮：
-   - Linux / macOS：`sudo <sshmgr 绝对路径> serve install --addr 0.0.0.0:7878`
-   - Windows：在管理员 PowerShell 中运行 `& "<sshmgr 绝对路径>" serve install --addr 0.0.0.0:7878`
+### 2. 运行一条命令
 
-   页面每 2 秒自动检查 serve；检测到运行后显示正式 Web UI 全部地址，`sshmgr ui` 退出。
-
-**纯命令行（无显示器机器）**：
+**Linux**（没有显示器、远程登录进去操作也可以）
 
 ```bash
-sshmgr init --role server          # 选角色 + 建 vault（输出主密钥位置与备份提醒）
-sshmgr serve admin set             # 设管理员口令
-sudo <sshmgr 绝对路径> serve install --addr 0.0.0.0:7878   # 注册系统服务并启动
+cd ~/sshmgr                  # 换成你放程序的文件夹
+sudo ./sshmgr serve setup
 ```
 
-装好后打开正式 Web UI（serve 进程独立监听的 `https://<本机地址>/ui/`，管理员口令登录），像单机一样把服务器和 profile 建好（**project 不用预建**——pair 批准时自动建 `pair-<设备名>`）；命令行等价命令：
+**苹果电脑**
 
 ```bash
-# 录入目标服务器（凭据只在这台机上）+ 分组授权：
-sshmgr servers add --name gpu --host 192.0.2.10 --user deploy --password '...'
-sshmgr profiles add team-a && sshmgr profiles grant team-a gpu
+cd ~/sshmgr
+xattr -d com.apple.quarantine sshmgr       # 解除系统拦截，只需要做一次
+sudo ./sshmgr serve setup
 ```
 
-前台启动（自动自签证书 + 强制 TLS + UDP 发现 + 配对面，全默认开；已用上面的 `serve install` 注册系统服务时无需再跑）：
+**Windows**
+
+右键「开始」菜单，选「终端（管理员）」，然后：
+
+```powershell
+cd C:\Tools\sshmgr           # 换成你放程序的文件夹
+.\sshmgr.exe serve setup
+```
+
+它会问你一两个问题：
+
+- **设一个管理密码**，输入两遍。打开管理页面时要用。输入时屏幕上不显示，这是正常的。
+- **让同一网络里的其他电脑也能打开管理页面吗？** 直接按回车（选「是」），以后在哪台电脑上都能管理。
+
+其余全部自动完成：创建加密存储、注册成开机自动运行的服务、检查能不能打开。最后会告诉你管理页面的网址：
+
+![安装完成，显示管理页面网址](images/tutorial-server/01-setup.png)
+
+> **要是中途失败了**，照它说的改好，再运行一次同样的命令就行。已经完成的步骤会自动跳过，不会弄坏数据。
+
+> **这台电脑以前用过单机版？** 它会问要不要把原来的服务器搬过来，选「是」就不用重新添加。
+
+### 3. 打开管理页面
+
+在任意一台能连到中心机的电脑上，用浏览器打开刚才显示的网址。
+
+浏览器会提示「您的连接不是私密连接」，点「高级」→「继续前往」。这是因为证书由中心机自己生成，没有找机构购买。提示里能看到的证书指纹，与安装完成时显示的一致就可以放心。
+
+输入管理密码登录，能看到「两步开始用」：
+
+![中心机主页](images/tutorial-server/02-home.png)
+
+---
+
+## 第二部分：添加服务器
+
+点「添加服务器」，填地址、用户名和密码；用私钥登录的，在「登录方式」里选「私钥文件」。想起个好记的名字，就展开「更多选项」填写。
+
+![添加服务器](images/tutorial-server/03-add-server.png)
+
+点「保存并测试连接」，看到「已连上」就可以了。
+
+**中心机连不上，但你的电脑能连上？** 也没问题，保存就行：真正使用时是电脑去连的。
+
+已经有 `~/.ssh/config` 的，可以一次导入多台。
+
+---
+
+## 第三部分：让一台电脑加入
+
+需要两边配合：**在电脑上申请，在中心机的管理页面上批准。** 建议两个窗口都开着。
+
+### 1. 在要加入的电脑上：运行 sshmgr
+
+和中心机一样，下载对应的压缩包，解压到固定的文件夹。然后：
+
+- **Windows**：双击 `sshmgr.exe`。弹出「Windows 已保护你的电脑」时，点「更多信息」→「仍要运行」。
+- **苹果电脑**：在终端进入那个文件夹，先运行 `xattr -d com.apple.quarantine sshmgr`，再运行 `./sshmgr ui`。
+- **Linux**：在终端进入那个文件夹，运行 `./sshmgr ui`。
+
+浏览器会自动打开。在「几台电脑一起用」下面，点「加入已有的中心机」：
+
+![选择加入已有的中心机](images/tutorial-server/04-role.png)
+
+### 2. 在这台电脑上：找到中心机，申请加入
+
+页面会自动搜索同一网络里的中心机。选中它，给这台电脑起个名字，点「申请加入」。
+
+![找到中心机](images/tutorial-server/05-find.png)
+
+**没有找到？** 在中心机的管理页面打开「电脑」→「让一台电脑加入」，复制最下面的加入地址，粘贴过来。
+
+接着会显示三样东西：电脑名、中心机地址、6 位数字。**这个页面不要关。**
+
+![等待批准，显示 6 位数字](images/tutorial-server/06-wait.png)
+
+### 3. 在中心机的管理页面上：批准
+
+主页会冒出一张卡片「…… 想加入，等你批准」，点「去批准」：
+
+![批准电脑](images/tutorial-server/07-approve.png)
+
+1. **核对三项**：电脑名、地址、6 位数字，要和那台电脑屏幕上的完全一样。数字不一样就点「拒绝」，说明有人在中间捣乱。
+2. **勾选它能用哪些服务器**。没勾的它完全用不了，以后随时能改。
+3. 勾上「我已核对」，点「批准」。
+
+### 4. 回到那台电脑：确认并连接 AI 工具
+
+页面会自动变成「已批准」，点「数字一样，完成加入」。
+
+然后选你在用的 AI 工具，点「连接」：
+
+![连接 AI 工具](images/tutorial-server/08-assistant.png)
+
+- 显示「已检测到」的工具，保持勾选「帮我自动写好配置」，不用自己改任何文件。
+- 没有自动写好的，页面会给出要粘贴的内容，照着做就行。里面带着访问令牌，不要发给别人。
+
+### 5. 让 AI 试一次
+
+把 AI 工具**完全退出，再重新打开**，对它说：
+
+> 列出我可以用的服务器
+
+> 看看 web-1 的磁盘还剩多少
+
+![AI 查到了磁盘空间](images/tutorial-server/09-chat.png)
+
+能回答就成功了。这个管理页面可以关掉，AI 照样能用。
+
+**再来一台电脑？** 重复第三部分就行，服务器不用重新添加。
+
+---
+
+## 日常会用到的
+
+在中心机的管理页面里（任意一台电脑的浏览器都能打开）：
+
+| 我想…… | 去哪里 |
+|---|---|
+| 再加一台服务器 | 「服务器」→「添加服务器」，再到「电脑」里勾选谁能用 |
+| 改某台电脑能用哪些服务器 | 「电脑」→ 点那台电脑 → 勾选并保存 |
+| 某台电脑丢了、不用了 | 「电脑」→ 点那台电脑 →「移除这台电脑」 |
+| 再让一台电脑加入 | 「电脑」→「让一台电脑加入」 |
+| 看 AI 执行过什么 | 「更多」→「操作记录」 |
+| 备份 | 「更多」→「备份」，说明见 [backup-restore.md](./backup-restore.md) |
+
+![电脑详情，勾选能用的服务器](images/tutorial-server/10-computer.png)
+
+**改动多久生效？** 电脑会自己来取，正在用的 AI 一般 5 分钟内生效。想马上生效，在那台电脑上运行 `sshmgr ui`，在主页点「立即同步」。
+
+中心机「更多」里排在下面的功能（权限分组、机密项、共享存储、软件清单、网络拓扑等）**一般用不到**，忽略也不影响使用。
+
+## 四件要记住的事
+
+1. **AI 看不到密码，但真的能在服务器上执行命令。** 重要的服务器可以不勾选，或者给它一个权限比较小的账号。
+2. **备份中心机。** 所有服务器的密码都在它上面，安装完成时显示的主密钥文件是打开它们的钥匙，丢了就打不开了。
+3. **丢了电脑，除了移除，还要改服务器密码。** 移除以后那台电脑取不到新内容，但它本地已有一份加密的副本，彻底放心的办法是把它用过的服务器改掉密码。细节见 [threat-model.md](./threat-model.md)。
+4. **不要移动程序。** 中心机移动了程序会启动不了，在新位置重新运行一次 `serve setup`；电脑移动了程序，到「AI 助手」里重新连接一次。
+
+## 遇到问题
+
+| 现象 | 怎么办 |
+|---|---|
+| 中心机是 Windows，别的电脑连不上它 | 在中心机打开「设置 → 网络和 Internet」，点当前的连接，把网络类型从「公用」改成「专用」 |
+| `serve setup` 说需要管理员权限 | Linux 和苹果电脑在命令前加 `sudo`；Windows 要用「终端（管理员）」 |
+| 其他电脑打不开管理页面 | 先确认两台机器在同一个网络。再看中心机的防火墙：要放行 TCP 7878、TCP 7879 和 UDP 7878，`serve setup` 会给出对应的命令 |
+| 加入时搜不到中心机 | 有些网络会拦住自动搜索。用「加入地址」，见第三部分第 2 步 |
+| 申请过期了 | 申请 10 分钟内有效，在那台电脑上重新申请一次 |
+| 忘了管理密码 | 在中心机上运行 `sudo ./sshmgr serve admin set` 重新设置（Windows 用管理员终端，不加 `sudo`） |
+| AI 说没有这个工具 | 完全退出 AI 工具再打开 |
+| AI 看不到某台服务器 | 在中心机「电脑」里勾上它，再到那台电脑的主页点「立即同步」 |
+| AI 能看到服务器，但连不上 | 命令是从那台电脑连出去的。先确认那台电脑自己能连到服务器，例如有没有打开 VPN |
+| 其他情况 | 在出问题的那台机器上运行检查命令：`sshmgr doctor`，它会逐项检查 |
+
+---
+
+## 更喜欢命令行
 
 ```bash
-sshmgr serve --addr 0.0.0.0:7878
-# → listening on 0.0.0.0:7878 (tls=auto)
-# → auto-TLS cert (self-signed). client pin: sha256:abcd1234...
-# → sshmgr serve: discovery: udp/7878 (on)
+# 中心机：无人值守安装，密码从标准输入读
+printf '%s\n' '管理密码' | sudo ./sshmgr serve setup --yes --password-stdin
+
+# 电脑：申请加入，终端里会显示同样的 6 位数字
+sshmgr pair --instance my-laptop                         # 自动搜索中心机
+sshmgr pair --instance my-laptop --url '<加入地址>'       # 或者直接用加入地址
 ```
 
-`serve install` 用 kardianos 注册系统服务并设开机自启，三平台一条龙。
-
----
-
-## Step 2 — 工作机：`sshmgr pair` 一条龙
-
-每台工作机装好 `sshmgr` 后（完整流程细节见 [`multi-machine.md`](./multi-machine.md#配对入网sshmgr-pairplan-42)）：
-
-```bash
-sshmgr pair --instance laptop
-# → 同网段自动发现 broker（拿不到 offer 就 --url https://192.0.2.5:7878 直指，
-#   跨网段/防火墙挡 UDP 时的兜底；--url 不带 --pin 默认拒连，属预期——见下方安全策略）
-# → 屏显三件套：laptop @ https://192.0.2.5:7878 SAS 482913
-# → 去权威端批准：Web UI 配对列表页一屏对照三项并选 profile
-#   （或 serve pair approve laptop --profile team-a）
-#   列表同屏显示实例名、目标地址与真 SAS——与本机屏幕三项逐位一致再批
-# → 批准后 120 秒内自动完成：凭据加密下发 → 首拉落盘 → 产物 pair.laptop.mcp.json
-```
-
-> **指引页面**：工作机运行 `sshmgr ui`，初始化向导选「客户端」会显示上面的配对命令写法（含 `--url` / `--pin` / `--write-mcp` 的一句话说明）与「到权威端 Web UI 的配对页批准」——页面只展示指引，配对仍在终端执行。CI/无人值守直接用 CLI（`SSHMGR_PAIR_ASSUME_SAS` 自动化跳比对仅 CLI 有，人工配对永远逐位比对短认证码）。
-
-收尾一步——把产物里的片段抄进该机 `.mcp.json`（或 pair 时加 `--write-mcp <path>` 直接落位）：
-
-```json
-{
-  "mcpServers": {
-    "ssh": {
-      "command": "sshmgr",
-      "args": ["mcp", "--cache"],
-      "env": { "SSHMGR_TOKEN": "<项目token>" }
-    }
-  }
-}
-```
-
-> 产物文件 `pair.laptop.mcp.json` 在实例目录里、含真值 token（0600）——终端只显示 `<project-token>` 占位符；首拉即使失败凭据也已在盘，重跑 `cache pull --instance laptop` 即补上缓存。
-
-重启 Claude Code → agent 用本地缓存跑命令（只读 + 已授权的 exec/传输/转发；断网照常，保鲜 ≤30min 需在线）。要加改删服务器（写操作），去权威端 Web UI（或权威端命令行）——多机 agent 没有写权限是设计，不是缺陷。
-
-> 把 [agent-tools.md](./agent-tools.md) 的规则模板贴进 CLAUDE.md，agent 会更守规矩（含多机只读铁律与吊销三路径）
-
----
-
-## Step 3 —（可选）缓存自动保鲜说明
-
-缓存自己保鲜，**默认无需任何系统定时器**：
-
-- **spawn 自动拉**：Claude Code 启动 `mcp --cache` 时，若缓存超过 30 分钟（`--cache-max-age` 可调，`0` 关闭）且本机存过拉取凭据，会自动拉一次新缓存；失败静默用旧缓存。
-- **会话内懒检查 + 热加载**：运行中的会话在**每次工具调用前**懒检查缓存是否超过 TTL（默认 30 分钟），过期才自动拉新，下一次工具调用即生效——无需重启 Claude Code。
-- pair 首拉已自动持久化拉取凭据（`cache.auth.json`）与离线上限（`cache.config.json`，默认 24h——**永离线设备的缓存到期自毁**，这是吊销第三路径），之后的自动拉取全靠它们。
-
----
-
-## 前置条件：目标首次连接从哪里发起？
-
-录入新目标前先想清楚一个位置问题：首次信任一台目标（把它的主机密钥锚进权威 vault）需要**到目标的网络通路** + **可写的权威存储**，而这两样常在不同机器上。
-
-- **谁能连到那台目标？** broker 自己可达 → 首次连接照旧自动落锚，无需任何操作。只有某台工作机可达（broker 对目标网段没有路由，如工控网段只接了笔记本一块网卡）→ 该机 agent 首连时自动**锚定转发**：broker 在线时锚经审计落库、首连一次成功，零仪式。
-- **首连时 broker 不可达怎么办？** 首连失败、不留任何状态，错误文案带呈现的指纹和两条补救路径：等回网后重试（锚自动转发），或 owner 拿指纹一条命令**带外锚定**：`sshmgr servers pin-hostkey <名> --fingerprint SHA256:…`（指纹可从目标机屏幕或 `ssh-keyscan <目标>` 输出取得）。
-
-（多机 agent 无写权限的设计不变——锚定转发不是本地可写层，锚始终落在权威 vault 且带审计。行为细节、清毒时序、锚残留与混布窗口见 [multi-machine.md「主机密钥锚定」](./multi-machine.md#主机密钥锚定锚定转发与带外锚定plan-48)。）
-
----
-
-## 安全策略（重要）
-
-- **指纹钉死**：工作机连 serve 时校验证书公钥 == 钉死的指纹，不等即拒。pair 场景指纹自动交付（**首次连接即校验，零 MITM 窗口**）。
-- **无锚默认拒连**：`pair --url` 直连又不带 `--pin` → **默认拒绝**（显式 `--allow-tofu` 才接受无锚通道，仅限受控环境——它没有完整 MITM 防护，见 [threat-model.md](./threat-model.md) R12）；`cache pull` 没拿到指纹同样 **hard-fail**。防的是打错别字静默降级。
-- **SAS 人闸 + 机械地址校验**：批准前 owner 在权威端 Web UI 配对列表页，把列表中的实例名、目标地址与短认证码和 client 屏三项逐位对照；serve 同时机械核对 client 声明的连接地址是否属于本机非环回地址、主机名或 `serve.public_addresses` 登记地址（不在集合内 → Web UI 只给拒绝，显式放行仅命令行）——假 discovery / 中继/研磨型中间人过不了这两道。
-- 详见 [`threat-model.md`](./threat-model.md) 的 pairing 节。
-
----
-
-## 附录：手工 enroll（存量迁移官方路径 + CI 场景）
-
-> **何时用**：① 存量 ②a 机器在**旧 serve** 上的迁移（旧版没有 `/pair`）；② CI / 无人值守自动化。日常新机一律走上面的 pair。完整版见 [`multi-machine.md` 手工 enroll](./multi-machine.md#手工-enroll存量迁移官方路径--ci-场景)。
-
-```bash
-# 服务器侧：发一张绑定 profile 的设备授权码（Web UI「访问 → 设备码」页亦可）
-sshmgr cache-tokens add --name laptop --profile team-a
-# Authorization code for "laptop" (shown once): <设备码>
-# Server fingerprint (serve cert SPKI): sha256:abcd1234...
-
-# 服务器侧：再发 project token（pair 会自动做这一步，手工路径要自己来）
-sshmgr projects add laptop --profile team-a   # Token (shown once): <项目token>
-
-# 工作机：第一次拉缓存（设备码 + 指纹一起给；之后 mcp --cache 自动保鲜）
-sshmgr cache pull --url https://192.0.2.5:7878 --token '<设备码>:sha256:abcd1234...'
-# → pulled N servers / M credentials into cache.bin
-```
-
-`.mcp.json` 同 Step 2 形态（`mcp --cache` + env token）。多实例机器给每条加 `"--instance", "<名>"`（或裸拉自动归位后按提示补）。
-
----
-
-## 存量部署升级（破坏性变更，必读）
-
-Plan 42 批1（随下个发版）起 serve **移除远程 MCP 面**——旧 ②a `.mcp.json`（`"type": "http"`）打过去是 **404**。升级已部署的多机环境按**三步迁移**：
-
-> ⚠️ **顺序铁律：先升全部工作机（client ≥ v0.10.1）并改为经桥接入，最后才升 serve。**
-
-1. **手工桥迁移**：在**旧** serve 上按上面附录的手工流程给每台工作机发码 + 拉缓存 + 配 `.mcp.json`（此时工作机二进制先升到 ≥ v0.10.1）。
-2. **升 serve**（含 ②a 移除的 Plan 42 版本，版本号发版拍板）——前置检查：全部 client 已改为经桥接入；当刻起 ②a 路径 404。
-3. **pair 时代**：此后所有新机/重配对一律 `sshmgr pair`。
-
-完整迁移 runbook + 密钥轮换 runbook → [`multi-machine.md`](./multi-machine.md) / [`compat-matrix.md`](./compat-matrix.md)。
-
----
-
-## 接下来
-
-- 架构 / pair 协议细节 / 多实例 / runbook 全部细节 → [`multi-machine.md`](./multi-machine.md)
-- cache-tokens 生命周期 / 吊销三路径 → [`multi-machine.md`](./multi-machine.md#吊销机器失窃--设备码泄露)
-- 备份 / 迁移整个 vault → [`backup-restore.md`](./backup-restore.md)
-- **单机用法** → [`quickstart-single-machine.md`](./quickstart-single-machine.md)
+命令行全部选项、架构、多个中心机、升级顺序等细节见 [multi-machine.md](./multi-machine.md)；管理页面的完整说明见 [web-ui-multi-machine.md](./web-ui-multi-machine.md)；怎么选部署方式见 [deployment-modes.md](./deployment-modes.md)。

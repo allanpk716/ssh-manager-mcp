@@ -1,0 +1,75 @@
+{{define "content"}}
+<section class="client-home-page">
+<header class="standalone-home-header">
+<p class="assistant-kicker">{{.ClientHome.ComputerName}}</p>
+<h1>主页</h1>
+</header>
+{{if .ClientHome.NeedsRejoin}}
+<div class="client-rejoin-card">
+<h2>{{.ClientHome.RejoinTitle}}</h2>
+<p>{{.ClientHome.RejoinDetail}}</p>
+<a class="primary-button" href="/ui/join/">重新加入</a>
+{{if .ClientHome.TechnicalDetail}}
+<details class="tech-details"><summary>技术细节</summary><pre>{{.ClientHome.TechnicalDetail}}</pre></details>
+{{end}}
+</div>
+{{else}}
+{{if .ClientHome.SyncError}}<div class="notice notice-error"><p>{{.ClientHome.SyncError}}</p></div>{{end}}
+<section class="client-connection-card">
+<h2>已加入中心机</h2>
+<dl class="client-home-details">
+<div><dt>中心机地址</dt><dd>{{if .ClientHome.CenterAddressDisplay}}{{.ClientHome.CenterAddressDisplay}}{{else}}—{{end}}</dd></div>
+<div><dt>这台电脑</dt><dd>{{.ClientHome.ComputerName}}</dd></div>
+<div><dt>上次更新</dt><dd>{{.ClientHome.UpdatedText}}</dd></div>
+</dl>
+<form method="post" action="/ui/ops/client/sync">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="return_to" value="/ui/">
+<button class="secondary-button" type="submit">立即同步</button>
+</form>
+</section>
+{{if .ClientHome.NeedsAssistant}}
+<section class="assistant-next-card">
+<h2>还差一步：连接 AI 助手</h2>
+<p>选一个你在用的 AI 工具，sshmgr 会自动写好它的配置。</p>
+<a class="primary-button" href="/ui/assistants/new">连接 AI 助手</a>
+</section>
+{{else if .ClientHome.NeedsAssistantTrial}}
+<section class="assistant-next-card">
+<h2>让 AI 试一次</h2>
+<p>在 AI 工具里随便说一句下面的话，成功后这里就不再提醒。</p>
+{{if .ClientHome.AssistantNoServerHint}}
+<p>中心机还没有给这台电脑分配服务器。请管理员在「电脑」页勾选服务器后，再让 AI 试一次。</p>
+{{else}}
+<div class="standalone-example"><code id="client-assistant-example-1">{{.ClientHome.AssistantExample1}}</code><button type="button" class="copy-button" data-copy-target="client-assistant-example-1">复制</button></div>
+<div class="standalone-example"><code id="client-assistant-example-2">{{.ClientHome.AssistantExample2}}</code><button type="button" class="copy-button" data-copy-target="client-assistant-example-2">复制</button></div>
+{{end}}
+</section>
+{{end}}
+{{if .ClientHome.ServersAvailable}}
+<section class="client-servers-card">
+<h2>能用的服务器</h2>
+{{if .ClientHome.Servers}}
+<ul class="client-server-list">
+{{range .ClientHome.Servers}}
+<li><a href="/ui/servers/{{.ID}}">{{.Name}}</a>{{if .User}}<span>{{.User}}@{{.Host}}</span>{{else}}<span>{{.Host}}</span>{{end}}</li>
+{{end}}
+</ul>
+{{else}}
+<p>中心机还没有给这台电脑分配服务器，请让管理员在「电脑」页勾选。</p>
+{{end}}
+</section>
+{{end}}
+{{if .ClientHome.RecentChanges}}
+<section class="client-recent-card">
+<h2>最近活动</h2>
+<ul class="home-recent-list">
+{{range .ClientHome.RecentChanges}}
+<li><time>{{.TimeText}}</time><span>{{.Summary}}</span></li>
+{{end}}
+</ul>
+</section>
+{{end}}
+{{end}}
+</section>
+{{end}}

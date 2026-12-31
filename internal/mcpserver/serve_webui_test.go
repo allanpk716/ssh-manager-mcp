@@ -99,7 +99,7 @@ func TestRunServeSeparatesWebUIListenerFromMainListener(t *testing.T) {
 			if readErr == nil {
 				body = string(raw)
 			}
-			if resp.StatusCode == http.StatusOK && strings.Contains(body, "管理员登录") {
+			if resp.StatusCode == http.StatusOK && strings.Contains(body, "登录中心机") {
 				succeeded = true
 				break
 			}

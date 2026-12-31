@@ -31,7 +31,7 @@ type ServerSelectionResource struct {
 func (r ServerSelectionResource) KindLabel() string {
 	switch r.Kind {
 	case authorizationResourceKindProfile:
-		return "Profile"
+		return "权限分组（Profile）"
 	case authorizationResourceKindSharedStore:
 		return "共享存储"
 	default:
@@ -82,7 +82,7 @@ type ServerSelectionView struct {
 	InitialRemoved    []AccessServerRef
 }
 
-// AuthorizationClientAccess 是一个客户端当前取得资源的途径。
+// AuthorizationClientAccess 是一个电脑当前取得资源的途径。
 type AuthorizationClientAccess struct {
 	ClientID   string
 	ClientName string
@@ -98,7 +98,7 @@ func (a AuthorizationClientAccess) ViaText() string {
 	return "经 " + strings.Join(a.ViaServers, "、")
 }
 
-// AuthorizationClientChange 是确认页里一个客户端的实际取得途径变化。
+// AuthorizationClientChange 是确认页里一个电脑的实际取得途径变化。
 type AuthorizationClientChange struct {
 	ClientID   string
 	ClientName string
@@ -159,7 +159,7 @@ type authorizationDetail struct {
 }
 
 // ServerSelectionConfirm 是 Profile 确认页的数据。机密项与共享存储的确认
-// 复用既有授权预览页，只借 Clients 字段渲染客户端影响。
+// 复用既有授权预览页，只借 Clients 字段渲染电脑影响。
 type ServerSelectionConfirm struct {
 	KindLabel    string
 	ResourceID   string

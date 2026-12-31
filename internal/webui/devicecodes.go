@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// defaultServePort 是权威端主监听的默认端口；拉取命令按它兜底，serve 进
+// defaultServePort 是中心机主监听的默认端口；拉取命令按它兜底，serve 进
 // 程会用真实监听端口覆盖。
 const defaultServePort = 7878
 
@@ -26,7 +26,7 @@ type AccessDeviceIssueView struct {
 	ReverifyPath  string
 }
 
-// AccessDeviceCodeResult 是签发设备码的一次性结果：设备码、权威端证书公
+// AccessDeviceCodeResult 是签发设备码的一次性结果：设备码、中心机证书公
 // 钥指纹和可直接粘贴的拉取命令只在签发表单提交的这次响应里出现。
 type AccessDeviceCodeResult struct {
 	Name        string
@@ -35,8 +35,8 @@ type AccessDeviceCodeResult struct {
 	PullCommand string
 }
 
-// registerDeviceCodeRoutes 只在权威端注册设备码路由：单机没有设备码，客
-// 户端的修改一律在权威端做。
+// registerDeviceCodeRoutes 只在中心机注册设备码路由：单机没有设备码，客
+// 户端的修改一律在中心机做。
 func (h *handler) registerDeviceCodeRoutes() {
 	h.mux.HandleFunc(manualClientPath, h.requireSession(h.handleAccessDeviceCodes))
 	h.mux.HandleFunc(accessDeviceCodesPath, h.requireSession(h.redirectLegacyDeviceCodes))
@@ -65,12 +65,12 @@ func (h *handler) handleAccessDeviceCodes(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "手动添加客户端页只接受 GET 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "手动添加电脑页只接受 GET 与 POST 请求。")
 		return
 	}
 	profiles, err := h.cfg.Access.ListProfiles()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取 profile 列表失败", "读取 profile 列表失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组列表失败", "读取权限分组列表失败，请稍后重试。")
 		return
 	}
 	view := &AccessDeviceIssueView{
@@ -82,7 +82,7 @@ func (h *handler) handleAccessDeviceCodes(w http.ResponseWriter, r *http.Request
 		view.ReverifyPath = reverifyPath(deviceIssueResumePath(view.Name, view.ProfileID))
 	}
 	h.renderPage(w, r, http.StatusOK, "manual-client.tmpl", pageData{
-		Title: "手动添加客户端", AccessProfiles: profiles, AccessDeviceIssue: view,
+		Title: "手动添加电脑", AccessProfiles: profiles, AccessDeviceIssue: view,
 	})
 }
 
@@ -90,7 +90,7 @@ func (h *handler) handleAccessDeviceCodeAdd(w http.ResponseWriter, r *http.Reque
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	profileID := r.PostFormValue("profile")
 	if name == "" || profileID == "" {
-		h.renderError(w, r, http.StatusBadRequest, "手动添加客户端失败", "客户端名与 profile 都不能为空。")
+		h.renderError(w, r, http.StatusBadRequest, "手动添加电脑失败", "电脑名与权限分组都不能为空。")
 		return
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
@@ -102,18 +102,18 @@ func (h *handler) handleAccessDeviceCodeAdd(w http.ResponseWriter, r *http.Reque
 		AccessWriteSource{RemoteAddress: remoteIP(r)},
 	)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "手动添加客户端失败", "手动添加客户端失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "手动添加电脑失败", "手动添加电脑失败，请稍后重试。")
 		return
 	}
 	// 一次性页面必须不可缓存；设备码只出现在这次提交响应里，没有重新查
 	// 看的路由。
 	w.Header().Set("Cache-Control", "no-store")
 	h.renderPage(w, r, http.StatusOK, "manual-client-issued.tmpl", pageData{
-		Title: "客户端接入凭据已生成", AccessDeviceIssued: &result,
+		Title: "电脑接入凭据已生成", AccessDeviceIssued: &result,
 	})
 }
 
-// devicePullServeURL 按浏览器访问权威端 Web UI 的主机名和权威端主监听端
+// devicePullServeURL 按浏览器访问中心机 Web UI 的主机名和中心机主监听端
 // 口拼出拉取命令要用的地址；Web UI 自己的监听端口与主监听端口不同，不
 // 能直接使用请求里的完整 Host。
 func (h *handler) devicePullServeURL(r *http.Request) string {

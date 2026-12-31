@@ -1,8 +1,9 @@
 {{define "content"}}
 <section class="client-audit-page">
 <h1>本机审计</h1>
-<p class="client-audit-instance">实例：{{.OpsClientInstance}}</p>
+<p class="client-audit-instance">当前电脑：{{.OpsClientInstance}}</p>
 {{if .OpsClientAuditRows}}
+<div class="audit-table-scroll server-audit">
 <table class="server-table audit-table">
 <thead>
 <tr><th scope="col">时间</th><th scope="col">项目</th><th scope="col">服务器</th><th scope="col">动作</th><th scope="col">摘要</th><th scope="col">状态</th><th scope="col">来源</th><th scope="col">来源地址</th></tr>
@@ -10,17 +11,18 @@
 <tbody>
 {{range .OpsClientAuditRows}}
 <tr class="audit-row">
-<td>{{.TS.Format "2006-01-02 15:04:05"}}</td>
+<td>{{formatTime .TS}}</td>
 <td>{{.ProjectDisplay}}</td>
 <td>{{.ServerDisplay}}</td>
-<td>{{.Action}}</td>
-<td>{{.CommandDisplay}}</td>
+<td class="audit-action">{{if .HasActionLabel}}<span class="audit-action-label">{{.ActionLabel}}</span><small class="audit-action-code">{{.Action}}</small>{{else}}{{.Action}}{{end}}</td>
+<td class="audit-summary">{{.CommandDisplay}}</td>
 <td>{{.Status}}</td>
 <td>{{.SourceText}}</td>
 <td>{{if .SourceIP}}{{.SourceIP}}{{else}}—{{end}}</td>
 </tr>{{end}}
 </tbody>
 </table>
+</div>
 {{else}}
 <p class="empty-list">没有本机审计记录。</p>
 {{end}}

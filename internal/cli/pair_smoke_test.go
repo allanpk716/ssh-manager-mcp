@@ -56,3 +56,29 @@ func TestPairCmd_BadPinHardError(t *testing.T) {
 		t.Fatalf("a pin-shaped-but-invalid value must hard-fail before any network, got %v", err)
 	}
 }
+
+func TestPairCmd_JoinAddressAndPinConflict(t *testing.T) {
+	fingerprint := "sha256:" + strings.Repeat("a", 64)
+	root := NewRootCmd()
+	root.SetArgs([]string{
+		"pair", "--url", "https://127.0.0.1:7878" + "#" + fingerprint,
+		"--instance", "x", "--pin", "sha256:" + strings.Repeat("b", 64),
+	})
+	root.SetOut(new(bytes.Buffer))
+	root.SetErr(new(bytes.Buffer))
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "不一致") {
+		t.Fatalf("conflicting fingerprints must fail before network, got %v", err)
+	}
+}
+
+func TestPairCmd_JoinAddressRequiresFingerprint(t *testing.T) {
+	root := NewRootCmd()
+	root.SetArgs([]string{"pair", "--url", "https://127.0.0.1:7878#sha256:abc", "--instance", "x"})
+	root.SetOut(new(bytes.Buffer))
+	root.SetErr(new(bytes.Buffer))
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "sha256:<64 hexadecimal characters>") {
+		t.Fatalf("invalid join address fingerprint must fail, got %v", err)
+	}
+}

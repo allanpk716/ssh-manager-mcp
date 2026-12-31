@@ -9,7 +9,7 @@ test("空机器一键完成单机初始化并延续会话进入正式首页", as
     await expect(page.getByRole("navigation", { name: "一级导航" })).toHaveCount(0);
     await expect(page.getByText("让 AI 助手帮你操作服务器，而它看不到你的密码和私钥。")).toBeVisible();
     await expect(page.getByRole("heading", { name: "只在这台电脑上用" })).toBeVisible();
-    await expect(page.getByText("多台电脑共用一套服务器（高级）")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "几台电脑一起用" })).toBeVisible();
 
     await page.getByRole("button", { name: "开始使用" }).click();
     await expect(page.getByRole("heading", { name: "准备好了" })).toBeVisible();

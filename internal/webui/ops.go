@@ -54,10 +54,10 @@ var opsAuditSources = []struct {
 }{
 	{Value: opsAuditSourceCLI, Label: "命令行"},
 	{Value: opsAuditSourceWebUI, Label: "Web UI"},
-	{Value: opsAuditSourceAgent, Label: "agent"},
+	{Value: opsAuditSourceAgent, Label: "AI 助手"},
 }
 
-// ProjectDisplay 返回项目显示名；owner 行显示「owner」。
+// ProjectDisplay 返回项目显示名；没有项目时显示管理页面动作。
 func (r OpsAuditRow) ProjectDisplay() string {
 	if r.ProjectName != "" {
 		return r.ProjectName
@@ -65,7 +65,7 @@ func (r OpsAuditRow) ProjectDisplay() string {
 	if r.ProjectID != "" {
 		return r.ProjectID
 	}
-	return "owner"
+	return "管理页面"
 }
 
 // ServerDisplay 返回服务器显示名；没有服务器上下文时显示「无」。
@@ -102,8 +102,30 @@ func (r OpsAuditRow) CommandDisplay() string {
 	return r.Command
 }
 
-// OpsStore 是 Web UI 读取页面运维能力的唯一入口。单机与权威端由运维模块
-// 适配实现；处理器测试用桩，本包不接触数据库结构和文件布局。权威端重启
+// auditActionText 返回操作记录页的中文动作说明。权限分组说明不带括号里的
+// 英文名，避免主表格出现额外术语。
+func auditActionText(action string) (string, bool) {
+	label, ok := homeAuditActionText[action]
+	if !ok {
+		return "", false
+	}
+	return strings.TrimSuffix(label, "（Profile）"), true
+}
+
+// ActionLabel 返回操作记录页的中文动作说明；没有说明时模板直接显示原动作名。
+func (r OpsAuditRow) ActionLabel() string {
+	label, _ := auditActionText(r.Action)
+	return label
+}
+
+// HasActionLabel 报告这个动作是否有中文说明。
+func (r OpsAuditRow) HasActionLabel() bool {
+	_, ok := auditActionText(r.Action)
+	return ok
+}
+
+// OpsStore 是 Web UI 读取页面运维能力的唯一入口。单机与中心机由运维模块
+// 适配实现；处理器测试用桩，本包不接触数据库结构和文件布局。中心机重启
 // 服务是单独的响应结束调度能力，通过 Config.ServiceRestart 显式注入。
 type OpsStore interface {
 	QueryAudit(query OpsAuditQuery) ([]OpsAuditRow, error)
@@ -117,20 +139,20 @@ type OpsStore interface {
 	SetSetting(key, value string, source OpsWriteSource) error
 	UnsetSetting(key string, source OpsWriteSource) error
 	ReadRole() (OpsRole, error)
-	// QueryClientAudit 读取客户端实例目录中的本机审计日志文件。instance 空串
+	// QueryClientAudit 读取电脑目录中的本机审计日志文件。instance 空串
 	// 表示默认实例，处理器按当前浏览器会话传入。
 	QueryClientAudit(instance string, limit int) ([]OpsAuditRow, error)
 	// CheckUpdate 与 ApplyUpdate 的 instance 语义同上；升级服务按传入实例读
 	// 取推荐版本。
 	CheckUpdate(instance string) (OpsUpdateStatus, error)
 	ApplyUpdate(instance, sourceIP string) (OpsUpdateApplyResult, error)
-	// ListClientInstances 返回本机客户端实例及材料是否齐全。
+	// ListClientInstances 返回本机电脑及材料是否齐全。
 	ListClientInstances() ([]OpsClientInstance, error)
-	// ClientStatus 读取指定客户端实例的连接状态与本地快照摘要。
+	// ClientStatus 读取指定电脑的连接状态与本地快照摘要。
 	ClientStatus(instance string) (OpsClientStatus, error)
 	// SwitchClientInstance 校验目标实例可切换并写实例本机审计。
 	SwitchClientInstance(from, instance, sourceIP string) error
-	// SyncClient 立即同步指定客户端实例并写实例本机审计。
+	// SyncClient 立即同步指定电脑并写实例本机审计。
 	SyncClient(instance, sourceIP string) (OpsClientStatus, error)
 }
 
@@ -210,14 +232,16 @@ const (
 	opsAuditPage = 100
 )
 
-// registerOpsRoutes 按本机角色注册运维区域路由：单机与权威端注册备份、设
-// 置与权威 vault 审计页；客户端注册客户端页、升级页与本机审计页。
+// registerOpsRoutes 按本机角色注册运维区域路由：单机与中心机注册备份、设
+// 置与权威 vault 审计页；电脑注册电脑页、升级页与本机审计页。
 func (h *handler) registerOpsRoutes() {
 	h.mux.HandleFunc(opsRootPath, h.requireSession(h.handleOpsRoot))
 	if h.cfg.Role == RoleStandalone && h.cfg.MachineInit != nil {
 		h.caps.CanUpgradeToServer = true
 		h.mux.HandleFunc(opsUpgradeServerPath, h.requireSession(h.handleOpsUpgradeServer))
 		h.mux.HandleFunc(opsUpgradeServerConfirmPath, h.requireSession(h.handleOpsUpgradeServerConfirm))
+		h.mux.HandleFunc(opsUpgradeServerProbePath, h.requireSession(h.handleOpsUpgradeServerProbe))
+		h.mux.HandleFunc(opsUpgradeServerFinishPath, h.requireSession(h.handleOpsUpgradeServerFinish))
 	}
 	if h.cfg.Ops == nil {
 		h.caps.ShowOpsArea = false
@@ -326,7 +350,7 @@ func (h *handler) handleOpsAudit(w http.ResponseWriter, r *http.Request) {
 		olderPath = opsAuditPath + "?" + values.Encode()
 	}
 	data := pageData{
-		Title: "审计", OpsAuditRows: rows, OpsAuditFilter: view,
+		Title: "操作记录", OpsAuditRows: rows, OpsAuditFilter: view,
 		OpsAuditHasMore: hasMore, OpsAuditOlderPath: olderPath,
 	}
 	page := "audit.tmpl"

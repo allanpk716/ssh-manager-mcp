@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// AccessProfileSummary 是 Profile 页的一行展示数据：profile 本身、授权服
+// AccessProfileSummary 是权限分组页的一行展示数据：profile 本身、授权服
 // 务器，以及引用它的项目令牌与设备码。
 type AccessProfileSummary struct {
 	ID          string
@@ -30,7 +30,7 @@ type AccessReference struct {
 	Status string
 }
 
-// ClientSummary 是客户端列表的一行。设备码本体绝不出现；令牌前缀只在详
+// ClientSummary 是电脑列表的一行。设备码本体绝不出现；令牌前缀只在详
 // 情页作为凭据摘要展示。
 type ClientSummary struct {
 	ID            string
@@ -40,26 +40,26 @@ type ClientSummary struct {
 	ServerCount   int
 	LastPullAt    time.Time
 	ClientVersion string
-	// RecommendedVersion 是权威端推荐客户端使用的版本。
+	// RecommendedVersion 是中心机推荐电脑使用的版本。
 	RecommendedVersion string
 	MachineName        string
 	// Paired 表示实例来自配对流程；否则是 owner 手动签发。
 	Paired bool
-	// Revoked 表示客户端已移除，只在历史数据需要回查时由来源给出。
+	// Revoked 表示电脑已移除，只在历史数据需要回查时由来源给出。
 	Revoked bool
 	// Stale 与 UpgradeAvailable 由页面按当前时间和推荐版本计算。
 	Stale            bool
 	UpgradeAvailable bool
 }
 
-// ClientMachine 是客户端所在机器的展示数据。
+// ClientMachine 是电脑所在机器的展示数据。
 type ClientMachine struct {
 	ID       string
 	Name     string
 	SitePath string
 }
 
-// ClientSoftwareSummary 是客户端所在机器的软件清单摘要。
+// ClientSoftwareSummary 是电脑所在机器的软件清单摘要。
 type ClientSoftwareSummary struct {
 	LastCollectedAt          time.Time
 	ItemCount                int
@@ -67,7 +67,7 @@ type ClientSoftwareSummary struct {
 	TopItems                 []string
 }
 
-// ClientResource 是客户端经 profile 服务器能拿到的一项资源。
+// ClientResource 是电脑经 profile 服务器能拿到的一项资源。
 type ClientResource struct {
 	ID         string
 	Name       string
@@ -75,7 +75,7 @@ type ClientResource struct {
 	ViaServers []string
 }
 
-// ClientDetail 是一个客户端实例的详情。
+// ClientDetail 是一个电脑的详情。
 type ClientDetail struct {
 	ClientSummary
 	ProfileID          string
@@ -106,7 +106,7 @@ type ClientMachineChoice struct {
 	ID       string
 	Name     string
 	SitePath string
-	// Available 为 false 表示这台机器已经关联另一个客户端实例。
+	// Available 为 false 表示这台机器已经关联另一个电脑。
 	Available bool
 }
 
@@ -130,7 +130,7 @@ type AccessGrantView struct {
 	ProfileName string
 	Servers     []AccessGrantChoice
 	ExpectedIDs []string
-	// NeedsReverify 表示权威端会话超过 5 分钟没有验证管理员口令。
+	// NeedsReverify 表示中心机会话超过 5 分钟没有验证管理密码。
 	NeedsReverify bool
 	// ReverifyPath 是保留当前勾选状态后返回本表单的重新验证地址。
 	ReverifyPath string
@@ -202,12 +202,12 @@ func accessServerNames(servers []AccessServerRef) string {
 	return strings.Join(names, ",")
 }
 
-// AccessStore 是 Web UI 读取和修改访问管理的唯一入口。单机与权威端由
+// AccessStore 是 Web UI 读取和修改访问管理的唯一入口。单机与中心机由
 // 访问管理模块适配实现；处理器测试用桩，本包不知道数据库结构。配对与
-// 设备码部分只在权威端注册路由，其余角色不需要实现。
+// 设备码部分只在中心机注册路由，其余角色不需要实现。
 type AccessStore interface {
 	ListProfiles() ([]AccessProfileSummary, error)
-	AddProfile(name string, source AccessWriteSource) error
+	AddProfile(name string, source AccessWriteSource) (string, error)
 	DeleteProfile(id string, source AccessWriteSource) (*AccessProfileInUse, error)
 	SetServerGrants(profileID string, expected, desired []string, source AccessWriteSource) (AccessGrantChange, *AccessGrantConflict, error)
 	PreviewServerProfileAuthorization(serverID string, desired []string) (ServerProfileAuthorizationPreview, error)
@@ -230,6 +230,7 @@ type AccessStore interface {
 	RemoveClient(id string, source AccessWriteSource) error
 	ListPairingRequests() ([]AccessPairingSummary, error)
 	ApprovePairing(id, profile string, compared bool, allowForeignTarget bool, source AccessWriteSource) error
+	ApprovePairingWithServers(id string, servers []string, profile string, compared bool, allowForeignTarget bool, source AccessWriteSource) error
 	RejectPairing(id string, source AccessWriteSource) error
 }
 
@@ -240,7 +241,7 @@ type AccessWriteSource struct {
 }
 
 const (
-	// accessRootPath 是「访问」区域的入口；客户端只有这里的提示页。
+	// accessRootPath 是「访问」区域的入口；电脑只有这里的提示页。
 	accessRootPath              = "/ui/access/"
 	accessProfilesPath          = "/ui/access/profiles"
 	accessProfileDeletePath     = "/ui/access/profiles/delete"
@@ -255,7 +256,7 @@ const (
 	legacyAccessPairingPrefix   = "/ui/access/pairing/"
 )
 
-// registerAccessRoutes 按本机角色注册访问区域路由。客户端只保留区域提示
+// registerAccessRoutes 按本机角色注册访问区域路由。电脑只保留区域提示
 // 页；后续配对、设备码、项目令牌页面在各自票据里接入这里的角色分支。
 func (h *handler) registerAccessRoutes() {
 	h.mux.HandleFunc(accessRootPath, h.requireSession(h.handleAccessRoot))
@@ -318,7 +319,7 @@ func (h *handler) handleAccessProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "Profile 页只接受 GET 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "权限分组（Profile）页只接受 GET 与 POST 请求。")
 		return
 	}
 	// 旧地址保持可用：列表读取一律进入新的授权子页。
@@ -328,15 +329,15 @@ func (h *handler) handleAccessProfiles(w http.ResponseWriter, r *http.Request) {
 func (h *handler) handleAccessProfileAdd(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	if name == "" {
-		h.renderError(w, r, http.StatusBadRequest, "新增 profile 失败", "profile 名称不能为空。")
+		h.renderError(w, r, http.StatusBadRequest, "新增权限分组失败", "权限分组名称不能为空。")
 		return
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
 		http.Redirect(w, r, reverifyPath(authorizationProfilesPath), http.StatusSeeOther)
 		return
 	}
-	if err := h.cfg.Access.AddProfile(name, AccessWriteSource{RemoteAddress: remoteIP(r)}); err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "新增 profile 失败", "新增 profile 失败，请稍后重试。")
+	if _, err := h.cfg.Access.AddProfile(name, AccessWriteSource{RemoteAddress: remoteIP(r)}); err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "新增权限分组失败", "新增权限分组失败，请稍后重试。")
 		return
 	}
 	http.Redirect(w, r, authorizationProfilesPath, http.StatusSeeOther)
@@ -344,12 +345,12 @@ func (h *handler) handleAccessProfileAdd(w http.ResponseWriter, r *http.Request)
 
 func (h *handler) handleAccessProfileDelete(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除 profile 只接受 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除权限分组只接受 POST 请求。")
 		return
 	}
 	id := r.PostFormValue("profile_id")
 	if id == "" {
-		h.renderError(w, r, http.StatusBadRequest, "删除 profile 失败", "缺少 profile 标识符。")
+		h.renderError(w, r, http.StatusBadRequest, "删除权限分组失败", "缺少权限分组标识符。")
 		return
 	}
 	if h.cfg.Role == RoleServer && !h.recentlyVerified(h.currentSession(r)) {
@@ -359,7 +360,7 @@ func (h *handler) handleAccessProfileDelete(w http.ResponseWriter, r *http.Reque
 	}
 	inUse, err := h.cfg.Access.DeleteProfile(id, AccessWriteSource{RemoteAddress: remoteIP(r)})
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "删除 profile 失败", "删除 profile 失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "删除权限分组失败", "删除权限分组失败，请稍后重试。")
 		return
 	}
 	if inUse != nil {
@@ -402,11 +403,11 @@ func (h *handler) handleAccessProfileGrants(w http.ResponseWriter, r *http.Reque
 func (h *handler) handleAccessProfileGrantPost(w http.ResponseWriter, r *http.Request, profileID string) {
 	profile, err := h.accessProfileByID(profileID)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取 profile 失败", "读取 profile 失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取权限分组失败", "读取权限分组失败，请稍后重试。")
 		return
 	}
 	if profile == nil {
-		h.renderError(w, r, http.StatusNotFound, "profile 不存在", "请求的 profile 不存在。")
+		h.renderError(w, r, http.StatusNotFound, "权限分组不存在", "请求的权限分组不存在。")
 		return
 	}
 	expected := r.PostForm["expected"]
@@ -524,7 +525,7 @@ func (h *handler) renderGrantConflict(w http.ResponseWriter, r *http.Request, st
 		ID: profileID, Name: conflict.ProfileName, Servers: conflict.Current,
 	}, servers)
 	h.renderPage(w, r, status, "profile-grants.tmpl", pageData{
-		Title: "调整 profile 授权", AccessGrant: view,
+		Title: "调整权限分组授权", AccessGrant: view,
 		AccessGrantNotice: "授权范围已被其他入口修改，已按最新授权范围重新勾选；请确认后重新提交。",
 	})
 }

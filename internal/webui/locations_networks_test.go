@@ -46,7 +46,7 @@ func newLocationsNetworksHandler(
 			AllowedHosts: []string{"127.0.0.1"}, Port: 7879,
 		})
 		if err != nil {
-			t.Fatalf("构造权威端 Web UI 失败：%v", err)
+			t.Fatalf("构造中心机 Web UI 失败：%v", err)
 		}
 		cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
 		return handler, cookie
@@ -109,20 +109,20 @@ func TestLocationsNetworksPageReadOnlyWithoutWriter(t *testing.T) {
 		&stubTopologySource{data: locationsNetworksFixture()}, nil)
 
 	body := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/")
-	for _, want := range []string{"公司 / 一厂区 / 3 号楼", "办公网", "只读"} {
+	for _, want := range []string{"公司 / 一厂区 / 3 号楼", "办公网", "已加入中心机"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("客户端地点与网络页应显示 %q：\n%s", want, body)
+			t.Fatalf("电脑地点与网络页应显示 %q：\n%s", want, body)
 		}
 	}
 	for _, hidden := range []string{"新建子地点", "/locations/rename", "移动到其他上级", "/locations/delete", "登记不跑 SSH 的机器"} {
 		if strings.Contains(body, hidden) {
-			t.Fatalf("客户端地点与网络页不应显示写入口 %q：\n%s", hidden, body)
+			t.Fatalf("电脑地点与网络页不应显示写入口 %q：\n%s", hidden, body)
 		}
 	}
 	clientOpsPage := locationsNetworksGet(t, handler, cookie, "/ui/ops/client")
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(clientOpsPage)
 	if match == nil {
-		t.Fatalf("客户端运维页缺少防跨站请求伪造令牌：\n%s", clientOpsPage)
+		t.Fatalf("电脑运维页缺少防跨站请求伪造令牌：\n%s", clientOpsPage)
 	}
 	form := url.Values{"name": {"新地点"}, "parent": {""}, "csrf_token": {match[1]}}
 	req := httptest.NewRequest(http.MethodPost, "/ui/more/locations/new", strings.NewReader(form.Encode()))
@@ -135,7 +135,7 @@ func TestLocationsNetworksPageReadOnlyWithoutWriter(t *testing.T) {
 	write := rec.Result()
 	write.Body.Close()
 	if write.StatusCode != http.StatusNotFound {
-		t.Fatalf("客户端没有写来源时地点新建路由应不存在，状态码=%d", write.StatusCode)
+		t.Fatalf("电脑没有写来源时地点新建路由应不存在，状态码=%d", write.StatusCode)
 	}
 }
 

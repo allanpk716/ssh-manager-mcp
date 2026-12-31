@@ -188,6 +188,27 @@ func TestTemplatesContainNoInlineStyleScriptOrEventAttributes(t *testing.T) {
 	}
 }
 
+func TestJoinAndClientStylesKeepSiteWideLayout(t *testing.T) {
+	joinCSS, err := staticFS.ReadFile("static/join.css")
+	if err != nil {
+		t.Fatalf("读取 join.css 失败：%v", err)
+	}
+	css := string(joinCSS)
+	if strings.Contains(css, ".client-home-page,\n.client-more-page {\n  max-width: 720px") {
+		t.Fatalf("电脑主页与更多页应沿用全站内容宽度：\n%s", css)
+	}
+	for _, want := range []string{
+		".client-server-list a",
+		".join-search-again {\n  margin-top: 1rem",
+		".join-manual-address summary::after",
+		".initialization-multi-actions form.initialization-multi-form",
+	} {
+		if !strings.Contains(css, want) {
+			t.Fatalf("join.css 应包含 %q：\n%s", want, css)
+		}
+	}
+}
+
 func TestTemplateStaticScanRejectsCodeInsideExternalScript(t *testing.T) {
 	problems := templateStaticProblems(`<script src="/ui/assets/app.js">window.alert(1)</script>`)
 	if len(problems) == 0 {

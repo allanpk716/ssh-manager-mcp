@@ -1,0 +1,45 @@
+{{define "content"}}
+<section class="assistant-form-page">
+<header class="assistant-header">
+<div>
+<p class="assistant-kicker">{{.ClientAssistantNew.ComputerName}}</p>
+<h1>{{if .ClientAssistantNew.JustJoined}}还差一步：连接 AI 助手{{else}}连接 AI 助手{{end}}</h1>
+<p>选一个你在用的 AI 工具。检测到并且支持的工具，sshmgr 可以自动写好配置。</p>
+</div>
+</header>
+{{if .ClientAssistantNew.Error}}<div class="operation-refusal"><p>{{.ClientAssistantNew.Error}}</p></div>{{end}}
+{{if .ClientAssistantNew.MissingTokenFile}}
+<div class="assistant-empty">
+<h2>需要重新加入</h2>
+<p>本机找不到加入时生成的配置文件。请回到主页点「重新加入」。</p>
+<a class="primary-button" href="/ui/join/">重新加入</a>
+</div>
+{{else}}
+<form method="post" action="/ui/assistants/new" class="assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<fieldset>
+<legend>使用哪个 AI 工具</legend>
+{{range .ClientAssistantNew.Tools}}
+<div class="assistant-tool-row">
+<label class="assistant-tool-choice" for="assistant-tool-{{.ID}}">
+<input id="assistant-tool-{{.ID}}" type="radio" name="tool" value="{{.ID}}" required{{if eq .ID $.ClientAssistantNew.FormToolID}} checked{{end}}>
+<span class="assistant-choice-copy">{{.Name}}{{if .Detected}}<small>已检测到</small>{{else}}<small>未检测到</small>{{end}}</span>
+</label>
+{{if and .Detected .SupportsAutoConfigure}}
+<label class="assistant-auto-choice" data-auto-for="{{.ID}}">
+<input type="checkbox" name="auto_configure" value="1" checked>
+<span>帮我自动写好配置</span>
+</label>
+{{end}}
+</div>{{end}}
+</fieldset>
+{{if .ClientAssistantNew.ReplaceExisting}}
+<input type="hidden" name="replace_existing" value="1">
+{{end}}
+<div class="form-actions">
+<button class="primary-button" type="submit">连接</button>
+</div>
+</form>
+{{end}}
+</section>
+{{end}}

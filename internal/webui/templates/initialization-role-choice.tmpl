@@ -14,23 +14,22 @@
 <p>密码和私钥保存在这台电脑上，AI 助手按你选的范围使用服务器。</p>
 <button class="primary-button initialization-start-button" type="submit">开始使用</button>
 </form>
-<details class="initialization-advanced-roles">
-<summary>多台电脑共用一套服务器（高级）</summary>
-<form method="post" action="/ui/init/role">
-<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<input type="hidden" name="role" value="server">
-<h2>这台当中心机（权威端）</h2>
-<p>密码和私钥保存在这台电脑上，其他电脑经配对使用。</p>
-<button class="initialization-advanced-button" type="submit">选择权威端</button>
-</form>
-<form method="post" action="/ui/init/role">
+<section class="initialization-multi-card">
+<h2 class="initialization-multi-heading">几台电脑一起用</h2>
+<p>密码和私钥只存在一台中心机上，其他电脑加入后就能用。</p>
+<div class="initialization-multi-actions">
+<form class="initialization-multi-form" method="post" action="/ui/init/role">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="role" value="client">
-<h2>这台接入已有的中心机（客户端）</h2>
-<p>这台电脑只读使用服务器，修改到中心机做。</p>
-<button class="initialization-advanced-button" type="submit">选择客户端</button>
+<button class="initialization-advanced-button" type="submit">加入已有的中心机</button>
 </form>
-</details>
+<form class="initialization-multi-form" method="post" action="/ui/init/role">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="role" value="server">
+<button class="initialization-advanced-button" type="submit">把这台设为中心机</button>
+</form>
+</div>
+</section>
 </div>
 </section>
 {{end}}

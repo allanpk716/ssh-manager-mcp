@@ -322,7 +322,7 @@ func TestAuthorityOpsUpdateApplyShowsPendingRestart(t *testing.T) {
 	page := authorityGet(t, handler, "127.0.0.1:7879", "/ui/ops/update", cookie)
 	pageBody := readResponseBody(t, page)
 	if page.StatusCode != http.StatusOK || !strings.Contains(pageBody, "当前版本") {
-		t.Fatalf("权威端应能查看升级状态，状态码=%d 页面：\n%s", page.StatusCode, pageBody)
+		t.Fatalf("中心机应能查看升级状态，状态码=%d 页面：\n%s", page.StatusCode, pageBody)
 	}
 	csrf := hiddenInputValue(t, pageBody, "csrf_token")
 
@@ -331,7 +331,7 @@ func TestAuthorityOpsUpdateApplyShowsPendingRestart(t *testing.T) {
 	}, cookie)
 	body := readResponseBody(t, response)
 	if response.StatusCode != http.StatusOK {
-		t.Fatalf("权威端替换二进制应成功，状态码=%d 页面：\n%s", response.StatusCode, body)
+		t.Fatalf("中心机替换二进制应成功，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	for _, want := range []string{
 		"已把 0.1.0 替换为 v0.2.0",
@@ -340,10 +340,10 @@ func TestAuthorityOpsUpdateApplyShowsPendingRestart(t *testing.T) {
 		`action="/ui/ops/update/restart"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("权威端升级结果页缺少 %q：\n%s", want, body)
+			t.Fatalf("中心机升级结果页缺少 %q：\n%s", want, body)
 		}
 	}
 	if ops.updateApplySourceIP != "198.51.100.9" {
-		t.Fatalf("权威端替换二进制应带来源地址，实际 %q", ops.updateApplySourceIP)
+		t.Fatalf("中心机替换二进制应带来源地址，实际 %q", ops.updateApplySourceIP)
 	}
 }

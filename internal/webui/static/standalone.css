@@ -77,6 +77,58 @@
   margin-top: var(--space-medium);
 }
 
+/* 中心机一条命令安装页：命令、复制按钮和等待状态保持手机宽度可用。 */
+.server-setup-page {
+  display: grid;
+  gap: var(--space-medium);
+}
+
+.server-setup-intro,
+.server-setup-note,
+.server-setup-waiting {
+  margin: 0;
+}
+
+.server-setup-intro,
+.server-setup-note {
+  color: var(--color-muted);
+}
+
+.server-setup-page code {
+  display: block;
+  padding: var(--space-medium);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.server-setup-page .copy-button {
+  justify-self: start;
+  min-width: 120px;
+}
+
+#server-setup-probe {
+  display: grid;
+  gap: 8px;
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.server-setup-waiting {
+  color: var(--color-text);
+  font-weight: 650;
+}
+
+.server-setup-page .primary-action {
+  width: 100%;
+  max-width: 360px;
+  margin: 0;
+}
+
 .standalone-steps {
   display: grid;
   gap: 12px;
@@ -513,6 +565,10 @@
   margin-top: 12px;
 }
 
+.assistant-finish-form {
+  margin: 0;
+}
+
 .assistant-success .primary-button {
   justify-self: start;
 }
@@ -597,4 +653,307 @@
 .initialization-page button.primary-button {
   background: var(--color-accent);
   color: #fff;
+}
+
+.home-greeting.server-home-greeting {
+  background: transparent;
+}
+
+#home-pairings {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+#home-pairings:not(:has(*)) {
+  display: none;
+}
+
+/* 中心机新手主线：电脑加入与批准卡片。 */
+.pairing-comparison {
+  display: grid;
+  gap: 12px;
+}
+
+.pairing-comparison h2,
+.pairing-comparison p {
+  margin: 0;
+}
+
+.pairing-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pairing-comparison-grid > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 10px;
+  background: var(--color-panel);
+}
+
+.pairing-comparison-grid span {
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.pairing-comparison-grid strong {
+  min-width: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.pairing-short-code {
+  font-size: 22px;
+  letter-spacing: 3px;
+}
+
+.pairing-timing-note {
+  margin: 10px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.pairing-form fieldset,
+.pairing-form .form-actions,
+.pairing-compare {
+  display: grid;
+  gap: 10px;
+}
+
+.pairing-form .form-actions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pairing-server-fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pairing-server-fieldset legend {
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.pairing-server-fieldset .assistant-server-choice {
+  min-width: 0;
+  width: 100%;
+}
+
+.pairing-server-fieldset .assistant-server-choice span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pairing-form .primary-button {
+  border: 0;
+  background: var(--color-accent);
+  color: #ffffff;
+}
+
+.pairing-form .secondary-button,
+.pairing-reject-form .secondary-button {
+  border: 1px solid var(--color-panel-border);
+  background: var(--color-panel);
+  color: var(--color-text);
+}
+
+.pairing-compare {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.pairing-compare input {
+  flex: 0 0 auto;
+}
+
+/* 批准后的等待卡片：标题不进灰框，「请到那台电脑上点……」是主要说明。 */
+.pairing-approved-heading {
+  margin: 0;
+  font-size: 20px;
+}
+
+.pairing-approved-next {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  border-left: 4px solid var(--color-accent);
+  border-radius: 8px;
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pairing-profile-details summary {
+  color: var(--color-muted);
+}
+
+.pairing-delivered {
+  display: grid;
+  gap: 10px;
+}
+
+.pairing-delivered-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--color-accent);
+  font-size: 20px;
+}
+
+.pairing-delivered-title span {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  font-size: 14px;
+}
+
+.pairing-delivered-note {
+  margin: 0;
+  line-height: 1.55;
+}
+
+.pairing-delivered-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.pairing-select-all {
+  border-bottom: 1px solid var(--color-panel-border);
+}
+
+.pairing-detail-link,
+.pairing-list-actions a {
+  margin-top: 12px;
+}
+
+.client-join-page,
+.client-join-steps,
+.join-address-card,
+.server-home-page {
+  display: grid;
+  gap: var(--space-medium);
+}
+
+.client-join-header {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.client-join-header h1,
+.client-join-header p {
+  margin: 0;
+}
+
+.client-join-header p {
+  margin-top: 4px;
+  color: var(--color-muted);
+}
+
+.client-join-steps .standalone-step-action {
+  justify-self: start;
+  width: fit-content;
+}
+
+.client-join-steps .standalone-example {
+  margin-top: 8px;
+}
+
+.join-address-card {
+  padding: var(--space-medium);
+}
+
+.join-address-card h2,
+.join-address-card p {
+  margin: 0 0 10px;
+}
+
+#client-join-requests {
+  display: grid;
+  gap: 12px;
+}
+
+.client-join-request,
+.pairing-request,
+.pairing-comparison,
+.standalone-example,
+.standalone-example code,
+.pairing-target {
+  min-width: 0;
+}
+
+.standalone-example,
+.standalone-example code,
+.pairing-target {
+  overflow-wrap: anywhere;
+}
+
+.server-pending-pairing {
+  margin: 0;
+}
+
+.client-detail-page {
+  display: grid;
+  gap: 12px;
+}
+
+.client-detail-page .shared-card,
+.client-detail-page details {
+  margin: 0;
+}
+
+.client-more-info .shared-card {
+  margin-top: 0;
+}
+
+.client-server-fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .pairing-comparison-grid,
+  .pairing-form .form-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .pairing-short-code {
+    font-size: 19px;
+    letter-spacing: 2px;
+  }
+
+  .pairing-delivered-actions {
+    align-items: stretch;
+  }
+
+  .pairing-delivered-actions > a {
+    flex: 1 1 100%;
+  }
+
+  .pairing-compare {
+    align-items: flex-start;
+  }
 }

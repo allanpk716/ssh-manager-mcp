@@ -24,6 +24,7 @@
 | 文档 | 解决什么 |
 |---|---|
 | [quickstart-single-machine.md](./quickstart-single-machine.md) | **单机版新手教程（图文 + 视频）**：第一次用先看这篇。从下载、启动、添加服务器到让 AI 真正查一次，全程用浏览器页面操作，不需要任何基础。 |
+| [quickstart-multi-machine.md](./quickstart-multi-machine.md) | **多台电脑共用新手教程（图文 + 视频）**：一台机器当中心机保存服务器和密码，其他电脑批准后加入，全程用浏览器页面操作。 |
 | [agent-install.md](./agent-install.md) | **给 AI agent 的安装教程**：让你手上的 AI 帮你下载、校验、启动，密码由你自己在页面里填。 |
 | [agent-quickstart.md](./agent-quickstart.md) | **给 AI agent 的使用教程**：两分钟读完，讲清楚用哪个工具、哪些事不能做、报错怎么办，附可贴进 CLAUDE.md 的规则。 |
 | [deployment-modes.md](./deployment-modes.md) | **部署形态全景（选型总览）**：单机 / 多机部署 + 管理面——一共几种部署方案、各自优劣、怎么选。第一次选部署方式先看这篇。 |
@@ -35,7 +36,7 @@
 | [broker-host-agent.md](./broker-host-agent.md) | **在 broker（serve）主机上也跑 agent**：零距离 client 走桥（pair 入网 / 手工路径）+ 应急附录（stdio 直开 vault，不推荐）。 |
 | [backup-restore.md](./backup-restore.md) | **备份与迁移（export / import）**：把整个 vault 导出成口令加密的便携文件（跨机、可恢复）——备份 / 迁移 / 灾难恢复；安全模型（KeePass 式）、限制、与复制 store.db 的对比。**定时加密备份（本地目录）+ NUC10 部署 runbook（Plan 49）**：`backup create` 加密模式、`backup.json` 三字段、计划任务安装与 A1–A8 验收表；与 Plan 13 NAS 明文备份两条路线并列、边界写清。 |
 | [web-ui-single-machine.md](./web-ui-single-machine.md) | **单机 Web UI 教程**（浏览器表单操作，逐步附命令行等价命令）：初始化向导走查、页面参考、典型任务与排错。 |
-| [web-ui-multi-machine.md](./web-ui-multi-machine.md) | **联机 Web UI 教程**（权威端管理页面 + 工作机客户端页面）：初始化向导、配对批准页、实例切换、典型任务。 |
+| [web-ui-multi-machine.md](./web-ui-multi-machine.md) | **多台电脑共用的管理页面说明**：中心机与电脑两边每个页面的用途、`serve setup` 选项、对应命令、排错。 |
 | [reference.md](./reference.md) | **详细参考**：全部 MCP 工具、命令行、安全模型、多机部署、环境变量的汇总。 |
 | [agent-tools.md](./agent-tools.md) | **给 AI agent 的完整工具手册**：铁律、逐工具语义、错误对照、部署形态与吊销三路径、行为依据表。 |
 | [compat-matrix.md](./compat-matrix.md) | **client↔serve 版本兼容矩阵**：已验证组合 / 破坏性变更 / 升级顺序铁律（含 Plan 42 批1 三步迁移 + v0.13.0 四项 breaking 面/迁移总册）。升级任何一端之前先看这篇。 |

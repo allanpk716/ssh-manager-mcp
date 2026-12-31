@@ -24,7 +24,7 @@ test("签发 MCP 访问令牌只在提交响应里显示一次", async ({ page, 
 
   await gotoUIPath(page, "/ui/ops/access-tokens");
   await page.getByLabel("签发新 MCP 访问令牌").fill("e2e-agent");
-  await page.getByLabel("绑定 profile").selectOption({ label: "运维" });
+  await page.getByLabel("绑定权限分组").selectOption({ label: "运维" });
   await page.getByRole("button", { name: "签发", exact: true }).click();
 
   const token = (await page.locator("#project-token-value").innerText()).trim();

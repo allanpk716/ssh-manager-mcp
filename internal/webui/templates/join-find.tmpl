@@ -1,0 +1,33 @@
+{{define "content"}}
+<section class="join-page">
+<header class="join-header">
+<h1>加入中心机</h1>
+<p>先找到中心机，然后由中心机的管理员批准这台电脑。</p>
+</header>
+{{if .JoinFind.Warning}}<div class="notice notice-warning"><p>{{.JoinFind.Warning}}</p></div>{{end}}
+{{if .JoinFind.Error}}<div class="operation-refusal"><p>{{.JoinFind.Error}}</p></div>{{end}}
+{{if .JoinFind.TechnicalDetail}}
+<details class="tech-details"><summary>技术细节</summary><pre>{{.JoinFind.TechnicalDetail}}</pre></details>
+{{end}}
+<form method="post" action="/ui/join/start" class="join-form" data-join-form>
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+{{if .JoinFind.ReplaceOld}}<input type="hidden" name="replace_old" value="1">{{end}}
+<label class="join-field form-field">
+<span>这台电脑叫什么</span>
+<input type="text" name="name" value="{{.JoinFind.ComputerName}}" maxlength="64" autocomplete="off" required{{if .JoinFind.FocusName}} autofocus{{end}}>
+</label>
+<div id="join-search-results" class="join-search-results" data-join-search-results hx-get="{{if .JoinFind.Address}}/ui/join/search?address={{.JoinFind.Address | urlquery}}{{else}}/ui/join/search{{end}}" hx-trigger="load" hx-swap="innerHTML">
+<p class="join-searching">正在找中心机…</p>
+</div>
+<details class="join-manual-address"{{if .JoinFind.ManualAddressOpen}} open{{end}}>
+<summary>手动填写加入地址</summary>
+<label class="join-field form-field">
+<span>加入地址</span>
+<input type="text" name="manual_address" value="{{.JoinFind.ManualAddress}}" placeholder="https://192.168.50.5:7878#sha256:…" autocomplete="off" data-join-manual-address>
+</label>
+<p class="join-field-note">请复制完整的一串。末尾没有 #sha256: 和 64 位字符时，sshmgr 会拒绝加入。</p>
+</details>
+<button class="primary-button join-submit" type="submit" data-join-submit>申请加入</button>
+</form>
+</section>
+{{end}}

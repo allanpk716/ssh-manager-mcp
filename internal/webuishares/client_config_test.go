@@ -40,7 +40,7 @@ func TestClientRoleRejectsShareWriteSourcesAndExecutors(t *testing.T) {
 		}
 		setup(&config)
 		_, _, err := webui.New(config)
-		if err == nil || !strings.Contains(err.Error(), "客户端") {
+		if err == nil || !strings.Contains(err.Error(), "电脑 Web UI 不得提供共享存储") {
 			t.Fatalf("%s：客户端误配执行对象应报错，实际：%v", name, err)
 		}
 	}

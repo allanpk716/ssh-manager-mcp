@@ -29,6 +29,14 @@ type PairingRequest struct {
 	HasShortCode     bool
 }
 
+// PairingApprovalResult 是一次批准操作产生的权限分组信息。沿用已有分组时
+// CreatedProfile 为假；按服务器清单新建分组时为真。
+type PairingApprovalResult struct {
+	ProfileID      string
+	ProfileName    string
+	CreatedProfile bool
+}
+
 // PairingComparisonRequiredError 表示 owner 没有确认已逐位比对短认证码。
 type PairingComparisonRequiredError struct{}
 
@@ -142,6 +150,95 @@ func (m *Manager) ApprovePairing(identifier, profile string, compared bool, allo
 		}
 	}
 	return err
+}
+
+// ApprovePairingWithServers 是网页按服务器清单批准的入口。profile 非空时
+// 沿用这个分组并忽略服务器清单；为空时新建与电脑同名的分组，把清单写进
+// 授权。新建路径在存储层同一个事务里完成，失败不会留下多余分组。
+func (m *Manager) ApprovePairingWithServers(
+	identifier string, servers []string, profile string, compared bool, allowForeignTarget bool, src Source,
+) (PairingApprovalResult, error) {
+	row, err := m.resolvePairing(identifier)
+	if err != nil {
+		return PairingApprovalResult{}, err
+	}
+	summary := map[string]any{"ip": row.SourceIP, "name": row.Name, "profile": profile}
+	result, err := func() (PairingApprovalResult, error) {
+		if row.State != "pending" {
+			return PairingApprovalResult{}, &PairingNotPendingError{State: row.State}
+		}
+		if !compared {
+			return PairingApprovalResult{}, &PairingComparisonRequiredError{}
+		}
+		publicAddresses, addressErr := m.registeredPublicAddresses()
+		if addressErr != nil {
+			return PairingApprovalResult{}, addressErr
+		}
+		if foreignPairingTarget(row.TargetURL, publicAddresses) && !allowForeignTarget {
+			return PairingApprovalResult{}, &PairingForeignTargetError{TargetURL: row.TargetURL}
+		}
+
+		if profile != "" {
+			resolved, resolveErr := m.resolveProfile(profile)
+			if resolveErr != nil {
+				return PairingApprovalResult{}, resolveErr
+			}
+			summary["profile"] = resolved.Name
+			ok, approveErr := m.st.ApprovePairingWithSource(row.ID, resolved.ID, src.kind, src.addr)
+			if approveErr != nil {
+				return PairingApprovalResult{}, approveErr
+			}
+			if !ok {
+				return PairingApprovalResult{}, &PairingNotPendingError{State: "changed"}
+			}
+			return PairingApprovalResult{ProfileID: resolved.ID, ProfileName: resolved.Name}, nil
+		}
+
+		resolved, resolveErr := m.resolveServers(deduplicateStrings(servers))
+		if resolveErr != nil {
+			return PairingApprovalResult{}, resolveErr
+		}
+		serverIDs := make([]string, 0, len(resolved))
+		serverNames := make([]string, 0, len(resolved))
+		for _, server := range resolved {
+			serverIDs = append(serverIDs, server.ID)
+			serverNames = append(serverNames, server.Name)
+		}
+		if len(serverNames) > 0 {
+			summary["servers"] = serverListSummary(serverNames)
+		}
+		approval, ok, approveErr := m.st.ApprovePairingWithNewProfileAndServers(
+			row.ID, row.Name, serverIDs, src.kind, src.addr,
+		)
+		if approveErr != nil {
+			return PairingApprovalResult{}, approveErr
+		}
+		if !ok {
+			return PairingApprovalResult{}, &PairingNotPendingError{State: "changed"}
+		}
+		return PairingApprovalResult{
+			ProfileID: approval.ProfileID, ProfileName: approval.ProfileName, CreatedProfile: true,
+		}, nil
+	}()
+	if err != nil {
+		if auditErr := m.writeAudit("pair.approve", summary, err, src); auditErr != nil {
+			return PairingApprovalResult{}, errors.Join(err, auditErr)
+		}
+	}
+	return result, err
+}
+
+func deduplicateStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		if seen[value] {
+			continue
+		}
+		seen[value] = true
+		out = append(out, value)
+	}
+	return out
 }
 
 // RejectPairing 拒绝一条待批准配对请求；成功审计行与状态变化在同一个存

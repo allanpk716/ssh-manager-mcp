@@ -32,7 +32,7 @@ type stubOpsStore struct {
 	verifyErr         error
 	verifySource      OpsWriteSource
 	verifyCalls       int
-	// 客户端本机审计测试桩。
+	// 电脑本机审计测试桩。
 	clientRows     []OpsAuditRow
 	clientErr      error
 	clientInstance string
@@ -95,8 +95,8 @@ func (s *stubOpsStore) ReadRole() (OpsRole, error) {
 	return OpsRole{}, nil
 }
 
-// TestOpsPagesRequireSession 覆盖合并后的运维区域安全要求：单机与客户端
-// 未携带会话时返回 401，权威端跳转登录页；写入口也在路由包装层先被拒绝。
+// TestOpsPagesRequireSession 覆盖合并后的运维区域安全要求：单机与电脑
+// 未携带会话时返回 401，中心机跳转登录页；写入口也在路由包装层先被拒绝。
 func TestOpsPagesRequireSession(t *testing.T) {
 	commonTargets := []string{
 		"/ui/ops/", "/ui/ops/update",
@@ -111,7 +111,7 @@ func TestOpsPagesRequireSession(t *testing.T) {
 			"/ui/ops/client-audit",
 		}, commonTargets...),
 	}
-	roleNames := map[Role]string{RoleStandalone: "单机", RoleClient: "客户端"}
+	roleNames := map[Role]string{RoleStandalone: "单机", RoleClient: "电脑"}
 	for _, role := range []Role{RoleStandalone, RoleClient} {
 		handler, _, err := New(Config{
 			Role: role, Servers: &stubServerSource{}, Access: &stubAccessStore{},
@@ -151,7 +151,7 @@ func TestOpsPagesRequireSession(t *testing.T) {
 	}, commonTargets...) {
 		resp := authorityGetNoSession(t, authority, target)
 		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != loginPath {
-			t.Fatalf("权威端未登录访问 %s 应跳转登录页，状态码=%d 跳转=%s", target, resp.StatusCode, resp.Header.Get("Location"))
+			t.Fatalf("中心机未登录访问 %s 应跳转登录页，状态码=%d 跳转=%s", target, resp.StatusCode, resp.Header.Get("Location"))
 		}
 		resp.Body.Close()
 	}
@@ -189,7 +189,7 @@ func TestOpsAuditPageFiltersAndOlderLink(t *testing.T) {
 	target := "/ui/ops/audit?since=2027-01-02T03:04&action=exec&server=db-1&project=alpha&owner=1&status=ok&source=web_ui&source_ip=192.0.2.23&before=50"
 	response := doGetWithCookie(t, handler, cookie, target)
 	body := readResponseBody(t, response)
-	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>审计</h1>") {
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>操作记录</h1>") {
 		t.Fatalf("单机应打开审计页，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	if !strings.Contains(body, `aria-label="一级导航"`) || !strings.Contains(body, `href="/ui/more/"`) {
@@ -204,8 +204,8 @@ func TestOpsAuditPageFiltersAndOlderLink(t *testing.T) {
 		t.Fatalf("审计页传给窄接口的过滤条件不符：%+v", got)
 	}
 
-	if strings.Count(body, "<tr class=\"audit-row\">") != 100 {
-		t.Fatalf("审计页每页应显示 100 行，页面行数不符：\n%s", body)
+	if rowCount := strings.Count(body, "<tr class=\"audit-row\">"); rowCount != 100 {
+		t.Fatalf("审计页每页应显示 100 行，实际 %d 行：\n%s", rowCount, body)
 	}
 	match := regexp.MustCompile(`<a class="older-audit" href="([^"]+)"`).FindStringSubmatch(body)
 	if match == nil {
@@ -248,10 +248,14 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 	}
 
 	auth := &fakeAuthorityAuth{passwordSet: true, password: "correct-password"}
+	auditTime := time.Date(2026, 12, 30, 9, 30, 0, 0, time.UTC)
 	opsRows := []OpsAuditRow{
-		{ID: 3, Action: "admin.login", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 3, TS: auditTime, Action: "admin.login", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
 		{ID: 2, Action: "admin.login_fail", Status: "error", Source: "web_ui", SourceIP: "198.51.100.9"},
 		{ID: 1, Action: "admin.lockout", Status: "blocked", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 5, Action: "device.add", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 4, Action: "pin-tofu", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 0, Action: "future.action", Status: "ok", Source: "web_ui"},
 	}
 	authority, _, err := NewAuthority(Config{
 		Role: RoleServer, Servers: &stubServerSource{}, Access: &stubAccessStore{}, Ops: &stubOpsStore{rows: opsRows},
@@ -263,15 +267,33 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 	authorityCookie := authoritySuccessfulLogin(t, authority, "127.0.0.1:7879", "correct-password")
 	authorityPage := authorityGet(t, authority, "127.0.0.1:7879", "/ui/ops/audit", authorityCookie)
 	authorityBody := readResponseBody(t, authorityPage)
-	if authorityPage.StatusCode != http.StatusOK || !strings.Contains(authorityBody, "<h1>审计</h1>") {
-		t.Fatalf("权威端应打开审计页，状态码=%d 页面：\n%s", authorityPage.StatusCode, authorityBody)
+	if authorityPage.StatusCode != http.StatusOK || !strings.Contains(authorityBody, "<h1>操作记录</h1>") {
+		t.Fatalf("中心机应打开审计页，状态码=%d 页面：\n%s", authorityPage.StatusCode, authorityBody)
+	}
+	if !strings.Contains(authorityBody, `class="audit-table-scroll server-audit"`) {
+		t.Fatalf("操作记录表格应有自己的横向滚动容器：\n%s", authorityBody)
+	}
+	if !strings.Contains(authorityBody, auditTime.Local().Format("2006-01-02 15:04:05")) {
+		t.Fatalf("操作记录时间应使用本机时区：\n%s", authorityBody)
 	}
 	if !strings.Contains(authorityBody, `aria-label="一级导航"`) || !strings.Contains(authorityBody, `>更多<`) {
-		t.Fatalf("权威端导航应显示更多标签：\n%s", authorityBody)
+		t.Fatalf("中心机导航应显示更多标签：\n%s", authorityBody)
 	}
-	for _, action := range []string{"admin.login", "admin.login_fail", "admin.lockout"} {
+	for _, action := range []string{
+		"admin.login", "admin.login_fail", "admin.lockout", "device.add", "pin-tofu", "future.action",
+	} {
 		if !strings.Contains(authorityBody, action) || !strings.Contains(authorityBody, "198.51.100.9") {
-			t.Fatalf("权威端审计页应显示 %s 与来源地址：\n%s", action, authorityBody)
+			t.Fatalf("中心机审计页应显示 %s 与来源地址：\n%s", action, authorityBody)
+		}
+	}
+	for _, want := range []string{
+		`<span class="audit-action-label">管理登录失败</span>`,
+		`<small class="audit-action-code">admin.login_fail</small>`,
+		`<td class="audit-action">future.action</td>`,
+		`<td class="audit-summary">—</td>`,
+	} {
+		if !strings.Contains(authorityBody, want) {
+			t.Fatalf("操作记录动作列缺少 %q：\n%s", want, authorityBody)
 		}
 	}
 
@@ -287,6 +309,6 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 	resp = doGetWithCookie(t, client, clientCookie, "/ui/ops/audit")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("本票未实现客户端本机审计页，客户端不应注册权威 vault 审计页，状态码=%d", resp.StatusCode)
+		t.Fatalf("本票未实现电脑本机审计页，电脑不应注册权威 vault 审计页，状态码=%d", resp.StatusCode)
 	}
 }

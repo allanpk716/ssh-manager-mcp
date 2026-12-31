@@ -1,0 +1,42 @@
+{{define "content"}}
+<section class="more-page client-more-page">
+<header class="standalone-home-header">
+<h1>更多</h1>
+<p>下面是不常用的功能。</p>
+</header>
+<div class="menu-list">
+<section class="menu-group" aria-labelledby="client-more-connection">
+<h2 id="client-more-connection">连接</h2>
+<div class="menu-card">
+<a class="menu-row" href="/ui/ops/client">
+<span class="menu-copy"><span class="menu-title">连接详情</span>
+<span class="menu-sub">看中心机地址、电脑名和更新时间。</span></span>
+</a>
+<a class="menu-row" href="/ui/join/">
+<span class="menu-copy"><span class="menu-title">重新加入中心机</span>
+<span class="menu-sub">授权失效或换中心机时使用。</span></span>
+</a>
+</div>
+</section>
+<section class="menu-group" aria-labelledby="client-more-system">
+<h2 id="client-more-system">本机</h2>
+<div class="menu-card">
+<a class="menu-row" href="/ui/ops/update">
+<span class="menu-copy"><span class="menu-title">检查更新</span>
+<span class="menu-sub">看这台电脑的 sshmgr 是否需要升级。</span></span>
+</a>
+<a class="menu-row" href="/ui/ops/client-audit">
+<span class="menu-copy"><span class="menu-title">操作记录</span>
+<span class="menu-sub">看这台电脑和 AI 工具做过什么。</span></span>
+</a>
+{{if .Caps.ShowTopologyArea}}
+<a class="menu-row" href="/ui/topology/">
+<span class="menu-copy"><span class="menu-title">网络拓扑</span>
+<span class="menu-sub">查看服务器、网络和这台电脑的关系。</span></span>
+</a>
+{{end}}
+</div>
+</section>
+</div>
+</section>
+{{end}}

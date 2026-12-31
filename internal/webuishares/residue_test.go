@@ -218,7 +218,7 @@ func TestShareResidueTaskReportsMixedServersAndCounts(t *testing.T) {
 	for _, want := range []string{
 		"残留检查完成", "检查范围",
 		"汇总：1 台有残留，1 台仅有撤销标记，1 台未检查，3 台无残留，1 台跳过",
-		"linux-out", "发现残留", "datasets", "配置条目、凭据文件",
+		"linux-out", "检查出残留", "datasets", "配置条目、凭据文件",
 		"服务器不在可挂载范围内", "清理",
 		"linux-marker", "仅有撤销标记", "撤销后的预期状态，不需要清理",
 		"linux-offline", "未检查", "连接服务器或执行枚举命令失败",

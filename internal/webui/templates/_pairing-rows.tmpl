@@ -2,46 +2,110 @@
 {{if .AccessPairings}}
 {{range .AccessPairings}}
 {{$pairing := .}}
-<article class="pairing-request{{if not .HasShortCode}} pairing-missing-code{{end}}{{if .ForeignTarget}} pairing-foreign{{end}}" id="pairing-{{.ID}}">
-<div class="pairing-comparison">
-<h2 class="pairing-instance">{{.Name}}</h2>
-<p><span>对方连接的权威端地址</span><span class="pairing-target">{{.TargetURL}}</span></p>
-<p><span>6 位短认证码</span>{{if .HasShortCode}}<code class="pairing-short-code">{{.ShortCode}}</code>{{else}}<strong>行缺少短认证码，只能拒绝</strong>{{end}}</p>
+<article class="pairing-request{{if not .HasShortCode}} pairing-missing-code{{end}}{{if .ForeignTarget}} pairing-foreign{{end}}" id="pairing-{{.ID}}"{{if and (eq .State "approved") $.PairingDetail}} hx-get="{{.DetailPath}}" hx-trigger="every 2s" hx-swap="outerHTML"{{end}}>
+{{if eq .State "delivered"}}
+<div class="pairing-delivered">
+<h2 class="pairing-delivered-title"><span aria-hidden="true">✓</span>{{.Name}} 已加入</h2>
+<p class="pairing-delivered-note">{{if .ServerNames}}它现在能用：{{.ServerNameText}}{{else}}它现在还不能用任何服务器{{end}}</p>
+<p class="pairing-delivered-note">到那台电脑上，照着页面连接 AI 助手。</p>
+<div class="pairing-delivered-actions">
+<a class="primary-button" href="{{.ViewClientPath}}">查看这台电脑</a>
+<a class="secondary-button" href="/ui/clients/join">再加一台</a>
 </div>
-<dl class="pairing-fields">
-<div><dt>来源地址</dt><dd>{{.SourceAddress}}</dd></div>
-<div><dt>profile 提示</dt><dd>{{if .ProfileHint}}{{.ProfileHint}}{{else}}未声明{{end}}</dd></div>
-<div><dt>替换同名设备</dt><dd>{{if .ReplaceInactive}}替换同名客户端的未激活接入凭据{{else}}不替换{{end}}</dd></div>
-<div><dt>状态</dt><dd>{{if eq .State "pending"}}剩余 {{.RemainingSeconds}} 秒{{else if eq .State "approved"}}已批准，等待客户端完成（剩余 {{.RemainingSeconds}} 秒）{{else}}已完成{{end}}</dd></div>
-</dl>
-{{if and (eq .State "pending") .ForeignTarget}}
-<div class="operation-refusal pairing-foreign-warning" role="alert">
-这条请求连接的地址不是本机，也不在已登记的对外地址里，可能有人在中间转发。建议拒绝。若确认是你自己的网络，请先把该地址登记为本机对外地址（serve.public_addresses），或用命令行批准。
+</div>
+{{else}}
+{{if eq .State "approved"}}
+<h2 class="pairing-approved-heading">正在等 {{.Name}} 完成…</h2>
+<p class="pairing-approved-next">请到那台电脑上点「数字一样，完成加入」。{{.RemainingTimeText}}。</p>
+{{else}}
+<div class="pairing-comparison">
+<h2 class="pairing-instance">{{if eq .State "pending"}}{{.Name}} 想加入{{else}}{{.Name}} 已加入{{end}}</h2>
+{{if eq .State "pending"}}
+<div class="pairing-comparison-grid">
+<div><span>电脑名</span><strong>{{.Name}}</strong></div>
+<div><span>它连接的地址</span><strong class="pairing-target">{{.TargetURL}}</strong></div>
+<div><span>6 位数字</span>{{if .HasShortCode}}<code class="pairing-short-code">{{.ShortCodeText}}</code>{{else}}<strong>缺少数字，只能拒绝</strong>{{end}}</div>
+</div>
+<p class="section-note">和那台电脑屏幕上的一样才批准。</p>
+{{end}}
 </div>
 {{end}}
+
+{{if eq .State "pending"}}
+<p class="pairing-timing-note">{{.PendingDeadlineText}}</p>
+{{end}}
+
+{{if and (eq .State "pending") .ForeignTarget}}
+<div class="operation-refusal pairing-foreign-warning" role="alert">
+<p>它连接的地址不是这台中心机已知的地址，可能有人在中间冒充，这里只能拒绝。如果这确实是你自己的地址，先到「更多 → 设置」把它登记为对外地址，再让那台电脑重新申请。</p>
+</div>
+{{end}}
+
 {{if eq .State "pending"}}
 <div class="pairing-actions">
 {{if and .HasShortCode (not .ForeignTarget)}}
-<form method="post" action="/ui/clients/pairing/{{.ID}}/approve" class="pairing-form">
+<form method="post" action="/ui/clients/pairing/{{.ID}}/approve" class="pairing-form" data-pairing-form>
 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-<label for="pairing-profile-{{.ID}}">批准到 profile</label>
-<select id="pairing-profile-{{.ID}}" name="profile" required>
+{{if $.AccessPairingForm.ConfirmEmpty}}<input type="hidden" name="confirm_empty" value="1">{{end}}
+<fieldset class="pairing-server-fieldset">
+<legend>它能用哪些服务器</legend>
+{{if $.PairingServers}}
+<label class="choice pairing-select-all"><input type="checkbox" data-pairing-select-all><span>全选</span></label>
+{{range $server := $.PairingServers}}
+<label class="assistant-server-choice"><input type="checkbox" name="server" value="{{$server.ID}}" data-pairing-server{{if $pairing.ServerChecked $server.ID $.AccessPairingForm (len $.PairingServers)}} checked{{end}}><span>{{$server.Name}}</span></label>
+{{end}}
+{{else}}
+<p class="empty-inline">还没有服务器。可以先批准，以后再在电脑详情页勾选。</p>
+{{end}}
+</fieldset>
+{{if $.AccessProfiles}}
+<details class="tech-details pairing-profile-details">
+<summary>使用已有的权限分组</summary>
+<div class="tech-details-body">
+<label class="choice"><input type="checkbox" name="use_profile" value="1" data-pairing-use-profile{{if $pairing.UseProfileChecked $.AccessPairingForm}} checked{{end}}><span>不新建分组，改用下面这一组</span></label>
+<label class="form-field" for="pairing-profile-{{.ID}}">权限分组（Profile）</label>
+<select id="pairing-profile-{{.ID}}" name="profile">
 {{range $profile := $.AccessProfiles}}<option value="{{$profile.ID}}"{{if $pairing.ProfileSelected $profile.ID $.AccessPairingForm}} selected{{end}}>{{$profile.Name}}</option>{{end}}
 </select>
-<label class="pairing-compare"><input type="checkbox" name="compared" value="1"{{if $pairing.KeepCompared $.AccessPairingForm}} checked{{end}} required>我已逐位比对三项一致</label>
-<button type="submit">批准</button>
-</form>
+<p class="section-note">勾选后，上面的服务器勾选会被忽略。</p>
+</div>
+</details>
 {{end}}
+<label class="pairing-compare"><input type="checkbox" name="compared" value="1"{{if $pairing.KeepCompared $.AccessPairingForm}} checked{{end}} required>我已核对，三项都一样</label>
+<div class="form-actions">
+<button class="primary-button" type="submit">批准</button>
+<button class="secondary-button" type="submit" form="pairing-reject-{{.ID}}">拒绝</button>
+</div>
+</form>
+<form id="pairing-reject-{{.ID}}" class="inline-form pairing-reject-form" method="post" action="/ui/clients/pairing/{{.ID}}/reject">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+</form>
+{{else}}
 <form method="post" action="/ui/clients/pairing/{{.ID}}/reject" class="inline-form pairing-reject-form">
 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-<button type="submit">拒绝</button>
+<button class="secondary-button" type="submit">拒绝</button>
 </form>
-<a class="pairing-detail-link" href="/ui/clients/pairing/{{.ID}}">查看详情</a>
+{{end}}
 </div>
+{{end}}
+
+{{if eq .State "pending"}}
+<details class="tech-details">
+<summary>技术细节</summary>
+<div class="tech-details-body">
+<dl class="pairing-fields">
+<div><dt>来源地址</dt><dd>{{.SourceAddress}}</dd></div>
+<div><dt>权限分组提示</dt><dd>{{if .ProfileHint}}{{.ProfileHint}}{{else}}未提供{{end}}</dd></div>
+<div><dt>替换同名电脑</dt><dd>{{if .ReplaceInactive}}会替换同名电脑的旧凭据{{else}}不会替换{{end}}</dd></div>
+<div><dt>状态代号</dt><dd>{{.State}}</dd></div>
+</dl>
+</div>
+</details>
+{{end}}
 {{end}}
 </article>
 {{end}}
 {{else}}
-<p class="empty-list">没有待处理的配对请求。</p>
+<p class="empty-list">没有待批准的加入请求。</p>
 {{end}}
 {{end}}

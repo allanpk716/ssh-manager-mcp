@@ -433,6 +433,7 @@ test("桌面托盘在此新增服务器后返回画布并刷新托盘", async ({
     await page.getByLabel("用户", { exact: true }).fill("deploy");
     await page.locator(".address-row select").selectOption("other");
     await page.locator(".address-row input[name='address']").fill("127.0.0.1");
+    await page.getByRole("radio", { name: "暂不填写" }).check();
     await page.getByRole("button", { name: "测试连接并下一步" }).click();
     await expect(page.getByRole("heading", { name: /连接测试/ })).toBeVisible();
     await page.getByRole("link", { name: "返回网络拓扑" }).click();
@@ -459,6 +460,7 @@ test("网络框在此新增保留物理与虚拟网络预选并刷新成员", as
     await page.getByLabel("名称", { exact: true }).fill("物理入口服务器");
     await page.getByLabel("用户", { exact: true }).fill("deploy");
     await page.locator(".address-row input[name='address']").fill("192.168.1.81");
+    await page.getByRole("radio", { name: "暂不填写" }).check();
     await page.getByRole("button", { name: "测试连接并下一步" }).click();
     await expect(page.getByRole("heading", { name: /连接测试/ })).toBeVisible();
     await page.getByRole("link", { name: "返回网络拓扑" }).click();
@@ -473,6 +475,7 @@ test("网络框在此新增保留物理与虚拟网络预选并刷新成员", as
     await page.getByLabel("名称", { exact: true }).fill("虚拟入口服务器");
     await page.getByLabel("用户", { exact: true }).fill("deploy");
     await page.locator(".address-row input[name='address']").fill("100.65.0.81");
+    await page.getByRole("radio", { name: "暂不填写" }).check();
     await page.getByRole("button", { name: "测试连接并下一步" }).click();
     await expect(page.getByRole("heading", { name: /连接测试/ })).toBeVisible();
     await page.getByRole("link", { name: "返回网络拓扑" }).click();
@@ -500,6 +503,7 @@ test("设备详情在此新增服务器条目沿用设备并刷新角标与锚�
     await page.getByLabel("用户", { exact: true }).fill("deploy");
     await page.locator(".address-row select").selectOption("other");
     await page.locator(".address-row input[name='address']").fill("127.0.0.1");
+    await page.getByRole("radio", { name: "暂不填写" }).check();
     await page.getByRole("button", { name: "测试连接并下一步" }).click();
     await expect(page.getByRole("heading", { name: /连接测试/ })).toBeVisible();
     await expect(page).toHaveURL(/same_machine=true/);
@@ -704,7 +708,7 @@ test("客户端只读查看本地快照拓扑", async ({ page }) => {
     await gotoUIPath(page, "/ui/topology/");
     await page.getByRole("heading", { name: "网络拓扑" }).waitFor();
 
-    await expect(page.getByText("拓扑为只读视图；网络地址的修改请到权威端 Web UI 做。")).toBeVisible();
+    await expect(page.getByText("这台电脑只能查看网络；修改请到中心机的管理页面。")).toBeVisible();
     const canvas = page.locator("#topology-canvas");
     await expect(canvas).not.toHaveAttribute("data-node-count", "0");
     await expect(canvas).toHaveAttribute("data-grabbable", "false");

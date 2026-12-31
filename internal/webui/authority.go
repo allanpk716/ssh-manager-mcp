@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// LoginLimit 是权威端登录请求在验码前需要遵守的限制状态。
+// LoginLimit 是中心机登录请求在验码前需要遵守的限制状态。
 type LoginLimit struct {
 	Locked        bool
 	LockRemaining time.Duration
@@ -26,7 +26,7 @@ type AuditEvent struct {
 	Detail   map[string]string
 }
 
-// AuthStore 是权威端 Web UI 访问 vault 鉴权状态的唯一入口。命令行与 serve
+// AuthStore 是中心机 Web UI 访问 vault 鉴权状态的唯一入口。命令行与 serve
 // 进程用同一个实现适配这个接口；本包不知道数据库结构。
 type AuthStore interface {
 	AdminPasswordIsSet() (bool, error)
@@ -50,8 +50,8 @@ const (
 	authorityCSRFCookieName    = "__Host-sshmgr_csrf"
 )
 
-// NewAuthority 构造权威端 Web UI。它不经一次性启动令牌；页面会话只能由
-// 管理员口令登录换取。
+// NewAuthority 构造中心机 Web UI。它不经一次性启动令牌；页面会话只能由
+// 管理密码登录换取。
 func NewAuthority(cfg Config) (http.Handler, AuthorityController, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, nil, err
@@ -84,8 +84,9 @@ func NewAuthority(cfg Config) (http.Handler, AuthorityController, error) {
 	h.mux.HandleFunc("/ui/logout-all", h.handleAuthorityLogoutAll)
 	h.mux.HandleFunc("/ui/password", h.requireSession(h.handleAuthorityPassword))
 	h.mux.HandleFunc("/ui/reverify", h.requireSession(h.handleAuthorityReverify))
+	h.mux.HandleFunc(homePairingsPath, h.requireSession(h.handleHomePairings))
 	h.mux.HandleFunc("/ui/", h.requireSession(h.handleAuthorityRoot))
-	// 拓扑图页面与访问区域路由按权威端角色注册全部已实现的页面。
+	// 拓扑图页面与访问区域路由按中心机角色注册全部已实现的页面。
 	registerAuthorizationRoutes(h)
 	h.registerTopologyRoutes()
 	h.registerAccessRoutes()
@@ -120,7 +121,7 @@ func (h *handler) handleAuthorityLogin(w http.ResponseWriter, r *http.Request) {
 func (h *handler) handleAuthorityLoginPage(w http.ResponseWriter, r *http.Request) {
 	set, err := h.cfg.Auth.AdminPasswordIsSet()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取管理员口令状态失败", "读取管理员口令状态失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取管理密码状态失败", "读取管理密码状态失败，请稍后重试。")
 		return
 	}
 	csrfToken, err := generateSessionToken()
@@ -130,11 +131,25 @@ func (h *handler) handleAuthorityLoginPage(w http.ResponseWriter, r *http.Reques
 	}
 	setAuthorityCSRFCookie(w, csrfToken)
 	h.renderPage(w, r, http.StatusOK, "login.tmpl", pageData{
-		Title:                  "管理员登录",
+		Title:                  "登录中心机",
 		AdminPasswordSet:       set,
 		CertificateFingerprint: h.cfg.CertificateFingerprint,
+		LoginAdminSetCommand:   loginAdminSetCommand(h.cfg.InitializationOperatingSystem, h.cfg.InitializationExecutablePath),
 		CSRFToken:              csrfToken,
 	})
+}
+
+// loginAdminSetCommand 拼出可直接复制的完整命令。中心机数据在系统目录，
+// Linux 与 macOS 上需要管理员权限；没有程序路径时退回短命令。
+func loginAdminSetCommand(operatingSystem, executablePath string) string {
+	executablePath = strings.TrimSpace(executablePath)
+	if executablePath == "" {
+		return "sshmgr serve admin set"
+	}
+	if operatingSystem == "windows" {
+		return `& "` + strings.ReplaceAll(executablePath, `"`, `\"`) + `" serve admin set`
+	}
+	return "sudo " + strconv.Quote(executablePath) + " serve admin set"
 }
 
 func (h *handler) handleAuthorityRoot(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +163,7 @@ func (h *handler) handleAuthorityRoot(w http.ResponseWriter, r *http.Request) {
 func (h *handler) handleAuthorityLoginPost(w http.ResponseWriter, r *http.Request) {
 	set, err := h.cfg.Auth.AdminPasswordIsSet()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取管理员口令状态失败", "读取管理员口令状态失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取管理密码状态失败", "读取管理密码状态失败，请稍后重试。")
 		return
 	}
 	if !set {
@@ -167,7 +182,7 @@ func (h *handler) handleAuthorityLoginPost(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !check.Valid {
-		h.renderLoginPageWithError(w, r, http.StatusUnauthorized, "口令不正确", "管理员口令不正确，请重试。", check.Limit.LockRemaining)
+		h.renderLoginPageWithError(w, r, http.StatusUnauthorized, "密码不正确", "管理密码不正确，请重试。", check.Limit.LockRemaining)
 		return
 	}
 	generation, err := h.cfg.Auth.SessionGeneration()
@@ -256,7 +271,7 @@ func setAuthorityCSRFCookie(w http.ResponseWriter, token string) {
 func (h *handler) renderLoginPageWithError(w http.ResponseWriter, r *http.Request, status int, title, message string, remaining time.Duration) {
 	set, err := h.cfg.Auth.AdminPasswordIsSet()
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取管理员口令状态失败", "读取管理员口令状态失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取管理密码状态失败", "读取管理密码状态失败，请稍后重试。")
 		return
 	}
 	csrfToken, tokenErr := generateSessionToken()
@@ -330,8 +345,8 @@ func (h *handler) reverifyWindow() time.Duration {
 	return 5 * time.Minute
 }
 
-// requireRecentReverify 是权威端敏感写操作的统一重新验证守卫。单机与客
-// 户端的回环界面没有管理员口令，直接放行；权威端 5 分钟内未重新验证时跳
+// requireRecentReverify 是中心机敏感写操作的统一重新验证守卫。单机与客
+// 户端的回环界面没有管理密码，直接放行；中心机 5 分钟内未重新验证时跳
 // 到重新验证页，next 必须指向重新验证后可用 GET 打开的页面。
 func (h *handler) requireRecentReverify(w http.ResponseWriter, r *http.Request, next string) bool {
 	if h.cfg.Role != RoleServer {
@@ -352,13 +367,13 @@ func (h *handler) handleAuthorityPassword(w http.ResponseWriter, r *http.Request
 	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		h.renderPage(w, r, http.StatusOK, "password.tmpl", pageData{Title: "修改管理员口令"})
+		h.renderPage(w, r, http.StatusOK, "password.tmpl", pageData{Title: "修改管理密码"})
 	case http.MethodPost:
 		newPassword := r.PostFormValue("new_password")
 		confirmPassword := r.PostFormValue("confirm_password")
 		if newPassword == "" || newPassword != confirmPassword {
 			h.renderPage(w, r, http.StatusBadRequest, "password.tmpl", pageData{
-				Title: "修改管理员口令", LoginError: "两次输入的新口令不一致或为空，请重试。",
+				Title: "修改管理密码", LoginError: "两次输入的新密码不一致或为空，请重试。",
 			})
 			return
 		}
@@ -366,14 +381,14 @@ func (h *handler) handleAuthorityPassword(w http.ResponseWriter, r *http.Request
 			Action: "admin.password_change", Status: "ok", SourceIP: remoteIP(r),
 		}
 		if _, err := h.cfg.Auth.SetAdminPasswordWithAudit([]byte(newPassword), changeEvent); err != nil {
-			h.renderError(w, r, http.StatusInternalServerError, "修改管理员口令失败", "修改管理员口令失败，请稍后重试。")
+			h.renderError(w, r, http.StatusInternalServerError, "修改管理密码失败", "修改管理密码失败，请稍后重试。")
 			return
 		}
 		h.clearAuthoritySessions()
 		h.clearAuthoritySessionCookie(w)
 		http.Redirect(w, r, loginPath, http.StatusSeeOther)
 	default:
-		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "修改口令页面只接受 GET 与 POST 请求。")
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "修改管理密码页面只接受 GET 与 POST 请求。")
 	}
 }
 
@@ -402,7 +417,7 @@ func (h *handler) handleAuthorityReverify(w http.ResponseWriter, r *http.Request
 		}
 		if !check.Valid {
 			h.renderPage(w, r, http.StatusUnauthorized, "reverify.tmpl", pageData{
-				Title: "重新验证", LoginError: "管理员口令不正确，请重试。", LockRemaining: check.Limit.LockRemaining,
+				Title: "重新验证", LoginError: "管理密码不正确，请重试。", LockRemaining: check.Limit.LockRemaining,
 				NextPath: safeNextPath(r.PostFormValue("next")),
 			})
 			return

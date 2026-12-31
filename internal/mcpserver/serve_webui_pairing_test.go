@@ -172,7 +172,7 @@ func TestRunServeWebUIPairApprovalToDeviceCodeRevocation(t *testing.T) {
 	foreignPage := integrationGet(t, client, webURL+"/ui/clients/pairing")
 	foreignPageBody := string(integrationBody(t, foreignPage))
 	if !strings.Contains(foreignPageBody, "integration-foreign-laptop") ||
-		!strings.Contains(foreignPageBody, "这条请求连接的地址不是本机") ||
+		!strings.Contains(foreignPageBody, "可能有人在中间冒充") ||
 		strings.Contains(foreignPageBody, `name="override"`) {
 		t.Fatalf("异常地址配对列表应只给拒绝且不要求覆盖文字：\n%s", foreignPageBody)
 	}

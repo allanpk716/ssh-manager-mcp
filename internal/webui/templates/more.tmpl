@@ -78,12 +78,53 @@
 {{end}}
 {{if .Caps.CanUpgradeToServer}}
 <a class="menu-row" href="/ui/ops/upgrade-server">
-<span class="menu-copy"><span class="menu-title">升级为权威端</span>
+<span class="menu-copy"><span class="menu-title">让多台电脑共用这份服务器</span>
 <span class="menu-sub">把这台电脑变成多台电脑共用的中心机</span></span>
 </a>
 {{end}}
 </div>
 </details>
+{{else if .Caps.IsServer}}
+<section class="menu-group" aria-labelledby="server-more-common">
+<h2 id="server-more-common">常用</h2>
+<div class="menu-card">
+{{if .Caps.CanManageBackups}}<a class="menu-row" href="/ui/ops/backup"><span class="menu-copy"><span class="menu-title">备份</span><span class="menu-sub">把服务器资料存一份，防止电脑损坏</span></span>{{if .More.BackupSummary}}<span class="menu-summary">{{.More.BackupSummary}}</span>{{end}}</a>{{end}}
+{{if .Caps.CanUpgradeBinary}}<a class="menu-row" href="/ui/ops/update"><span class="menu-copy"><span class="menu-title">检查更新</span><span class="menu-sub">看看 sshmgr 有没有新版本</span></span></a>{{end}}
+{{if .Caps.CanQueryVaultAudit}}<a class="menu-row" href="/ui/ops/audit"><span class="menu-copy"><span class="menu-title">操作记录</span><span class="menu-sub">看你和管理页面做过什么</span></span></a>{{end}}
+{{if .Caps.ShowAuthorityActions}}<a class="menu-row" href="/ui/password"><span class="menu-copy"><span class="menu-title">修改管理密码</span><span class="menu-sub">改掉登录这台中心机的密码</span></span></a>{{end}}
+</div>
+<p class="more-advanced-note">下面这些刚开始用不到，可以先忽略。</p>
+</section>
+
+<section class="menu-group" aria-labelledby="server-more-permissions">
+<h2 id="server-more-permissions">权限与资源</h2>
+<div class="menu-card">
+<a class="menu-row" href="/ui/authorization/profiles"><span class="menu-copy"><span class="menu-title">权限分组（Profile）</span><span class="menu-sub">把服务器分成几组，交给不同电脑用</span></span></a>
+{{if .Caps.ShowSecretsArea}}<a class="menu-row" href="/ui/secrets/"><span class="menu-copy"><span class="menu-title">密码与密钥变量（机密项）</span><span class="menu-sub">保管要传给服务器的密码和密钥</span></span></a>{{end}}
+{{if .Caps.ShowSharesArea}}<a class="menu-row" href="/ui/shares/"><span class="menu-copy"><span class="menu-title">共享存储</span><span class="menu-sub">登记网络硬盘等共用存储</span></span></a>{{end}}
+</div>
+</section>
+
+<section class="menu-group" aria-labelledby="server-more-network">
+<h2 id="server-more-network">网络与软件</h2>
+<div class="menu-card">
+{{if .Caps.ShowSoftwareInventoryArea}}<a class="menu-row" href="/ui/software-inventory/"><span class="menu-copy"><span class="menu-title">软件清单</span><span class="menu-sub">查看服务器上装了哪些软件</span></span></a>{{end}}
+{{if .Caps.ShowTopologyArea}}<a class="menu-row" href="/ui/more/locations-networks/"><span class="menu-copy"><span class="menu-title">地点与网络</span><span class="menu-sub">登记机房、办公室和局域网</span></span></a><a class="menu-row" href="/ui/topology/"><span class="menu-copy"><span class="menu-title">网络拓扑图</span><span class="menu-sub">看机器之间的连接关系</span></span></a>{{end}}
+</div>
+</section>
+
+<section class="menu-group" aria-labelledby="server-more-advanced">
+<h2 id="server-more-advanced">高级</h2>
+<div class="menu-card">
+{{if .Caps.CanManageSettings}}<a class="menu-row" href="/ui/ops/settings"><span class="menu-copy"><span class="menu-title">设置</span><span class="menu-sub">多台电脑一起用时才需要调整</span></span></a>{{end}}
+{{if .Caps.CanManageProjects}}<a class="menu-row" href="/ui/ops/access-tokens"><span class="menu-copy"><span class="menu-title">手动管理访问令牌</span><span class="menu-sub">给不经加入流程、直接调用 sshmgr 的程序用</span></span></a>{{end}}
+{{if .Caps.HasPairingAndDeviceCodes}}<a class="menu-row" href="/ui/ops/clients/new"><span class="menu-copy"><span class="menu-title">手动添加电脑</span><span class="menu-sub">电脑没法走加入流程时才用</span></span></a>{{end}}
+{{if .Caps.ShowAuthorityActions}}
+<form class="menu-row-form" method="post" action="/ui/logout"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><button class="menu-row" type="submit"><span class="menu-copy"><span class="menu-title">退出登录</span><span class="menu-sub">退出这台浏览器</span></span></button></form>
+<form class="menu-row-form" method="post" action="/ui/logout-all"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><button class="menu-row danger-row" type="submit"><span class="menu-copy"><span class="menu-title">退出所有登录</span><span class="menu-sub">让所有浏览器重新输入管理密码</span></span></button></form>
+{{end}}
+</div>
+</section>
 {{else}}
 {{if or .Caps.ShowSoftwareInventoryArea .Caps.ShowTopologyArea}}
 <section class="menu-group" aria-labelledby="more-assets">
@@ -131,7 +172,7 @@
 {{end}}
 {{if .Caps.CanQueryVaultAudit}}
 <a class="menu-row" href="/ui/ops/audit">
-<span class="menu-title">审计日志</span>
+<span class="menu-title">操作记录</span>
 </a>
 {{else if .Caps.CanQueryClientAudit}}
 <a class="menu-row" href="/ui/ops/client-audit">
@@ -164,7 +205,7 @@
 <h2 id="more-account">账号</h2>
 <div class="menu-card">
 <a class="menu-row" href="/ui/password">
-<span class="menu-title">修改管理员口令</span>
+<span class="menu-title">修改管理密码</span>
 </a>
 <form class="menu-row-form" method="post" action="/ui/logout">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">

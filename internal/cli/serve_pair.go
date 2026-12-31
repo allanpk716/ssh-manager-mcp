@@ -122,7 +122,7 @@ func servePairApproveCmd() *cobra.Command {
 	c := &cobra.Command{
 		Use:   "approve <name|idHex> --profile <profile>",
 		Args:  cobra.ExactArgs(1),
-		Short: "Approve a pending pairing (CAS; flips it to approved for the client's 120s finish window)",
+		Short: "Approve a pending pairing (CAS; flips it to approved for the client's 300s finish window)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if strings.TrimSpace(profile) == "" {
 				return fmt.Errorf("--profile is required (the paired device pulls only that profile's authorized servers)")
@@ -159,7 +159,7 @@ func servePairApproveCmd() *cobra.Command {
 			}
 			// 三件套行(spec rev4:83):approve 输出与 client 屏同一行,便于留痕比对。
 			fmt.Fprintf(cmd.OutOrStdout(), "%s @ %s SAS %s\n", clientops.StripC0C1(row.Name), clientops.StripC0C1(row.TargetURL), servePairSAS(*row))
-			fmt.Fprintf(cmd.OutOrStdout(), "profile=%s — the client has 120s to finish (it polls; the credentials land on its disk automatically)\n", profile)
+			fmt.Fprintf(cmd.OutOrStdout(), "profile=%s — the client has 300s to finish (it polls; the credentials land on its disk automatically)\n", profile)
 			return nil
 		},
 	}

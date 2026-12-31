@@ -1,9 +1,10 @@
 {{define "content"}}
-{{if .ServerWizard.Standalone}}
+{{if .ServerWizard.SimpleForm}}
 <section class="server-wizard-page server-wizard-simple" data-server-wizard data-machine-addresses="{{range .ServerWizard.MachineAddresses}}{{.Address}}={{.DeviceName}};{{end}}">
 <h1>{{if .ServerWizard.EditServerID}}修改连接信息{{else}}添加服务器{{end}}</h1>
+{{if $.Caps.IsServer}}<p class="wizard-intro">服务器要能从使用它的电脑直接连到。命令是从那台电脑连出去的；中心机连不上但电脑能连上时，也可以保存。</p>{{end}}
 {{if .ServerWizard.Notice}}<div class="operation-refusal"><p>{{.ServerWizard.Notice}}</p></div>{{end}}
-{{if .ServerWizard.NeedsReverify}}<div class="operation-refusal"><p>提交登录凭据前需要重新验证管理员口令。<a href="{{.ServerWizard.ReverifyPath}}">重新验证管理员口令</a>。</p></div>{{end}}
+{{if .ServerWizard.NeedsReverify}}<div class="operation-refusal"><p>提交登录凭据前需要重新验证管理密码。<a href="{{.ServerWizard.ReverifyPath}}">重新验证管理密码</a>。</p></div>{{end}}
 {{if .ServerWizard.Form.StagedCredential}}<div class="inline-form staged-credentials"><button type="submit" name="clear_staged_credentials" value="1" form="server-wizard-form">清除已暂存的凭据</button><span>清除后保留其他字段，登录凭据需重新填写。</span></div>{{end}}
 {{if not .ServerWizard.EditServerID}}<a class="text-button wizard-import-link" href="/ui/servers/import">已有 ~/.ssh/config？一次导入多台</a>{{end}}
 <form method="post" action="/ui/servers/new" enctype="multipart/form-data" class="server-form wizard-form" id="server-wizard-form">
@@ -114,9 +115,9 @@
 <ol class="wizard-steps" aria-label="新增服务器步骤">
 <li aria-current="step"><span class="step-number">1</span>连接与地址</li>
 <li><span class="step-number">2</span>地点</li>
-<li><span class="step-number">3</span>Profile</li>
+<li><span class="step-number">3</span>权限分组</li>
 </ol>
-{{if .ServerWizard.NeedsReverify}}<div class="operation-refusal"><p>提交登录凭据前需要重新验证管理员口令。<a href="{{.ServerWizard.ReverifyPath}}">重新验证管理员口令</a>。</p></div>{{end}}
+{{if .ServerWizard.NeedsReverify}}<div class="operation-refusal"><p>提交登录凭据前需要重新验证管理密码。<a href="{{.ServerWizard.ReverifyPath}}">重新验证管理密码</a>。</p></div>{{end}}
 <form method="post" action="/ui/servers/new" enctype="multipart/form-data" class="server-form wizard-form">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="return_to" value="{{.ServerWizard.Form.ReturnTo}}">

@@ -179,3 +179,58 @@ jobs:
             schtasks /Delete /TN sshmgr-serve /F 2>/dev/null || true
           fi
           exit 0
+
+  # 新人在三种系统上装中心机走的就是这一条命令。这里在一次性的机器上真的装
+  # 一遍：装完能打开管理页面、能用管理密码登录，再运行一遍也不出错。
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/sshmgr"
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          go build -o "$RUNNER_TEMP/sshmgr/sshmgr$ext" ./cmd/sshmgr
+
+      - name: 安装中心机
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/sshmgr"
+          as_admin=""; [ "$RUNNER_OS" = "Windows" ] || as_admin="sudo"
+          echo 'ci-only-password-2026' | $as_admin ./sshmgr serve setup --yes --password-stdin --allow-firewall yes
+
+      - name: 打开管理页面并登录
+        shell: bash
+        run: |
+          base=https://127.0.0.1:7879
+          for i in $(seq 30); do
+            curl -skf -c jar -b jar -o login.html "$base/ui/login" && break
+            sleep 1
+          done
+          grep -q 'type="password"' login.html
+          token=$(grep -o 'name="csrf_token" value="[^"]*"' login.html | head -1 | sed 's/.*value="//; s/"$//')
+          curl -sk -c jar -b jar -L -o home.html \
+            -H "Origin: $base" \
+            --data-urlencode "csrf_token=$token" \
+            --data-urlencode "password=ci-only-password-2026" \
+            "$base/ui/login"
+          grep -q '两步开始用' home.html
+
+      - name: 再运行一遍不出错
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/sshmgr"
+          as_admin=""; [ "$RUNNER_OS" = "Windows" ] || as_admin="sudo"
+          echo 'ci-only-password-2026' | $as_admin ./sshmgr serve setup --yes --password-stdin --allow-firewall yes

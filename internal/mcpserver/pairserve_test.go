@@ -522,7 +522,7 @@ func TestPairFinish_AckAndWindow(t *testing.T) {
 		c := newPairClient(t, "devF", "https://192.0.2.10:7878")
 		enrollOK(t, srv, st, certPub, c)
 		approveOK(t, st, c, profID)
-		st.NowFn = func() time.Time { return time.Now().Add(3 * time.Minute) } // 120s 窗外
+		st.NowFn = func() time.Time { return time.Now().Add(store.PairApprovedWindow() + time.Minute) } // 批准后的完成时限之外
 		body := fmt.Sprintf(`{"id":%q,"ack":%q}`, hex.EncodeToString(c.id[:]), hex.EncodeToString(make([]byte, 32)))
 		wantStatus(t, pairReq(t, srv, http.MethodPost, "/pair/finish", body), http.StatusGone)
 	})

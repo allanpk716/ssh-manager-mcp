@@ -67,6 +67,7 @@ func writeInitResult(out io.Writer, role roles.Role, result machineinit.Result) 
 	fmt.Fprintf(out, "主密钥文件：%s\n", result.MasterKeyPath)
 	fmt.Fprintln(out, "请备份此文件；文件丢失后 vault 将无法打开。")
 	if role == roles.RoleServer && result.Kind != machineinit.ResultAlreadyInitialized {
+		fmt.Fprintln(out, "也可以运行 `sshmgr serve setup`，一条命令完成下面两步。")
 		fmt.Fprintln(out, "接下来两步：")
 		fmt.Fprintln(out, "1. sshmgr serve admin set")
 		fmt.Fprintln(out, "2. 提权运行 sshmgr serve install")

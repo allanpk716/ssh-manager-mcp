@@ -77,7 +77,7 @@ func TestServerListCardsShowFiltersAndBatchEntrances(t *testing.T) {
 		"root@192.0.2.10:22", "root@192.0.2.11:22",
 		"家A", "家A局域网", "同机 2 个账号",
 		"server-attention-tags", "未挂凭据", "未设角色", "需要注意",
-		"还没有 AI 助手能用它", "加入 profile", "授权机密项", "授权共享存储", "导入 SSH 配置",
+		"还没有 AI 助手能用它", "加入权限分组", "授权机密项", "授权共享存储", "导入 SSH 配置",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("服务器列表缺少 %q：\n%s", want, page)
@@ -304,12 +304,12 @@ func TestServerListClientRoleCanFilterWithoutBatchEntrances(t *testing.T) {
 	page := serversGet(t, handler, cookie, "/ui/servers/?site=site-company&network=net-virtual")
 	for _, want := range []string{"按地点筛选", "按网络筛选", "地点：公司", "网络：跨地点虚拟局域网"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("客户端应能使用全部筛选，缺少 %q：\n%s", want, page)
+			t.Fatalf("电脑应能使用全部筛选，缺少 %q：\n%s", want, page)
 		}
 	}
 	for _, forbidden := range []string{"server-select-control", "data-server-selection-bar", "data-server-batch-drawer", "导入 SSH 配置"} {
 		if strings.Contains(page, forbidden) {
-			t.Fatalf("客户端筛选页不应出现批量写入口 %q：\n%s", forbidden, page)
+			t.Fatalf("电脑筛选页不应出现批量写入口 %q：\n%s", forbidden, page)
 		}
 	}
 }
@@ -474,7 +474,7 @@ func TestServerListCardAndDetailHeaderSharePreferredNetworkAddress(t *testing.T)
 	}
 }
 
-// TestServerListClientRoleShowsPreferredNetworkAddress 校验客户端只读的服
+// TestServerListClientRoleShowsPreferredNetworkAddress 校验电脑只读的服
 // 务器列表同样显示首选网络地址，不出现空主机地址。
 func TestServerListClientRoleShowsPreferredNetworkAddress(t *testing.T) {
 	store := newServerListPreferredAddressStore()
@@ -490,10 +490,92 @@ func TestServerListClientRoleShowsPreferredNetworkAddress(t *testing.T) {
 	page := serversGet(t, handler, cookie, "/ui/servers/")
 	for _, want := range []string{"root@192.0.2.50:22", "backup · 端口 22022"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("客户端列表地址行缺少 %q：\n%s", want, page)
+			t.Fatalf("电脑列表地址行缺少 %q：\n%s", want, page)
 		}
 	}
 	if strings.Contains(page, "@:") {
-		t.Fatalf("客户端列表主机为空的条目不得显示空主机地址：\n%s", page)
+		t.Fatalf("电脑列表主机为空的条目不得显示空主机地址：\n%s", page)
+	}
+}
+
+// TestServerListClientRoleWithoutTopologyHidesEmptyMetadata 校验电脑端没有
+// 登记地点或网络时不显示空地点、空筛选与只对中心机有意义的提示。
+func TestServerListClientRoleWithoutTopologyHidesEmptyMetadata(t *testing.T) {
+	store := newStubServerStore()
+	store.rows = []ServerListEntry{{
+		ID: "srv-bare", Name: "bare", User: "root", Host: "192.0.2.11", Port: 22,
+		AttentionReasons: []string{models.ReasonNoCredential, models.ReasonNoRole},
+	}}
+	handler, startup, err := New(Config{
+		Role: RoleClient, Servers: store,
+		Topology: &stubTopologySource{data: &TopologyData{}},
+		Access:   &stubAccessStore{}, VersionHint: func() string { return "" }, Port: 18080,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := exchangeStartupTokenForCookie(t, handler, startup)
+	page := serversGet(t, handler, cookie, "/ui/servers/")
+	for _, want := range []string{
+		"已加入中心机",
+		"这台电脑只能使用服务器；添加、修改请到中心机的管理页面。",
+		"未挂凭据",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("电脑服务器列表应包含 %q：\n%s", want, page)
+		}
+	}
+	for _, banned := range []string{
+		"未设角色", "地点未登记", "能看见", "全部地点", "全部网络",
+		"只看需要注意", "需要注意的排在最前",
+	} {
+		if strings.Contains(page, banned) {
+			t.Fatalf("电脑服务器列表不应显示 %q：\n%s", banned, page)
+		}
+	}
+}
+
+// 电脑本地数据来源会把注意原因提前换成页面文案。这里按真实输入形状渲
+// 染整页，确认「未设角色」不会漏到只读列表。
+func TestServerListClientRoleFiltersNoRoleDisplayLabel(t *testing.T) {
+	store := newStubServerStore()
+	store.rows = []ServerListEntry{
+		{
+			ID: "srv-local", Name: "local-data", User: "root", Host: "192.0.2.12", Port: 22,
+			AttentionReasons: []string{"未挂凭据", "未设角色"},
+		},
+		{ID: "srv-role-only", Name: "role-only", User: "root", Host: "192.0.2.13", Port: 22,
+			AttentionReasons: []string{"未设角色"}},
+	}
+	handler, startup, err := New(Config{
+		Role: RoleClient, Servers: store, Topology: &stubTopologySource{data: &TopologyData{}},
+		Access: &stubAccessStore{}, VersionHint: func() string { return "" }, Port: 18080,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := exchangeStartupTokenForCookie(t, handler, startup)
+	page := serversGet(t, handler, cookie, "/ui/servers/")
+	if !strings.Contains(page, "未挂凭据") || !strings.Contains(page, "local-data") {
+		t.Fatalf("电脑服务器列表应显示服务器与仍需中心机处理的凭据提示：\n%s", page)
+	}
+	if strings.Contains(page, "未设角色") || strings.Contains(page, `>local-data 未设角色<`) {
+		t.Fatalf("电脑服务器列表不应显示只有中心机能补全的「未设角色」：\n%s", page)
+	}
+
+	fragmentRequest := httptest.NewRequest(http.MethodGet, "/ui/servers/", nil)
+	fragmentRequest.Host = "127.0.0.1:18080"
+	fragmentRequest.Header.Set("HX-Request", "true")
+	fragmentRequest.AddCookie(cookie)
+	fragmentRecorder := httptest.NewRecorder()
+	handler.ServeHTTP(fragmentRecorder, fragmentRequest)
+	fragment := readResponseBody(t, fragmentRecorder.Result())
+	if strings.Contains(fragment, "未设角色") {
+		t.Fatalf("电脑服务器列表片段不应显示「未设角色」：\n%s", fragment)
+	}
+
+	attention := serversGet(t, handler, cookie, "/ui/servers/?attention=1")
+	if !strings.Contains(attention, "local-data") || strings.Contains(attention, "role-only") {
+		t.Fatalf("只看需要注意时不应把仅缺用途的服务器计入：\n%s", attention)
 	}
 }

@@ -1,5 +1,5 @@
 {{define "content"}}
-{{if .ServerWizard.Standalone}}
+{{if .ServerWizard.SimpleForm}}
 <section class="server-wizard-test server-wizard-simple"{{if and .ServerWizard.ConnectionTest (eq .ServerWizard.ConnectionTest.State "running")}} hx-get="{{.ServerWizard.TestPollPath}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
 {{if and .ServerWizard.ConnectionTest (ne .ServerWizard.ConnectionTest.State "failed") (ne .ServerWizard.ConnectionTest.State "succeeded")}}
 <h1>正在测试连接</h1>
@@ -12,6 +12,7 @@
 <div class="notice notice-error connection-test-error">
 <h2 class="wizard-failure-headline">{{.ServerWizard.FailureHeadline}}</h2>
 <p class="wizard-failure-advice">{{.ServerWizard.FailureAdvice}}</p>
+{{if $.Caps.IsServer}}<p class="section-note">这次测试是从中心机发出的。中心机连不上时，只要使用它的电脑能直接连上，仍然可以保存。</p>{{end}}
 <p class="wizard-saved-note">这台服务器已保存，改好后再测一次即可。</p>
 </div>
 {{if .ServerWizard.TestNotice}}<div class="notice notice-warning"><p>{{.ServerWizard.TestNotice}}</p></div>{{end}}
@@ -48,6 +49,23 @@
 </fieldset>
 <footer class="wizard-actions"><a class="button-link" href="{{.ServerWizard.FixPath}}">返回修改</a><button type="submit" class="primary-button">完成</button></footer>
 </form>
+{{else if .ServerWizard.ClientRows}}
+<h1>连接测试通过</h1>
+{{template "serverConnectionTestResult" .ServerWizard.ConnectionTestResult}}
+<form method="post" action="/ui/servers/new/profile" class="wizard-form server-assistant-form">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<input type="hidden" name="server_id" value="{{.ServerWizard.ServerID}}">
+<input type="hidden" name="task_id" value="{{.ServerWizard.TaskID}}">
+<input type="hidden" name="site_action" value="skip">
+<input type="hidden" name="return_to" value="{{.ServerWizard.ReturnTo}}">
+<fieldset><legend>哪些电脑可以使用它</legend>
+{{range .ServerWizard.ClientRows}}
+<label class="choice profile-choice"><input type="checkbox" name="profile_id" value="{{.ProfileID}}"><span><strong>{{joinTags .ClientNames}}</strong><small>{{if .Shared}}这些电脑共用同一组服务器，勾选后会一起生效{{else}}勾选后这台电脑可以使用它{{end}}</small></span></label>
+{{end}}
+<p class="section-note">以后也可以在电脑详情页重新勾选。</p>
+</fieldset>
+<footer class="wizard-actions"><a class="button-link" href="{{.ServerWizard.FixPath}}">返回修改</a><button type="submit" class="primary-button">完成</button></footer>
+</form>
 {{else}}
 {{template "serverAddCompleteBody" .ServerWizard.AddResult}}
 {{end}}
@@ -65,7 +83,7 @@
 {{if .ServerWizard.ConnectionTest.AnchorCopied}}<div class="notice notice-info"><p>已从服务器条目 {{.ServerWizard.ConnectionTest.AnchorCopyFromServerName}} 复制同端口主机密钥锚。</p></div>{{end}}
 {{if .ServerWizard.ConnectionTest.AnchorCopyConflict}}<div class="notice notice-warning"><p>同一设备、同一端口的其他服务器条目主机密钥锚不一致，未复制；请手工确认后锚定。</p></div>{{end}}
 <div class="inline-form">
-{{if and .ServerWizard.ConnectionTest (eq .ServerWizard.ConnectionTest.State "succeeded")}}<a class="primary-button" href="{{.ServerWizard.NextPath}}">继续{{if .ServerWizard.SameMachine}}选择 Profile{{else}}选择地点{{end}}</a>{{end}}
+{{if and .ServerWizard.ConnectionTest (eq .ServerWizard.ConnectionTest.State "succeeded")}}<a class="primary-button" href="{{.ServerWizard.NextPath}}">继续{{if .ServerWizard.SameMachine}}选择权限分组{{else}}选择地点{{end}}</a>{{end}}
 {{if ne .ServerWizard.ConnectionTest.State "succeeded"}}<a class="button-link" href="/ui/servers/{{.ServerWizard.ServerID}}?tab=connection&amp;edit=1">返回修改连接信息</a>{{end}}
 <a class="button-link" href="/ui/servers/{{.ServerWizard.Detail.ID}}">先看服务器详情</a>
 {{if .ServerWizard.ReturnTo}}<a class="button-link" href="{{.ServerWizard.ReturnTo}}">返回网络拓扑</a>{{end}}

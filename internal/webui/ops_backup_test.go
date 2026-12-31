@@ -308,7 +308,7 @@ func TestAuthorityOpsBackupCreateRequiresReverify(t *testing.T) {
 	wantRedirect := `/ui/reverify?next=` + url.QueryEscape("/ui/ops/backup")
 	if rejected.StatusCode != http.StatusSeeOther || rejected.Header.Get("Location") != wantRedirect ||
 		ops.createCalls != 0 {
-		t.Fatalf("权威端立即备份应先重新验证，状态码=%d 跳转=%q 调用=%d 页面：\n%s",
+		t.Fatalf("中心机立即备份应先重新验证，状态码=%d 跳转=%q 调用=%d 页面：\n%s",
 			rejected.StatusCode, rejected.Header.Get("Location"), ops.createCalls, rejectedBody)
 	}
 
@@ -336,7 +336,7 @@ func TestAuthorityOpsBackupCreateRequiresReverify(t *testing.T) {
 	flash := authorityGet(t, handler, "127.0.0.1:7879", "/ui/ops/backup", cookie)
 	flashBody := readResponseBody(t, flash)
 	if !strings.Contains(flashBody, "已备份") || !strings.Contains(flashBody, "vault-20260304-000000.sme") {
-		t.Fatalf("权威端备份成功提示应显示：\n%s", flashBody)
+		t.Fatalf("中心机备份成功提示应显示：\n%s", flashBody)
 	}
 }
 
@@ -386,7 +386,7 @@ func TestOpsBackupClientRoleGetsNotFound(t *testing.T) {
 		resp := doGetWithCookie(t, client, clientCookie, target)
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("客户端不应注册备份路由 %s，状态码=%d", target, resp.StatusCode)
+			t.Fatalf("电脑不应注册备份路由 %s，状态码=%d", target, resp.StatusCode)
 		}
 	}
 }

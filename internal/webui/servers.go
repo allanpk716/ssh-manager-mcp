@@ -95,12 +95,38 @@ func standaloneAttentionReasons(reasons []string) []string {
 	return out
 }
 
+// isNoRoleAttentionReason 同时识别注意原因代号和页面文案。电脑的本地数据
+// 来源会提前把代号换成文案；这里两种都认，避免只读页面提示只有中心机能
+// 补全的信息。
+func isNoRoleAttentionReason(reason string) bool {
+	return reason == models.ReasonNoRole || reason == attentionReasonLabel(models.ReasonNoRole)
+}
+
 // standaloneListEntryAttentionReasons 在过滤「未填用途」之外，把最近一次
 // 连接测试失败也计入单机列表的注意原因。
 func standaloneListEntryAttentionReasons(
 	reasons []string, connectionTest *ServerConnectionTestResultView,
 ) []string {
 	out := standaloneAttentionReasons(reasons)
+	if connectionTest != nil && connectionTest.State == ServerConnectionTestFailed {
+		out = append(out, serverAttentionConnectionTestFailed)
+	}
+	return out
+}
+
+// serverEditionListEntryAttentionReasons 返回中心机列表的注意原因。没有
+// 登记过地点或网络时，「未设角色」不当作问题；未挂凭据、待补私钥口令与
+// 最近一次连接失败仍然照旧提示。
+func serverEditionListEntryAttentionReasons(
+	reasons []string, connectionTest *ServerConnectionTestResultView, hasTopology bool,
+) []string {
+	out := make([]string, 0, len(reasons)+1)
+	for _, reason := range reasons {
+		if !hasTopology && isNoRoleAttentionReason(reason) {
+			continue
+		}
+		out = append(out, reason)
+	}
 	if connectionTest != nil && connectionTest.State == ServerConnectionTestFailed {
 		out = append(out, serverAttentionConnectionTestFailed)
 	}
@@ -126,6 +152,9 @@ type ServerListFilterView struct {
 	// ShowSearch 控制搜索框是否显示；单机在服务器少于 6 台且没有搜索
 	// 词时隐藏。
 	ShowSearch bool
+	// ShowAttentionFilter 控制「只看需要注意」是否显示：单机要有多于一
+	// 台服务器，电脑要登记过地点或网络，中心机始终显示。
+	ShowAttentionFilter bool
 }
 
 // ServerListOption 是服务器列表一个筛选选项；Note 说明地点层级或网络类
@@ -192,7 +221,7 @@ type ServerDetailView struct {
 	// 密码机密项，也不包含任何机密项值。
 	Secrets []ServerDetailSecret
 	// SecretChoices 是这台服务器条目可调整的全部普通机密项与当前授权
-	// 状态；客户端来源可以不填充，模板不向客户端显示表单。
+	// 状态；电脑来源可以不填充，模板不向电脑显示表单。
 	SecretChoices []ServerDetailSecretChoice
 	// SharedStorages 是这台服务器条目可挂载的共享存储；同一个挂载密码机
 	// 密项驱动多个共享时逐项展示。
@@ -203,10 +232,10 @@ type ServerDetailView struct {
 	// Profiles 是授予这台服务器条目的访问配置组。
 	Profiles []ServerDetailProfile
 	// ProfileChoices 是这台服务器条目可调整的全部访问配置组与当前授权
-	// 状态；客户端来源可以不填充，模板不向客户端显示表单。
+	// 状态；电脑来源可以不填充，模板不向电脑显示表单。
 	ProfileChoices []ServerDetailProfileChoice
-	// ShowDeliveryRecords 表示当前角色能否查看下发记录；单机与权威端为真，
-	// 客户端为假。
+	// ShowDeliveryRecords 表示当前角色能否查看下发记录；单机与中心机为真，
+	// 电脑为假。
 	ShowDeliveryRecords bool
 	// DeliveryRecords 是写到这台服务器条目的最新下发记录；只读展示，不携
 	// 带任何机密项值。
@@ -217,7 +246,7 @@ type ServerDetailView struct {
 	// SiblingDeliveryRecords 是同一台设备的其他服务器条目写出的文件，仅
 	// 作为整台机器上的可见性提示。
 	SiblingDeliveryRecords []ServerDetailSiblingDeliveryRecord
-	// ShowHostKeyAnchor 表示当前角色能否查看主机密钥锚信息区；客户端只
+	// ShowHostKeyAnchor 表示当前角色能否查看主机密钥锚信息区；电脑只
 	// 读显示本地快照里的锚，不显示覆盖或删除入口。
 	ShowHostKeyAnchor bool
 	// HostKeyAnchor 是这个服务器条目自己的主机密钥锚；条目尚无锚时为
@@ -340,7 +369,7 @@ type ServerWriteSource struct {
 }
 
 // ServerAddForm 是新增服务器表单的提交值。凭据字段只在处理器内存中短暂保
-// 留，用于权威端重新验证后的一次续交；模板与审计都不回显它们。
+// 留，用于中心机重新验证后的一次续交；模板与审计都不回显它们。
 type ServerAddForm struct {
 	Name        string
 	User        string
@@ -426,6 +455,10 @@ type ServerAddResultView struct {
 	// 没有时引导去连接第一个 AI 助手。
 	Standalone    bool
 	HasAssistants bool
+	// ServerEdition 表示中心机简化流程的完成页；有电脑时主按钮回列表，
+	// 没有时引导去让第一台电脑加入。
+	ServerEdition bool
+	HasClients    bool
 }
 
 // ConnectionTestResultView 返回共享结果片段使用的页面数据；结果缺失时按
@@ -678,8 +711,8 @@ type ServerCompleteResultView struct {
 	AffectedServers []string
 }
 
-// ServerWriter 是 Web UI 修改服务器数据的唯一入口。单机与权威端由服务器管
-// 理模块适配实现；客户端不注册写路由，也不实现这个接口。
+// ServerWriter 是 Web UI 修改服务器数据的唯一入口。单机与中心机由服务器管
+// 理模块适配实现；电脑不注册写路由，也不实现这个接口。
 type ServerWriter interface {
 	AddServer(form ServerAddForm, source ServerWriteSource) (*ServerAddResultView, error)
 	FinishServerAdd(form ServerAddFinishForm, source ServerWriteSource) error
@@ -726,7 +759,7 @@ const (
 )
 
 // registerServerRoutes 注册服务器页路由。列表与详情所有角色可用；写路由只
-// 在提供了写来源的角色注册，客户端的写路由不存在。
+// 在提供了写来源的角色注册，电脑的写路由不存在。
 func (h *handler) registerServerRoutes() {
 	h.mux.HandleFunc(serversPrefix, h.requireSession(h.handleServerEntry))
 	if h.cfg.ServerWriter == nil {
@@ -765,16 +798,36 @@ func (h *handler) handleServerList(w http.ResponseWriter, r *http.Request) {
 				standaloneRows[index].AttentionReasons, standaloneRows[index].ConnectionTest)
 		}
 		rows = standaloneRows
+	} else if h.cfg.Role == RoleServer {
+		serverRows := make([]ServerListEntry, len(rows))
+		copy(serverRows, rows)
+		hasTopology := h.serverHasRegisteredTopology(r)
+		for index := range serverRows {
+			serverRows[index].AttentionReasons = serverEditionListEntryAttentionReasons(
+				serverRows[index].AttentionReasons, serverRows[index].ConnectionTest, hasTopology,
+			)
+		}
+		rows = serverRows
+	} else if h.cfg.Role == RoleClient {
+		// 电脑端看不到「未设角色」这类只在中心机补全时有意义的提示。
+		clientRows := make([]ServerListEntry, len(rows))
+		copy(clientRows, rows)
+		for index := range clientRows {
+			clientRows[index].AttentionReasons = serverEditionListEntryAttentionReasons(
+				clientRows[index].AttentionReasons, clientRows[index].ConnectionTest, false,
+			)
+		}
+		rows = clientRows
 	}
 	nextSteps, err := h.standaloneNextSteps(r)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取下一步引导失败", "读取服务器、Profile 与 MCP 访问令牌失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取下一步引导失败", "读取服务器、权限分组与 MCP 访问令牌失败，请稍后重试。")
 		return
 	}
 	cards, filter, batch, err := h.serverListViews(r, rows)
 	if err != nil {
 		h.logError(r, "组装服务器列表", err)
-		h.renderError(w, r, http.StatusInternalServerError, "读取服务器列表失败", "读取地点、授权或客户端失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取服务器列表失败", "读取地点、授权或电脑失败，请稍后重试。")
 		return
 	}
 	cards = sortServerCardsAttentionFirst(cards)
@@ -813,10 +866,9 @@ func (h *handler) serverListViews(
 			return nil, nil, nil, err
 		}
 		filter.HasTopology = true
-		if h.cfg.Role == RoleStandalone {
-			// 单机只有登记过地点或网络才显示这两个筛选。
-			filter.HasTopology = topologyHasFilterOptions(topology)
-		}
+		// 只有登记过地点或网络才显示这两个筛选；没有登记过时空筛选只会
+		// 制造噪音。
+		filter.HasTopology = topologyHasFilterOptions(topology)
 	}
 	plainSuccessSummary := h.standaloneUsesPlainConnectionSummary(r, topology)
 	if plainSuccessSummary {
@@ -884,10 +936,14 @@ func (h *handler) serverListViews(
 	filter.Pills = serverListFilterPills(filter)
 	filter.ClearAllHref = serverListFilterHref(filter, "all")
 	filter.ShowSearch = true
-	if filter.Standalone && len(rows) < 6 && filter.Query == "" {
-		// 服务器太少时搜索框帮不上忙，先把屏幕留给内容；带搜索词时照常
-		// 显示，便于清除筛选。
+	if len(rows) < 6 && filter.Query == "" {
+		// 服务器不超过 5 台时搜索框帮不上忙，先把屏幕留给内容；带搜索词
+		// 时照常显示，便于清除筛选。
 		filter.ShowSearch = false
+	}
+	filter.ShowAttentionFilter = h.cfg.Role != RoleClient || filter.HasTopology
+	if filter.Standalone {
+		filter.ShowAttentionFilter = len(rows) > 1
 	}
 	return cards, filter, h.serverBatchView(profiles, secrets, shares), nil
 }
@@ -1113,10 +1169,10 @@ func (h *handler) serverPreferredNetworkAddress(r *http.Request, detail *ServerD
 	return ""
 }
 
-// standaloneUsesPlainConnectionSummary 判断单机成功连接说明是否需要省略
-// 地址与网络：只有完全没有登记网络时才使用这个短说明。
+// standaloneUsesPlainConnectionSummary 判断单机与中心机成功连接说明是否
+// 需要省略地址与网络：只有完全没有登记网络时才使用这个短说明。
 func (h *handler) standaloneUsesPlainConnectionSummary(r *http.Request, topology *TopologyData) bool {
-	if h.cfg.Role != RoleStandalone {
+	if h.cfg.Role != RoleStandalone && h.cfg.Role != RoleServer {
 		return false
 	}
 	if topology == nil {
@@ -1129,6 +1185,19 @@ func (h *handler) standaloneUsesPlainConnectionSummary(r *http.Request, topology
 		}
 	}
 	return len(topology.Networks) == 0
+}
+
+// serverHasRegisteredTopology 判断中心机是否登记过地点或网络。读取失败时
+// 按已有数据处理，不因展示层错误扩大「需要注意」的范围。
+func (h *handler) serverHasRegisteredTopology(r *http.Request) bool {
+	if h.cfg.Topology == nil {
+		return false
+	}
+	topology, err := h.cfg.Topology.Topology(h.requestClientInstance(r), TopologyProbeOriginSelf)
+	if err != nil {
+		return true
+	}
+	return topologyHasFilterOptions(topology)
 }
 
 // preferredNetworkAddress 把拓扑数据里的设备连接候选转成共享函数的
@@ -1402,8 +1471,8 @@ func (h *handler) handleServerEntry(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleServerHostKeyPin 处理服务器详情页的主机密钥锚覆盖表单：权威端要
-// 求最近重新输入过管理员口令，指纹校验失败时回到详情页显示原因。
+// handleServerHostKeyPin 处理服务器详情页的主机密钥锚覆盖表单：中心机要
+// 求最近重新输入过管理密码，指纹校验失败时回到详情页显示原因。
 func (h *handler) handleServerHostKeyPin(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
 		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "覆盖主机密钥锚只接受 POST 请求。")
@@ -1448,7 +1517,7 @@ func (h *handler) handleServerHostKeyPin(w http.ResponseWriter, r *http.Request,
 }
 
 // handleServerHostKeyClear 处理服务器详情页的主机密钥锚删除表单：必须勾选
-// 确认，权威端要求最近重新输入过管理员口令。
+// 确认，中心机要求最近重新输入过管理密码。
 func (h *handler) handleServerHostKeyClear(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodPost {
 		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除主机密钥锚只接受 POST 请求。")
@@ -1491,7 +1560,7 @@ func (h *handler) renderServerDetailNotice(
 }
 
 // handleServerEdit 处理连接块内联编辑表单的提交。GET 只回到连接块并展开
-// 表单；权威端未在 5 分钟内验证过管理员口令时，凭据区域显示重新验证提
+// 表单；中心机未在 5 分钟内验证过管理密码时，凭据区域显示重新验证提
 // 示，提交凭据时再检查一次。
 func (h *handler) handleServerEdit(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method == http.MethodPost {
@@ -2056,6 +2125,9 @@ func (h *handler) renderCompleteForm(w http.ResponseWriter, r *http.Request, que
 		shown.Caveats = submitted.Caveats
 		detail = &shown
 	}
+	detail.AttentionReasons = serverEditionListEntryAttentionReasons(
+		detail.AttentionReasons, detail.ConnectionTest, h.serverHasRegisteredTopology(r),
+	)
 	counts := requestCounts(r)
 	view := &serverCompleteView{
 		Detail: detail, Queue: queue, Position: position, Notice: notice,
@@ -2134,9 +2206,15 @@ func (h *handler) handleServerCompleteResult(w http.ResponseWriter, r *http.Requ
 	}
 	queue, _ := completeQueueFromRequest(r)
 	pending := 0
+	hasTopology := h.serverHasRegisteredTopology(r)
 	for _, id := range queue {
-		if detail, err := h.cfg.Servers.ServerDetail(h.requestClientInstance(r), id); err == nil && detail != nil && len(detail.AttentionReasons) > 0 {
-			pending++
+		if detail, err := h.cfg.Servers.ServerDetail(h.requestClientInstance(r), id); err == nil && detail != nil {
+			detail.AttentionReasons = serverEditionListEntryAttentionReasons(
+				detail.AttentionReasons, detail.ConnectionTest, hasTopology,
+			)
+			if len(detail.AttentionReasons) > 0 {
+				pending++
+			}
 		}
 	}
 	counts := requestCounts(r)

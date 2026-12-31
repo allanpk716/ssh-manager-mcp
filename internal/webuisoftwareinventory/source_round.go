@@ -46,7 +46,7 @@ func roundView(snapshot softwareinventory.RoundSnapshot) *webui.SoftwareInventor
 		view.ScopeText = "本轮只采集设备 " + snapshot.Device
 	}
 	view.SummaryText = fmt.Sprintf(
-		"已完成 %d/%d 台，成功 %d 台，等待客户端实例 %d 台，失败 %d 台",
+		"已完成 %d/%d 台，成功 %d 台，等待电脑 %d 台，失败 %d 台",
 		snapshot.Succeeded+snapshot.Failed, len(snapshot.Devices),
 		snapshot.Succeeded, snapshot.WaitingClient, snapshot.Failed,
 	)
@@ -54,7 +54,7 @@ func roundView(snapshot softwareinventory.RoundSnapshot) *webui.SoftwareInventor
 	case !snapshot.LocalDone:
 		view.StatusText = "采集进行中"
 	case snapshot.WaitingClient > 0:
-		view.StatusText = "本机采集已完成，等待客户端实例回传结果"
+		view.StatusText = "本机采集已完成，等待电脑回传结果"
 	default:
 		view.StatusText = "采集已完成"
 	}
@@ -78,7 +78,7 @@ func roundDeviceStatusText(device softwareinventory.RoundDeviceStatus) string {
 		return "成功，共 " + strconv.Itoa(device.ItemCount) + " 条"
 	case softwareinventory.RoundDeviceWaitingClient:
 		var text strings.Builder
-		text.WriteString("已登记，等待客户端实例")
+		text.WriteString("已登记，等待电脑")
 		if device.CollectorName != "" {
 			text.WriteString(" ")
 			text.WriteString(device.CollectorName)

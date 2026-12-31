@@ -21,7 +21,7 @@
 <input type="hidden" name="server_id" value="{{.Detail.ID}}">
 <input type="hidden" name="edit_scope" value="connection">
 <input type="hidden" name="revision" value="{{.Detail.Revision}}">
-{{if .NeedsReverify}}<div class="operation-refusal"><p>凭据区域：重新验证后才能填写。<a href="{{.ReverifyPath}}">重新验证管理员口令</a>。</p></div>{{end}}
+{{if .NeedsReverify}}<div class="operation-refusal"><p>凭据区域：重新验证后才能填写。<a href="{{.ReverifyPath}}">重新验证管理密码</a>。</p></div>{{end}}
 <div class="form-field"><label for="edit-name">名称</label><input id="edit-name" name="name" value="{{.Detail.Name}}"></div>
 <div class="form-field"><label for="edit-user">登录用户</label><input id="edit-user" name="user" value="{{.Detail.User}}"></div>
 <div class="form-field"><label for="edit-port">端口</label><input id="edit-port" name="port" value="{{.Detail.Port}}" inputmode="numeric"></div>

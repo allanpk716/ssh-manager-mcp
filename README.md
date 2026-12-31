@@ -26,6 +26,16 @@ https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 
 看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.26.0/sshmgr-tutorial.mp4)（19 MB）。喜欢看图文，看[单机版新手教程](docs/quickstart-single-machine.md)，内容一样。
 
+## 几台电脑一起用
+
+有好几台电脑？选一台当**中心机**保存服务器清单和密码，其他电脑经你批准后加入，上面的 AI 就能直接用，不用每台都添加一遍：
+
+```bash
+sudo ./sshmgr serve setup     # 在中心机上运行一次，其余都在网页里点
+```
+
+照着[多台电脑共用新手教程](docs/quickstart-multi-machine.md)做，大约 15 分钟，也有视频。只有一台电脑，继续往下看。
+
 ## 安装
 
 先准备好一台服务器的登录信息：地址、用户名，以及密码或私钥文件。然后二选一。
@@ -93,7 +103,7 @@ https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 | 了解管理页面的每个功能 | [管理页面说明](docs/web-ui-single-machine.md) |
 | 备份，或者搬到另一台电脑 | [备份与恢复](docs/backup-restore.md) |
 | 用命令行操作 | [命令行教程](docs/getting-started.md) |
-| 多台电脑共用一份服务器清单 | [多机快速开始](docs/quickstart-multi-machine.md)、[怎么选部署方式](docs/deployment-modes.md) |
+| 几台电脑共用一份服务器清单 | [多台电脑共用新手教程](docs/quickstart-multi-machine.md)、[管理页面说明](docs/web-ui-multi-machine.md) |
 | 让 AI agent 学会正确使用 | [给 agent 的使用教程](docs/agent-quickstart.md)、[完整工具手册](docs/agent-tools.md) |
 | 查全部工具、命令、安全模型、环境变量 | [详细参考](docs/reference.md) |
 | 浏览所有文档 | [文档目录](docs/README.md) |

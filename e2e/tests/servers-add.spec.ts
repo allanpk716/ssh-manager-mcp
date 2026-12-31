@@ -330,7 +330,7 @@ test("手机输入已登记地址时识别同一台机器", async ({ page, isMob
   }
 });
 
-test("手机服务器列表多选、全选与更多菜单批量加入 profile", async ({ page, isMobile }, testInfo) => {
+test("手机服务器列表多选、全选与更多菜单批量加入权限分组", async ({ page, isMobile }, testInfo) => {
   testInfo.skip(!isMobile, "这个用例按手机视口验证多选流程");
   const ui = await startStandaloneUIWithTopology();
   try {
@@ -375,10 +375,10 @@ test("手机服务器列表多选、全选与更多菜单批量加入 profile", 
 
     await page.getByRole("button", { name: "更多 ⋯" }).click();
     await expect(page.getByRole("heading", { name: "更多批量操作" })).toBeVisible();
-    await expect(page.getByRole("button", { name: /加入 profile/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /加入权限分组/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /授权机密项/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /授权共享存储/ })).toBeVisible();
-    await page.getByRole("button", { name: /加入 profile/ }).click();
+    await page.getByRole("button", { name: /加入权限分组/ }).click();
     await page.getByRole("link", { name: /运维/ }).click();
 
     await expect(page.getByRole("heading", { name: "调整 运维" })).toBeVisible();

@@ -121,12 +121,12 @@ func TestClientInstanceSwitchChangesServerListOnlyForItsSession(t *testing.T) {
 	firstList.Body.Close()
 	clientPage := doGetWithCookie(t, webHandler, cookie, "/ui/ops/client")
 	pageBody := readResponseBody(t, clientPage)
-	if clientPage.StatusCode != http.StatusOK || !strings.Contains(pageBody, "客户端") {
-		t.Fatalf("客户端页状态码=%d，页面：\n%s", clientPage.StatusCode, pageBody)
+	if clientPage.StatusCode != http.StatusOK || !strings.Contains(pageBody, "连接详情") {
+		t.Fatalf("连接详情页状态码=%d，页面：\n%s", clientPage.StatusCode, pageBody)
 	}
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 	form := url.Values{"instance": {"laptop"}, "csrf_token": {match[1]}}
 	switchResponse := postAccessWrite(t, webHandler, cookie, "/ui/ops/client/instance", form,
@@ -172,6 +172,14 @@ func TestClientInstanceSwitchChangesServerListOnlyForItsSession(t *testing.T) {
 	}
 }
 
+func TestPlainClientErrorTextStillUsesPlainWords(t *testing.T) {
+	got := plainClientErrorText("客户端实例的权威端快照配对失败")
+	want := "这台电脑的中心机本地数据加入失败"
+	if got != want {
+		t.Fatalf("主提示应继续使用普通话，实际 %q，应为 %q", got, want)
+	}
+}
+
 func TestClientPagesUseSessionInstance(t *testing.T) {
 	ops := &stubClientOpsStore{stubOpsStore: &stubOpsStore{}}
 	handler, startup, err := New(Config{
@@ -188,7 +196,7 @@ func TestClientPagesUseSessionInstance(t *testing.T) {
 	pageBody := readResponseBody(t, clientPage)
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 	form := url.Values{"instance": {"laptop"}, "csrf_token": {match[1]}}
 	switchResponse := postAccessWrite(t, handler, cookie, "/ui/ops/client/instance", form,
@@ -206,7 +214,7 @@ func TestClientPagesUseSessionInstance(t *testing.T) {
 		}
 	}
 	if strings.Join(ops.statusInstances, ",") != "startup,laptop" {
-		t.Fatalf("客户端页读取实例 = %v，应为 [laptop]", ops.statusInstances)
+		t.Fatalf("电脑页读取实例 = %v，应为 [laptop]", ops.statusInstances)
 	}
 	if strings.Join(ops.updateInstances, ",") != "laptop" {
 		t.Fatalf("升级页读取实例 = %v，应为 [laptop]", ops.updateInstances)
@@ -218,7 +226,7 @@ func TestClientPagesUseSessionInstance(t *testing.T) {
 
 func TestClientInstanceSwitchRejectsIncompleteAndUnsafeRequests(t *testing.T) {
 	servers := &recordingClientServerSource{}
-	ops := &stubClientOpsStore{stubOpsStore: &stubOpsStore{}, switchErr: errors.New("实例 broken 缺少快照，不能切换")}
+	ops := &stubClientOpsStore{stubOpsStore: &stubOpsStore{}, switchErr: errors.New("电脑数据 broken 缺少本地数据，不能使用")}
 	handler, startup, err := New(Config{
 		Role: RoleClient, Servers: servers, Ops: ops, Port: 18080, ClientInstance: "startup",
 	})
@@ -232,14 +240,14 @@ func TestClientInstanceSwitchRejectsIncompleteAndUnsafeRequests(t *testing.T) {
 	pageBody := readResponseBody(t, clientPage)
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 
 	incomplete := postAccessWrite(t, handler, cookie, "/ui/ops/client/instance",
 		url.Values{"instance": {"broken"}, "csrf_token": {match[1]}},
 		"http://127.0.0.1:18080", match[1])
 	incompleteBody := readResponseBody(t, incomplete)
-	if incomplete.StatusCode != http.StatusBadRequest || !strings.Contains(incompleteBody, "缺少快照") {
+	if incomplete.StatusCode != http.StatusBadRequest || !strings.Contains(incompleteBody, "缺少本地数据") {
 		t.Fatalf("材料不齐全的切换应失败，状态码=%d 页面：\n%s", incomplete.StatusCode, incompleteBody)
 	}
 
@@ -285,7 +293,7 @@ func TestClientSyncUsesSessionInstanceAndShowsResult(t *testing.T) {
 	pageBody := readResponseBody(t, clientPage)
 	match := regexp.MustCompile(`<input type="hidden" name="csrf_token" value="([^"]+)"`).FindStringSubmatch(pageBody)
 	if match == nil {
-		t.Fatalf("客户端页缺少防跨站请求伪造令牌：\n%s", pageBody)
+		t.Fatalf("电脑页缺少防跨站请求伪造令牌：\n%s", pageBody)
 	}
 	form := url.Values{"instance": {"laptop"}, "csrf_token": {match[1]}}
 	switchResponse := postAccessWrite(t, handler, cookie, "/ui/ops/client/instance", form,
@@ -298,7 +306,7 @@ func TestClientSyncUsesSessionInstanceAndShowsResult(t *testing.T) {
 	syncResponse := postAccessWrite(t, handler, cookie, "/ui/ops/client/sync",
 		url.Values{"csrf_token": {match[1]}}, "http://127.0.0.1:18080", match[1])
 	syncBody := readResponseBody(t, syncResponse)
-	if syncResponse.StatusCode != http.StatusOK || !strings.Contains(syncBody, "已同步") ||
+	if syncResponse.StatusCode != http.StatusOK || !strings.Contains(syncBody, "已更新") ||
 		!strings.Contains(syncBody, "43") || !strings.Contains(syncBody, "2 台服务器") {
 		t.Fatalf("立即同步状态码=%d 页面：\n%s", syncResponse.StatusCode, syncBody)
 	}
@@ -313,13 +321,13 @@ func TestClientPageShowsStatusAndInstanceMaterials(t *testing.T) {
 	ops := &stubClientOpsStore{stubOpsStore: &stubOpsStore{}}
 	ops.listFunc = func() ([]OpsClientInstance, error) {
 		return []OpsClientInstance{
-			{Name: "", DisplayName: "默认实例", SnapshotAge: 90 * time.Second, HasSnapshot: true, Complete: true},
+			{Name: "", DisplayName: "这台电脑", SnapshotAge: 90 * time.Second, HasSnapshot: true, Complete: true},
 			{Name: "broken", DisplayName: "broken", MissingMaterials: []string{"快照", "数据加密密钥"}},
 		}, nil
 	}
 	ops.statusFunc = func(string) (OpsClientStatus, error) {
 		return OpsClientStatus{
-			InstanceDisplay: "默认实例", AuthorityURL: "https://authority:7878",
+			InstanceDisplay: "这台电脑", AuthorityURL: "https://authority:7878",
 			CertificateFingerprint: "sha256:aa", Profile: "团队", ServerCount: 3,
 			PulledAt: pulledAt, SnapshotRevision: 88, RecommendedVersion: "1.2.0",
 		}, nil
@@ -337,10 +345,10 @@ func TestClientPageShowsStatusAndInstanceMaterials(t *testing.T) {
 	body := readResponseBody(t, response)
 	for _, want := range []string{
 		"https://authority:7878", "sha256:aa", "团队", "88", "1.2.0",
-		pulledAt.Format("2006-01-02 15:04:05"), "1m30s", "快照、数据加密密钥", "不能切换",
+		pulledAt.Local().Format("2006-01-02 15:04:05"), "1 分钟前", "本地数据、数据加密密钥", "不能使用",
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("客户端页缺少 %q：\n%s", want, body)
+			t.Fatalf("电脑页缺少 %q：\n%s", want, body)
 		}
 	}
 }

@@ -138,8 +138,8 @@ func TestTopologyNavigationAndPageAvailableForEveryRole(t *testing.T) {
 					t.Fatalf("拓扑页应包含 %q：\n%s", want, content)
 				}
 			}
-			if tc.role == RoleClient && !strings.Contains(content, "修改需到权威端") {
-				t.Fatalf("客户端拓扑页应提示修改到权威端：\n%s", content)
+			if tc.role == RoleClient && !strings.Contains(content, "修改请到中心机的管理页面") {
+				t.Fatalf("客户端拓扑页应提示修改到中心机：\n%s", content)
 			}
 			for _, banned := range []string{" style=", " onclick=", " hx-on"} {
 				if strings.Contains(content, banned) {

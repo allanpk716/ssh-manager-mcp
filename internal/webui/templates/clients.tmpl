@@ -1,11 +1,13 @@
 {{define "content"}}
 <section class="client-page">
-<h1>客户端</h1>
-<p class="page-note">已配对的 sshmgr 实例。每个客户端绑定一个 profile，只能看到并使用 profile 里的服务器。</p>
+<header class="assistant-header">
+<div><h1>电脑</h1><p>已经加入这台中心机的电脑。每台电脑只能用你勾选的服务器。</p></div>
+<a class="primary-button" href="/ui/clients/join">让一台电脑加入</a>
+</header>
 {{if .ClientPendingPairingCount}}
 <a class="home-task priority client-pending" href="/ui/clients/pairing">
-<span><strong>{{.ClientPendingPairingCount}} 个配对请求待审批</strong></span>
-<span>去审批</span>
+<span class="home-task-copy"><strong>{{.ClientPendingPairingCount}} 台电脑想加入，等你批准</strong><small>先核对电脑名、地址和 6 位数字。</small></span>
+<span class="home-task-action">去批准</span>
 </a>
 {{end}}
 <div class="home-card-list client-list">
@@ -13,16 +15,16 @@
 <a class="home-task client-card" href="/ui/clients/{{.ID}}">
 <span class="home-task-copy">
 <strong>{{.Name}}</strong>
-{{if .Stale}}<span class="warning">超过 1 天未同步</span>{{end}}
-{{if .UpgradeAvailable}}<span class="warning">可升级</span>{{end}}
-<small>{{.ProfileName}} · {{.ServerCount}} 台服务器</small>
-<small>最后同步 {{.LastPullText}} · 客户端版本 {{if .ClientVersion}}{{.ClientVersion}}{{else}}未声明{{end}}</small>
-<small>{{.MachineText}} · {{.SourceText}}</small>
+{{if .Stale}}<span class="warning">超过 1 天没更新</span>{{end}}
+{{if .UpgradeAvailable}}<span class="warning">有新版本</span>{{end}}
+{{if eq .ServerCount 0}}<span class="warning">还没有能用的服务器</span>{{end}}
+<small>能用 {{.ServerCount}} 台服务器</small>
+<small>{{.RelativeUpdateText}}{{if .ClientVersion}} · 版本 {{.ClientVersion}}{{end}}</small>
 </span>
 <span class="home-task-action">详情</span>
 </a>
 {{else}}
-<div class="home-empty-card">还没有客户端实例。</div>
+<div class="home-empty-card">还没有电脑加入。点上面的按钮开始。</div>
 {{end}}
 </div>
 </section>

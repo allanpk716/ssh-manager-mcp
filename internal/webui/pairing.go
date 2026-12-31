@@ -2,13 +2,18 @@ package webui
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
+	"sort"
+	"strconv"
 	"strings"
 )
 
+var errPairingNeedsEmptyConfirm = errors.New("没有勾选服务器")
+
 // AccessPairingSummary 是配对页的一行展示数据。短认证码只有存在时才非空；
-// ForeignTarget 是服务端按客户端声明的目标地址重新计算出的异常标记。
+// ForeignTarget 是服务端按电脑声明的目标地址重新计算出的异常标记。
 type AccessPairingSummary struct {
 	ID                 string
 	Name               string
@@ -23,20 +28,28 @@ type AccessPairingSummary struct {
 	ForeignTarget      bool
 	RemainingSeconds   int64
 	HasShortCode       bool
+	// DuplicateName 标记同一台电脑有多条未处理的申请；页面提醒按 6 位
+	// 数字辨认该批准哪一条。
+	DuplicateName bool
+	ClientID      string
+	ServerNames   []string
 }
 
 // AccessPairingForm 保存批准表单提交过的内容。批准失败重新渲染时用它保
 // 留 owner 已经选择或输入的值，避免表单被清空。
 type AccessPairingForm struct {
-	PairingID string
-	ProfileID string
-	Compared  bool
+	PairingID    string
+	Servers      []string
+	UseProfile   bool
+	ProfileID    string
+	Compared     bool
+	ConfirmEmpty bool
 }
 
 // ProfileSelected 判断一个 profile 选项是否应被选中。表单失败回填时优先保
 // 留 owner 刚选择的那一项。
 func (s AccessPairingSummary) ProfileSelected(profileID string, form AccessPairingForm) bool {
-	if form.PairingID == s.ID && form.ProfileID != "" {
+	if form.PairingID == s.ID && form.UseProfile && form.ProfileID != "" {
 		return form.ProfileID == profileID
 	}
 	return s.SuggestedProfileID == profileID
@@ -47,8 +60,115 @@ func (s AccessPairingSummary) KeepCompared(form AccessPairingForm) bool {
 	return form.PairingID == s.ID && form.Compared
 }
 
-// registerPairingRoutes 只在权威端注册配对路由：配对请求由客户端经主监听
-// 写入队列表，owner 在权威端 Web UI 裁决。
+func (s AccessPairingSummary) ServerSelected(serverID string, form AccessPairingForm) bool {
+	if form.PairingID != s.ID || form.UseProfile {
+		return false
+	}
+	for _, value := range form.Servers {
+		if value == serverID {
+			return true
+		}
+	}
+	return false
+}
+
+// ServerChecked 在表单回填值之外处理初始默认：只有一台服务器时默认勾
+// 上它，多台时都不勾。
+func (s AccessPairingSummary) ServerChecked(serverID string, form AccessPairingForm, serverCount int) bool {
+	if s.ServerSelected(serverID, form) {
+		return true
+	}
+	return serverCount == 1 && form.PairingID != s.ID
+}
+
+func (s AccessPairingSummary) UseProfileChecked(form AccessPairingForm) bool {
+	return form.PairingID == s.ID && form.UseProfile
+}
+
+func (s AccessPairingSummary) HasSuggestedProfile() bool {
+	return s.SuggestedProfileID != ""
+}
+
+// preparePendingPairings 只保留待批准请求。同一台电脑申请多次时最新的
+// 一条排在最前（等待时限越长代表申请越新），并标记重复申请。
+func preparePendingPairings(pairings []AccessPairingSummary) []AccessPairingSummary {
+	pending := make([]AccessPairingSummary, 0, len(pairings))
+	counts := make(map[string]int)
+	for _, pairing := range pairings {
+		if pairing.State == "pending" {
+			pending = append(pending, pairing)
+			counts[pairing.Name]++
+		}
+	}
+	sort.SliceStable(pending, func(i, j int) bool {
+		return pending[i].Name == pending[j].Name &&
+			pending[i].RemainingSeconds > pending[j].RemainingSeconds
+	})
+	for index := range pending {
+		pending[index].DuplicateName = counts[pending[index].Name] > 1
+	}
+	return pending
+}
+
+func (s AccessPairingSummary) ShortCodeParts() (string, string) {
+	if len(s.ShortCode) < 6 {
+		return s.ShortCode, ""
+	}
+	return s.ShortCode[:3], s.ShortCode[3:6]
+}
+
+func (s AccessPairingSummary) ShortCodeText() string {
+	first, second := s.ShortCodeParts()
+	if second == "" {
+		return first
+	}
+	return first + " " + second
+}
+
+func (s AccessPairingSummary) RemainingTimeText() string {
+	if s.RemainingSeconds <= 0 {
+		return "已超时"
+	}
+	minutes := (s.RemainingSeconds + 59) / 60
+	if minutes == 1 {
+		return "还剩 1 分钟"
+	}
+	return "还剩 " + strconv.Itoa(int(minutes)) + " 分钟"
+}
+
+// PendingDeadlineText 是待批准请求的处理时限，避免把状态和剩余时间拼成
+// 一条难读的表格行。
+func (s AccessPairingSummary) PendingDeadlineText() string {
+	if s.RemainingSeconds <= 0 {
+		return "这条请求已超时。"
+	}
+	minutes := (s.RemainingSeconds + 59) / 60
+	if minutes == 1 {
+		return "请在 1 分钟内处理。"
+	}
+	return "请在 " + strconv.Itoa(int(minutes)) + " 分钟内处理。"
+}
+
+// ServerNameText 返回已加入电脑可用的服务器名字；没有服务器时由模板显示
+// 固定提示。
+func (s AccessPairingSummary) ServerNameText() string {
+	return strings.Join(s.ServerNames, "、")
+}
+
+// ViewClientPath 返回已加入电脑的详情地址；找不到对应电脑时退回列表。
+func (s AccessPairingSummary) ViewClientPath() string {
+	if s.ClientID == "" {
+		return clientsPath
+	}
+	return "/ui/clients/" + url.PathEscape(s.ClientID)
+}
+
+func (s AccessPairingSummary) DetailPath() string {
+	return pairingDetailPath(s.ID)
+}
+
+// registerPairingRoutes 只在中心机注册配对路由：配对请求由电脑经主监听
+// 写入队列表，owner 在中心机 Web UI 裁决。
 func (h *handler) registerPairingRoutes() {
 	h.mux.HandleFunc(clientPairingPath, h.requireSession(h.handleAccessPairing))
 	h.mux.HandleFunc(clientPairingListPath, h.requireSession(h.handleAccessPairingList))
@@ -58,7 +178,7 @@ func (h *handler) registerPairingRoutes() {
 	h.mux.HandleFunc(legacyAccessPairingPrefix, h.requireSession(h.redirectLegacyPairing))
 }
 
-// redirectLegacyPairing 把旧访问区域的配对地址搬到客户端区，查询参数保持
+// redirectLegacyPairing 把旧访问区域的配对地址搬到电脑区，查询参数保持
 // 不变。旧地址只保留兼容读取，写表单一律指向新地址。
 func (h *handler) redirectLegacyPairing(w http.ResponseWriter, r *http.Request) {
 	target := clientPairingPath + strings.TrimPrefix(r.URL.Path, legacyAccessPairingPath)
@@ -78,10 +198,10 @@ func applyPairingDoneNotice(data *pageData, r *http.Request) {
 	}
 	data.AccessPairingSuccess = true
 	if done == "approve" {
-		data.AccessPairingNotice = "已批准配对请求。请让客户端在完成窗口内继续操作。"
+		data.AccessPairingNotice = "已批准。等那台电脑完成后，这里会自动变成已加入。"
 		return
 	}
-	data.AccessPairingNotice = "已拒绝配对请求。"
+	data.AccessPairingNotice = "已拒绝。"
 }
 
 func (h *handler) handleAccessPairing(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +257,10 @@ func (h *handler) handleAccessPairingAction(w http.ResponseWriter, r *http.Reque
 			h.renderError(w, r, http.StatusInternalServerError, "读取配对请求失败", "读取配对请求失败，请稍后重试。")
 			return
 		}
+		if isFragmentRequest(r) {
+			h.renderPage(w, r, http.StatusOK, "pairing-detail-fragment.tmpl", data)
+			return
+		}
 		status := http.StatusOK
 		if data.AccessPairing == nil {
 			status = http.StatusConflict
@@ -163,13 +287,43 @@ func (h *handler) handleAccessPairingAction(w http.ResponseWriter, r *http.Reque
 		if row != nil && !row.HasShortCode {
 			actionErr = errors.New("行缺少短认证码，无法人工比对，只能拒绝")
 		} else {
-			profile := r.PostFormValue("profile")
+			profile := ""
+			useProfile := r.PostFormValue("use_profile") != ""
+			if useProfile {
+				profile = strings.TrimSpace(r.PostFormValue("profile"))
+				if profile == "" {
+					actionErr = errors.New("请选择一个权限分组（Profile），或取消勾选后直接选择服务器。")
+				}
+			}
 			compared := r.PostFormValue("compared") != ""
-			// Web UI 永远不带命令行显式放行；异常地址由访问层重
-			// 新判定并写失败审计。
-			actionErr = h.cfg.Access.ApprovePairing(
-				id, profile, compared, false, AccessWriteSource{RemoteAddress: remoteIP(r)},
-			)
+			servers := trimmedValues(r.PostForm["server"])
+			if actionErr == nil && !useProfile {
+				serverRows, serverErr := h.pairingServerRows()
+				if serverErr != nil {
+					actionErr = serverErr
+				} else {
+					valid := make(map[string]bool, len(serverRows))
+					for _, server := range serverRows {
+						valid[server.ID] = true
+					}
+					for _, server := range servers {
+						if !valid[server] {
+							actionErr = errors.New("提交的服务器不存在，请刷新页面后重试。")
+							break
+						}
+					}
+					if actionErr == nil && len(servers) == 0 && len(serverRows) > 0 &&
+						r.PostFormValue("confirm_empty") != "1" {
+						actionErr = errPairingNeedsEmptyConfirm
+					}
+				}
+			}
+			if actionErr == nil {
+				// Web UI 永远不带命令行显式放行；异常地址由访问层重新判定并写失败审计。
+				actionErr = h.cfg.Access.ApprovePairingWithServers(
+					id, servers, profile, compared, false, AccessWriteSource{RemoteAddress: remoteIP(r)},
+				)
+			}
 		}
 	} else {
 		actionErr = h.cfg.Access.RejectPairing(id, AccessWriteSource{RemoteAddress: remoteIP(r)})
@@ -182,9 +336,17 @@ func (h *handler) handleAccessPairingAction(w http.ResponseWriter, r *http.Reque
 		}
 		if action == "approve" {
 			data.AccessPairingForm = AccessPairingForm{
-				PairingID: id, ProfileID: r.PostFormValue("profile"),
-				Compared: r.PostFormValue("compared") != "",
+				PairingID: id, Servers: trimmedValues(r.PostForm["server"]),
+				UseProfile: r.PostFormValue("use_profile") != "",
+				ProfileID:  strings.TrimSpace(r.PostFormValue("profile")),
+				Compared:   r.PostFormValue("compared") != "",
 			}
+		}
+		if errors.Is(actionErr, errPairingNeedsEmptyConfirm) {
+			data.AccessPairingForm.ConfirmEmpty = true
+			data.AccessPairingNotice = "没有勾选服务器，批准后它暂时用不了任何服务器。请再点一次「批准」确认。"
+			h.renderPage(w, r, http.StatusBadRequest, "pairing.tmpl", data)
+			return
 		}
 		data.Title = "配对"
 		data.AccessPairingNotice = actionErr.Error()
@@ -194,6 +356,10 @@ func (h *handler) handleAccessPairingAction(w http.ResponseWriter, r *http.Reque
 	done := "reject"
 	if action == "approve" {
 		done = "approve"
+	}
+	if action == "approve" {
+		http.Redirect(w, r, pairingDetailPath(id)+"?done=approve", http.StatusSeeOther)
+		return
 	}
 	http.Redirect(w, r, clientPairingPath+"?done="+done, http.StatusSeeOther)
 }
@@ -230,8 +396,16 @@ func (h *handler) pairingPageData() (pageData, error) {
 	for i := range pairings {
 		pairings[i].SuggestedProfileID = suggestedPairingProfile(pairings[i], profiles)
 	}
+	if err := h.fillPairingClientInfo(pairings); err != nil {
+		return pageData{}, err
+	}
+	servers, err := h.pairingServerRows()
+	if err != nil {
+		return pageData{}, err
+	}
 	return pageData{
-		Title: "配对", AccessPairings: pairings, AccessProfiles: profiles,
+		Title: "批准电脑", AccessPairings: pairings, AccessProfiles: profiles,
+		PairingServers: servers,
 	}, nil
 }
 
@@ -248,6 +422,58 @@ func suggestedPairingProfile(pairing AccessPairingSummary, profiles []AccessProf
 	return ""
 }
 
+func (h *handler) pairingServerRows() ([]ServerRow, error) {
+	if h.cfg.Servers == nil {
+		return nil, nil
+	}
+	return h.cfg.Servers.Servers("")
+}
+
+func (h *handler) joinAddressView(r *http.Request) *JoinAddressView {
+	view := &JoinAddressView{Port: h.cfg.ServePort}
+	if view.Port <= 0 {
+		view.Port = 7878
+	}
+	addresses := h.cfg.ServeAddresses
+	if len(addresses) == 0 {
+		addresses = []string{"127.0.0.1"}
+	}
+	requestHost, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		requestHost = r.Host
+	}
+	selected := addresses[0]
+	for _, address := range addresses {
+		if strings.EqualFold(address, requestHost) {
+			selected = address
+			break
+		}
+	}
+	view.Host = selected
+	view.LoopbackOnly = h.cfg.ServeLoopbackOnly
+	view.Fingerprint = strings.TrimPrefix(h.cfg.CertificateFingerprint, "sha256:")
+	if view.Fingerprint == "" {
+		view.Unavailable = "现在拿不到证书公钥指纹，暂时不能生成加入地址。请刷新页面；仍然不行就重启中心机。"
+		return view
+	}
+	view.URL = joinAddressURL(selected, view.Port, view.Fingerprint)
+	for _, address := range addresses {
+		if strings.EqualFold(address, selected) {
+			continue
+		}
+		view.OtherHosts = append(view.OtherHosts, address)
+		view.OtherURLs = append(view.OtherURLs, joinAddressURL(address, view.Port, view.Fingerprint))
+	}
+	return view
+}
+
+func joinAddressURL(host string, port int, fingerprint string) string {
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return "https://" + host + ":" + strconv.Itoa(port) + "#sha256:" + fingerprint
+}
+
 // pairingDetailData 读取一个配对请求的批准页数据。请求已过期或已处理时可
 // 能不再出现在列表里，此时保留空指针，由模板展示返回列表的指引。
 func (h *handler) pairingDetailData(id string) (pageData, error) {
@@ -259,14 +485,71 @@ func (h *handler) pairingDetailData(id string) (pageData, error) {
 	if err != nil {
 		return pageData{}, err
 	}
-	data := pageData{Title: "批准配对", AccessProfiles: profiles}
+	servers, err := h.pairingServerRows()
+	if err != nil {
+		return pageData{}, err
+	}
+	data := pageData{Title: "批准电脑", AccessProfiles: profiles, PairingServers: servers}
+	data.PairingDetail = true
+	if err := h.fillPairingClientInfo(pairings); err != nil {
+		return pageData{}, err
+	}
 	for i := range pairings {
 		if pairings[i].ID != id {
 			continue
 		}
 		pairings[i].SuggestedProfileID = suggestedPairingProfile(pairings[i], profiles)
 		data.AccessPairing = &pairings[i]
+		data.AccessPairings = []AccessPairingSummary{pairings[i]}
 		return data, nil
 	}
 	return data, nil
+}
+
+// fillPairingClientInfo 补齐已完成配对卡片需要的电脑详情。按名字查找是
+// 展示层兜底；查不到时模板会把「查看这台电脑」退回电脑列表。
+func (h *handler) fillPairingClientInfo(pairings []AccessPairingSummary) error {
+	hasDelivered := false
+	for _, pairing := range pairings {
+		if pairing.State == "delivered" {
+			hasDelivered = true
+			break
+		}
+	}
+	if !hasDelivered || h.cfg.Access == nil {
+		return nil
+	}
+	clients, err := h.cfg.Access.ListClients()
+	if err != nil {
+		return err
+	}
+	clientByName := make(map[string]ClientSummary, len(clients))
+	for _, client := range clients {
+		if !client.Revoked {
+			clientByName[client.Name] = client
+		}
+	}
+	for i := range pairings {
+		if pairings[i].State != "delivered" {
+			continue
+		}
+		client, ok := clientByName[pairings[i].Name]
+		if !ok {
+			continue
+		}
+		pairings[i].ClientID = client.ID
+		detail, err := h.cfg.Access.ClientDetail(client.ID)
+		if err != nil {
+			return err
+		}
+		if detail == nil {
+			continue
+		}
+		names := make([]string, 0, len(detail.Servers))
+		for _, server := range detail.Servers {
+			names = append(names, server.Name)
+		}
+		pairings[i].ServerNames = names
+	}
+	return nil
 }

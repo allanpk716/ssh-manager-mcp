@@ -37,7 +37,7 @@ func TestOpsClientAuditPageReadsStartupInstance(t *testing.T) {
 		ClientInstance: "laptop", Port: 18080,
 	})
 	if err != nil {
-		t.Fatalf("构造客户端 Web UI Handler 失败：%v", err)
+		t.Fatalf("构造电脑 Web UI Handler 失败：%v", err)
 	}
 	session := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
 	cookie := session.Cookies()[0]
@@ -46,10 +46,15 @@ func TestOpsClientAuditPageReadsStartupInstance(t *testing.T) {
 	response := doGetWithCookie(t, handler, cookie, "/ui/ops/client-audit")
 	body := readResponseBody(t, response)
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>本机审计</h1>") {
-		t.Fatalf("客户端应打开本机审计页，状态码=%d 页面：\n%s", response.StatusCode, body)
+		t.Fatalf("电脑应打开本机审计页，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	if !strings.Contains(body, `aria-label="一级导航"`) || !strings.Contains(body, `href="/ui/more/"`) {
-		t.Fatalf("客户端导航应显示更多标签：\n%s", body)
+		t.Fatalf("电脑导航应显示更多标签：\n%s", body)
+	}
+	if !strings.Contains(body, `class="audit-table-scroll server-audit"`) ||
+		!strings.Contains(body, `<span class="audit-action-label">执行了命令</span>`) ||
+		!strings.Contains(body, `<small class="audit-action-code">exec</small>`) {
+		t.Fatalf("电脑本机审计页应有滚动容器与动作说明：\n%s", body)
 	}
 	if !strings.Contains(body, "laptop") {
 		t.Fatalf("本机审计页应显示当前实例名：\n%s", body)
@@ -79,13 +84,13 @@ func TestOpsClientAuditRoutesFollowRole(t *testing.T) {
 	root := doGetWithCookie(t, client, clientCookie, "/ui/ops/")
 	root.Body.Close()
 	if root.StatusCode != http.StatusSeeOther || root.Header.Get("Location") != "/ui/ops/client" {
-		t.Fatalf("客户端运维入口应跳转客户端页，状态码=%d 跳转=%q", root.StatusCode, root.Header.Get("Location"))
+		t.Fatalf("电脑运维入口应跳转电脑页，状态码=%d 跳转=%q", root.StatusCode, root.Header.Get("Location"))
 	}
 	for _, path := range []string{"/ui/ops/backup", "/ui/ops/settings"} {
 		resp := doGetWithCookie(t, client, clientCookie, path)
 		body := readResponseBody(t, resp)
 		if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "页面不存在") {
-			t.Fatalf("客户端不应注册 %s，状态码=%d 页面：\n%s", path, resp.StatusCode, body)
+			t.Fatalf("电脑不应注册 %s，状态码=%d 页面：\n%s", path, resp.StatusCode, body)
 		}
 	}
 
@@ -105,8 +110,8 @@ func TestOpsClientAuditRoutesFollowRole(t *testing.T) {
 		if standalonePage.StatusCode != http.StatusNotFound {
 			t.Fatalf("单机不应注册 %s，状态码=%d", path, standalonePage.StatusCode)
 		}
-		if strings.Contains(standaloneBody, "客户端页") {
-			t.Fatalf("单机导航不应显示客户端页入口：\n%s", standaloneBody)
+		if strings.Contains(standaloneBody, "电脑页") {
+			t.Fatalf("单机导航不应显示电脑页入口：\n%s", standaloneBody)
 		}
 	}
 
@@ -123,7 +128,7 @@ func TestOpsClientAuditRoutesFollowRole(t *testing.T) {
 		authorityPage := authorityGet(t, authority, "127.0.0.1:7879", path, authorityCookie)
 		authorityPage.Body.Close()
 		if authorityPage.StatusCode != http.StatusNotFound {
-			t.Fatalf("权威端不应注册 %s，状态码=%d", path, authorityPage.StatusCode)
+			t.Fatalf("中心机不应注册 %s，状态码=%d", path, authorityPage.StatusCode)
 		}
 	}
 }

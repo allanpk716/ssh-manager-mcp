@@ -173,17 +173,17 @@ sshmgr ui
 空机器运行后，会在本机回环地址的随机端口启动**初始化向导**（终端打印带一次性启动令牌的网址并自动打开浏览器；只监听 `127.0.0.1`，命令退出即停）。第一步选角色：**单机**（一台机器自持 vault） / **权威端**（多机部署里常驻权威 vault） / **客户端**（只持本地只读快照）。
 
 - 选**单机**：创建本机数据并提示备份密钥文件，然后进入主页，按「添加服务器 → 连接 AI 助手 → 试一下」三步走完即可用；权限分组、机密项等高级功能收在「更多」里。走查见 [`docs/web-ui-single-machine.md`](web-ui-single-machine.md)。
-- 选**权威端**：向导按「建 vault → 设管理员口令 → 安装 serve」三步走。安装页按本机操作系统显示**完整提权命令**（含 sshmgr 可执行文件绝对路径）和复制按钮；页面每 2 秒自动检查 serve，检测到运行后显示正式 Web UI 全部地址，`sshmgr ui` 随即退出并在终端打印这些地址。
-- 选**客户端**：页面显示 `sshmgr pair` 的命令写法与「到权威端 Web UI 的配对页批准」说明，随后 `sshmgr ui` 退出（不在向导里做配对、不写 `role.json`）。
+- 选**把这台设为中心机**（权威端）：页面显示一条带程序绝对路径的提权命令 `serve setup`，在终端里运行它完成全部安装；页面检测到服务运行后显示管理页面的网址，`sshmgr ui` 随即退出。
+- 选**加入已有的中心机**（客户端）：在页面里搜索中心机（或粘贴加入地址）→ 申请 → 中心机批准 → 核对 6 位数字 → 选 AI 工具自动写好配置，全程不用终端。
 
 每步的命令行等价命令（无显示器机器 / agent 用）：
 
 | 向导步骤 | 命令行 |
 |---|---|
-| 选角色并建 vault（单机 / 权威端；对已有 vault 的单机运行 `--role server` 即升级为权威端，vault 内容不动） | `sshmgr init --role standalone` / `sshmgr init --role server` |
-| 设管理员口令 | `sshmgr serve admin set` |
-| 安装 serve | Linux / macOS：`sudo <sshmgr 绝对路径> serve install --addr 0.0.0.0:7878`；Windows：在管理员 PowerShell 中运行 `& "<sshmgr 绝对路径>" serve install --addr 0.0.0.0:7878` |
-| 客户端入网 | `sshmgr pair --instance <名字>`（在权威端 Web UI 配对页批准） |
+| 单机：建 vault | `sshmgr init --role standalone` |
+| 权威端：一条命令安装（建 vault、设管理密码、决定管理页面开放范围、注册并启动系统服务；可重复运行） | `sudo sshmgr serve setup`；无人值守：`--yes --password-stdin`，选项见 [web-ui-multi-machine.md](web-ui-multi-machine.md#安装serve-setup) |
+| 权威端：分步安装（与上一行等价） | `sshmgr init --role server` → `sshmgr serve admin set` → `sudo <sshmgr 绝对路径> serve install --addr 0.0.0.0:7878` |
+| 客户端加入 | `sshmgr pair --instance <名字>`，或 `--url '<加入地址>'`（加入地址形如 `https://主机:7878#sha256:<证书公钥指纹>`，不用再写 `--pin`） |
 
 中途关掉浏览器是安全暂停：再次运行 `sshmgr ui` 从未完成的步骤继续。单机正式页面的运维区另有「升级为权威端」入口（等价于 `sshmgr init --role server`，之后按提示设管理员口令并安装 serve）。
 

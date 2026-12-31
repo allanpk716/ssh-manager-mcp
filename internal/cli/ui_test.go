@@ -145,6 +145,7 @@ func (defaultPortBlindInitializer) ProbeServeWebUI() (webui.ServeWebUIProbe, err
 	return webui.ServeWebUIProbe{
 		Port:              state.Port,
 		Addresses:         state.Addresses,
+		AddressesKnown:    state.Known,
 		NeedsManualListen: state.NeedsManualListen,
 		Running:           state.Running,
 	}, nil
@@ -335,7 +336,9 @@ func TestUICommandBrowserOpenFailurePrintsURL(t *testing.T) {
 }
 
 func TestUICommandServerRolePrintsServeListenerWithoutStartingServer(t *testing.T) {
-	probeServer := httptest.NewTLSServer(http.NotFoundHandler())
+	probeServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("<html><body><h1>管理员登录</h1><p>sshmgr 管理界面</p></body></html>"))
+	}))
 	defer probeServer.Close()
 	_, portText, err := net.SplitHostPort(probeServer.Listener.Addr().String())
 	if err != nil {
@@ -352,6 +355,9 @@ func TestUICommandServerRolePrintsServeListenerWithoutStartingServer(t *testing.
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, _, certErr := mcpserver.LoadOrCreateServeCert(); certErr != nil {
+		t.Fatal(certErr)
+	}
 	if err := roles.Save(roles.State{Role: roles.RoleServer, SetupComplete: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -359,29 +365,25 @@ func TestUICommandServerRolePrintsServeListenerWithoutStartingServer(t *testing.
 	urlCh, stdout, stderr, finish := startUICommand(t, nil)
 	err = finish(t)
 	if err != nil {
-		t.Fatalf("权威端角色运行 ui 应成功退出：%v", err)
+		t.Fatalf("中心机角色运行 ui 应成功退出：%v", err)
 	}
 	select {
 	case <-urlCh:
-		t.Fatal("权威端角色不应打开浏览器（不启动监听）")
+		t.Fatal("管理员运行中心机 ui 时不应打开浏览器（不启动回环监听）")
 	default:
 	}
 	combined := stdout.String() + stderr.String()
 	statusAddress := "https://" + probeServer.Listener.Addr().String() + "/ui/"
 	for _, want := range []string{
-		"权威端", statusAddress, "尚未生成证书",
-		"设置指引：在权威端主机上运行 `sshmgr serve admin set` 设置管理员口令。",
+		"这台电脑已经是中心机", statusAddress, "管理密码：未设置", "证书公钥指纹",
 	} {
 		if !strings.Contains(combined, want) {
-			t.Fatalf("权威端 ui 输出应包含 %q，实际：%s", want, combined)
+			t.Fatalf("中心机 ui 输出应包含 %q，实际：%s", want, combined)
 		}
-	}
-	if strings.Contains(combined, "sshmgr ui") {
-		t.Fatalf("serve 已运行时未设口令的状态打印不应提示运行 `sshmgr ui`：%s", combined)
 	}
 }
 
-func TestUICommandServerWizardRunsLoopbackThreeSteps(t *testing.T) {
+func TestUICommandServerWizardShowsSingleSetupCommand(t *testing.T) {
 	prepareUninitializedUIEnv(t)
 	injectServeProbeIgnoredOnDefaultPort(t)
 	t.Setenv("SSHMGR_FILEKEY_PATH", filepath.Join(t.TempDir(), "master.key.plain"))
@@ -400,117 +402,66 @@ func TestUICommandServerWizardRunsLoopbackThreeSteps(t *testing.T) {
 	}
 	start.Body.Close()
 	if start.StatusCode != http.StatusSeeOther || len(start.Cookies()) != 1 {
-		t.Fatalf("权威端向导启动链接应换会话，状态码=%d cookie=%d", start.StatusCode, len(start.Cookies()))
+		t.Fatalf("中心机安装页启动链接应换会话，状态码=%d cookie=%d", start.StatusCode, len(start.Cookies()))
 	}
 	cookie := start.Cookies()[0]
-	getPage := func(path string) *http.Response {
-		request, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		request.AddCookie(cookie)
-		response, err := client.Do(request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return response
+	rootRequest, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+"/ui/", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	root := getPage("/ui/")
+	rootRequest.AddCookie(cookie)
+	root, err := client.Do(rootRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	root.Body.Close()
-	if root.StatusCode != http.StatusSeeOther || root.Header.Get("Location") != "/ui/init/server/vault" {
-		t.Fatalf("权威端续做应从建 vault 开始，状态码=%d 跳转=%q", root.StatusCode, root.Header.Get("Location"))
+	if root.StatusCode != http.StatusSeeOther || root.Header.Get("Location") != "/ui/init/server" {
+		t.Fatalf("中心机续做应进入一条命令安装页，状态码=%d 跳转=%q", root.StatusCode, root.Header.Get("Location"))
 	}
-	vaultPage := getPage("/ui/init/server/vault")
-	vaultBody, _ := io.ReadAll(vaultPage.Body)
-	vaultPage.Body.Close()
-	if vaultPage.StatusCode != http.StatusOK || !strings.Contains(string(vaultBody), "设置管理员口令") {
-		t.Fatalf("权威端向导应显示步骤条，状态码=%d 页面：\n%s", vaultPage.StatusCode, vaultBody)
-	}
-
-	token := hiddenInputValueForUITest(t, string(vaultBody))
-	form := url.Values{"csrf_token": {token}}
-	createRequest, err := http.NewRequest(
-		http.MethodPost, "http://"+startupURL.Host+"/ui/init/server/vault/create", strings.NewReader(form.Encode()),
-	)
+	pageRequest, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+"/ui/init/server", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	createRequest.AddCookie(cookie)
-	createRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	createRequest.Header.Set("Origin", "http://"+startupURL.Host)
-	created, err := client.Do(createRequest)
+	pageRequest.AddCookie(cookie)
+	page, err := client.Do(pageRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	createdBody, _ := io.ReadAll(created.Body)
-	created.Body.Close()
-	if created.StatusCode != http.StatusSeeOther || created.Header.Get("Location") != "/ui/init/server/password" {
-		t.Fatalf("权威端建 vault 后应进入设口令页，状态码=%d 跳转=%q 页面：\n%s", created.StatusCode, created.Header.Get("Location"), createdBody)
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK {
+		t.Fatalf("中心机安装页状态码=%d 页面：\n%s", page.StatusCode, pageBody)
 	}
-
+	for _, want := range []string{"把这台电脑设为中心机", "serve setup", "正在等待安装完成", `hx-get="/ui/init/server/probe"`} {
+		if !strings.Contains(string(pageBody), want) {
+			t.Fatalf("中心机安装页应包含 %q：\n%s", want, pageBody)
+		}
+	}
+	if strings.Contains(string(pageBody), `name="password"`) || strings.Contains(string(pageBody), `action="/ui/init/server/vault/create"`) {
+		t.Fatalf("中心机安装页不应再包含网页写入表单：\n%s", pageBody)
+	}
 	state, err := roles.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state == nil || state.Role != roles.RoleServer || !state.SetupComplete {
-		t.Fatalf("权威端建 vault 后应完成角色文件：%+v", state)
-	}
-	if !serverWizardSetPassword(t, client, startupURL.Host, cookie) {
-		t.Fatal("设置管理员口令失败")
+	if state == nil || state.Role != roles.RoleServer || state.SetupComplete {
+		t.Fatalf("网页展示命令时不应写角色状态，实际 %+v", state)
 	}
 	if err := finish(t); err != nil {
-		t.Fatalf("权威端向导应可优雅退出：%v", err)
+		t.Fatalf("中心机安装页应可优雅退出：%v", err)
 	}
 }
 
-func serverWizardSetPassword(t *testing.T, client *http.Client, host string, cookie *http.Cookie) bool {
-	t.Helper()
-	passwordRequest, err := http.NewRequest(http.MethodGet, "http://"+host+"/ui/init/server/password", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	passwordRequest.AddCookie(cookie)
-	passwordResponse, err := client.Do(passwordRequest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	passwordBody, _ := io.ReadAll(passwordResponse.Body)
-	passwordResponse.Body.Close()
-	if passwordResponse.StatusCode != http.StatusOK {
-		t.Fatalf("设口令页状态码=%d 页面：\n%s", passwordResponse.StatusCode, passwordBody)
-	}
-	form := url.Values{
-		"csrf_token":       {hiddenInputValueForUITest(t, string(passwordBody))},
-		"password":         {"authority-password"},
-		"password_confirm": {"authority-password"},
-	}
-	setRequest, err := http.NewRequest(
-		http.MethodPost, "http://"+host+"/ui/init/server/password/set", strings.NewReader(form.Encode()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	setRequest.AddCookie(cookie)
-	setRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	setRequest.Header.Set("Origin", "http://"+host)
-	setResponse, err := client.Do(setRequest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	setResponse.Body.Close()
-	return setResponse.StatusCode == http.StatusSeeOther && setResponse.Header.Get("Location") == "/ui/init/server/install"
-}
-
-func TestUICommandServerWizardRefusesWhenServeRunning(t *testing.T) {
+func TestUICommandServerWizardShowsCommandWhenServeRunning(t *testing.T) {
 	prepareUninitializedUIEnv(t)
+	injectServeProbeIgnoredOnDefaultPort(t)
 	t.Setenv("SSHMGR_FILEKEY_PATH", filepath.Join(t.TempDir(), "master.key.plain"))
 	if err := roles.Save(roles.State{Role: roles.RoleServer, SetupComplete: false}); err != nil {
 		t.Fatal(err)
 	}
-	// 入口按「serve 未运行」正常进入向导；向导内的探测固定为已在运行。
-	injectServeProbeIgnoredOnDefaultPort(t)
+	// 入口按「中心机未运行」进入安装页；页面内轮询固定为已运行，验证新流程
+	// 不再因为服务已启动而拒绝展示命令。
 	uiWizardInitializer = alwaysRunningInitializer{}
-
 	urlCh, _, _, finish := startUICommand(t, nil)
 	startupURL := waitUIStartupURL(t, urlCh)
 	client := &http.Client{
@@ -522,54 +473,31 @@ func TestUICommandServerWizardRefusesWhenServeRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	start.Body.Close()
-	if start.StatusCode != http.StatusSeeOther || len(start.Cookies()) != 1 {
-		t.Fatalf("权威端向导启动链接应换会话，状态码=%d cookie=%d", start.StatusCode, len(start.Cookies()))
-	}
 	cookie := start.Cookies()[0]
-	vaultRequest, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+"/ui/init/server/vault", nil)
+	pageRequest, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+"/ui/init/server", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vaultRequest.AddCookie(cookie)
-	vaultPage, err := client.Do(vaultRequest)
+	pageRequest.AddCookie(cookie)
+	page, err := client.Do(pageRequest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vaultBody, _ := io.ReadAll(vaultPage.Body)
-	vaultPage.Body.Close()
-	if vaultPage.StatusCode != http.StatusOK {
-		t.Fatalf("建 vault 页应正常显示，状态码=%d 页面：\n%s", vaultPage.StatusCode, vaultBody)
-	}
-	token := hiddenInputValueForUITest(t, string(vaultBody))
-	form := url.Values{"csrf_token": {token}}
-	createRequest, err := http.NewRequest(
-		http.MethodPost, "http://"+startupURL.Host+"/ui/init/server/vault/create", strings.NewReader(form.Encode()),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	createRequest.AddCookie(cookie)
-	createRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	createRequest.Header.Set("Origin", "http://"+startupURL.Host)
-	created, err := client.Do(createRequest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	createdBody, _ := io.ReadAll(created.Body)
-	created.Body.Close()
-	if created.StatusCode != http.StatusConflict || created.Header.Get("Location") != "" ||
-		!strings.Contains(string(createdBody), "serve 已在运行") {
-		t.Fatalf("serve 已在运行时建 vault 应被拒绝，状态码=%d 跳转=%q 页面：\n%s",
-			created.StatusCode, created.Header.Get("Location"), createdBody)
+	pageBody, _ := io.ReadAll(page.Body)
+	page.Body.Close()
+	if page.StatusCode != http.StatusOK || !strings.Contains(string(pageBody), "把这台电脑设为中心机") {
+		t.Fatalf("中心机已运行时安装页仍应显示命令，状态码=%d 页面：\n%s", page.StatusCode, pageBody)
 	}
 	if err := finish(t); err != nil {
-		t.Fatalf("权威端向导应可优雅退出：%v", err)
+		t.Fatalf("中心机安装页应可优雅退出：%v", err)
 	}
 }
 
 func TestUICommandServerWizardFinishPrintsAddressesAndExits(t *testing.T) {
 	injectServeProbeIgnoredOnDefaultPort(t)
-	probeServer := httptest.NewTLSServer(http.NotFoundHandler())
+	probeServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("<html><body><h1>管理员登录</h1><p>sshmgr 管理界面</p></body></html>"))
+	}))
 	defer probeServer.Close()
 	_, portText, err := net.SplitHostPort(probeServer.Listener.Addr().String())
 	if err != nil {
@@ -588,6 +516,9 @@ func TestUICommandServerWizardFinishPrintsAddressesAndExits(t *testing.T) {
 	}
 	if err := roles.Save(roles.State{Role: roles.RoleServer, SetupComplete: true}); err != nil {
 		t.Fatal(err)
+	}
+	if _, _, _, certErr := mcpserver.LoadOrCreateServeCert(); certErr != nil {
+		t.Fatal(certErr)
 	}
 
 	urlCh, stdout, stderr, finish := startUICommand(t, nil)
@@ -612,9 +543,6 @@ func TestUICommandServerWizardFinishPrintsAddressesAndExits(t *testing.T) {
 		t.Fatal(err)
 	}
 	start.Body.Close()
-	if start.StatusCode != http.StatusSeeOther || len(start.Cookies()) != 1 {
-		t.Fatalf("权威端向导启动链接应换会话，状态码=%d cookie=%d", start.StatusCode, len(start.Cookies()))
-	}
 	finishRequest, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+"/ui/init/server/finish", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -627,17 +555,17 @@ func TestUICommandServerWizardFinishPrintsAddressesAndExits(t *testing.T) {
 	finishBody, _ := io.ReadAll(finishResponse.Body)
 	finishResponse.Body.Close()
 	if finishResponse.StatusCode != http.StatusOK || !strings.Contains(string(finishBody), probeServer.Listener.Addr().String()) {
-		t.Fatalf("完成页应列出 serve 地址，状态码=%d 页面：\n%s", finishResponse.StatusCode, finishBody)
+		t.Fatalf("完成页应包含中心机地址，状态码=%d 页面：\n%s", finishResponse.StatusCode, finishBody)
 	}
 
 	time.Sleep(time.Second)
 	if err := finish(t); err != nil {
-		t.Fatalf("权威端向导完成后应退出：%v", err)
+		t.Fatalf("中心机安装完成后应退出：%v", err)
 	}
 	combined := stdout.String() + stderr.String()
 	wantAddress := "https://" + probeServer.Listener.Addr().String() + "/ui/"
-	if !strings.Contains(combined, wantAddress) || !strings.Contains(combined, "仅本机") {
-		t.Fatalf("终端应打印完成地址并注明仅本机，实际：\n%s", combined)
+	if !strings.Contains(combined, wantAddress) || !strings.Contains(combined, "中心机安装完成") {
+		t.Fatalf("终端应打印中心机完成地址，实际：\n%s", combined)
 	}
 }
 
@@ -645,6 +573,14 @@ func TestUICommandServerWizardFromRoleChoicePrintsAddresses(t *testing.T) {
 	prepareUninitializedUIEnv(t)
 	injectServeProbeIgnoredOnDefaultPort(t)
 	t.Setenv("SSHMGR_FILEKEY_PATH", filepath.Join(t.TempDir(), "master.key.plain"))
+	probeServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("<html><body><h1>管理员登录</h1><p>sshmgr 管理界面</p></body></html>"))
+	}))
+	defer probeServer.Close()
+	_, probePort, err := net.SplitHostPort(probeServer.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	urlCh, stdout, stderr, finish := startUICommand(t, nil)
 	startupURL := waitUIStartupURL(t, urlCh)
@@ -657,9 +593,6 @@ func TestUICommandServerWizardFromRoleChoicePrintsAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	start.Body.Close()
-	if start.StatusCode != http.StatusSeeOther || len(start.Cookies()) != 1 {
-		t.Fatalf("向导启动链接应换会话，状态码=%d cookie=%d", start.StatusCode, len(start.Cookies()))
-	}
 	cookie := start.Cookies()[0]
 	getPage := func(path string) (int, string) {
 		request, requestErr := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+path, nil)
@@ -667,9 +600,9 @@ func TestUICommandServerWizardFromRoleChoicePrintsAddresses(t *testing.T) {
 			t.Fatal(requestErr)
 		}
 		request.AddCookie(cookie)
-		response, requestErr := client.Do(request)
-		if requestErr != nil {
-			t.Fatal(requestErr)
+		response, responseErr := client.Do(request)
+		if responseErr != nil {
+			t.Fatal(responseErr)
 		}
 		body, _ := io.ReadAll(response.Body)
 		response.Body.Close()
@@ -686,9 +619,9 @@ func TestUICommandServerWizardFromRoleChoicePrintsAddresses(t *testing.T) {
 		request.AddCookie(cookie)
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.Header.Set("Origin", "http://"+startupURL.Host)
-		response, requestErr := client.Do(request)
-		if requestErr != nil {
-			t.Fatal(requestErr)
+		response, responseErr := client.Do(request)
+		if responseErr != nil {
+			t.Fatal(responseErr)
 		}
 		return response
 	}
@@ -700,33 +633,14 @@ func TestUICommandServerWizardFromRoleChoicePrintsAddresses(t *testing.T) {
 	selected := postForm("/ui/init/role", hiddenInputValueForUITest(t, choice), url.Values{"role": {"server"}})
 	selectedBody, _ := io.ReadAll(selected.Body)
 	selected.Body.Close()
-	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/server/vault" {
-		t.Fatalf("选权威端应进入建 vault 步骤，状态码=%d 跳转=%q 页面：\n%s",
+	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/server" {
+		t.Fatalf("选中心机应进入一条命令安装页，状态码=%d 跳转=%q 页面：\n%s",
 			selected.StatusCode, selected.Header.Get("Location"), selectedBody)
 	}
 
-	status, vaultPage := getPage("/ui/init/server/vault")
-	if status != http.StatusOK {
-		t.Fatalf("建 vault 页状态码=%d 页面：\n%s", status, vaultPage)
-	}
-	created := postForm("/ui/init/server/vault/create", hiddenInputValueForUITest(t, vaultPage), url.Values{})
-	createdBody, _ := io.ReadAll(created.Body)
-	created.Body.Close()
-	if created.StatusCode != http.StatusSeeOther || created.Header.Get("Location") != "/ui/init/server/password" {
-		t.Fatalf("权威端建 vault 后应进入设口令步骤，状态码=%d 跳转=%q 页面：\n%s",
-			created.StatusCode, created.Header.Get("Location"), createdBody)
-	}
-
-	if !serverWizardSetPassword(t, client, startupURL.Host, cookie) {
-		t.Fatal("从选角色页进入的权威端向导应能设置管理员口令")
-	}
-
-	// 设口令完成后才启动代表 serve 的探测服务；设口令步骤本身要求 serve
-	// 尚未运行。
-	probeServer := httptest.NewTLSServer(http.NotFoundHandler())
-	defer probeServer.Close()
-	_, probePort, err := net.SplitHostPort(probeServer.Listener.Addr().String())
-	if err != nil {
+	// 测试用安装动作模拟 `serve setup` 的结果：命令行创建中心机数据并启动
+	// 一个能被识别为 sshmgr 的 HTTPS 页面。网页本身不执行这些写入。
+	if _, err := machineinit.Initialize(roles.RoleServer); err != nil {
 		t.Fatal(err)
 	}
 	masterKey, err := os.ReadFile(os.Getenv("SSHMGR_FILEKEY_PATH"))
@@ -744,32 +658,21 @@ func TestUICommandServerWizardFromRoleChoicePrintsAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finishRequest, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+"/ui/init/server/finish", nil)
-	if err != nil {
-		t.Fatal(err)
+	finishStatus, finishBody := getPage("/ui/init/server/finish")
+	if finishStatus != http.StatusOK || !strings.Contains(finishBody, probeServer.Listener.Addr().String()) {
+		t.Fatalf("完成页应包含中心机地址，状态码=%d 页面：\n%s", finishStatus, finishBody)
 	}
-	finishRequest.AddCookie(cookie)
-	finishResponse, err := client.Do(finishRequest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	finishBody, _ := io.ReadAll(finishResponse.Body)
-	finishResponse.Body.Close()
-	if finishResponse.StatusCode != http.StatusOK || !strings.Contains(string(finishBody), probeServer.Listener.Addr().String()) {
-		t.Fatalf("完成页应列出 serve 地址，状态码=%d 页面：\n%s", finishResponse.StatusCode, finishBody)
-	}
-
 	waitUIListenerClosed(t, startupURL.Host)
 	if err := finish(t); err != nil {
-		t.Fatalf("权威端向导完成后应退出：%v", err)
+		t.Fatalf("中心机安装完成后应退出：%v", err)
 	}
 	combined := stdout.String() + stderr.String()
 	wantAddress := "https://" + probeServer.Listener.Addr().String() + "/ui/"
-	if !strings.Contains(combined, wantAddress) || !strings.Contains(combined, "仅本机") {
-		t.Fatalf("从选角色页走完权威端向导后，终端应打印完成地址并注明仅本机，实际：\n%s", combined)
+	if !strings.Contains(combined, wantAddress) {
+		t.Fatalf("从选角色页等待安装完成后，终端应打印管理页面地址，实际：\n%s", combined)
 	}
 	if strings.Contains(combined, "客户端入网指引") {
-		t.Fatalf("权威端完成不应打印客户端入网指引，实际：\n%s", combined)
+		t.Fatalf("中心机完成不应打印客户端指引，实际：\n%s", combined)
 	}
 }
 

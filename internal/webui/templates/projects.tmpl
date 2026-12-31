@@ -7,7 +7,7 @@
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <label for="project-name">签发新 MCP 访问令牌</label>
 <input type="text" id="project-name" name="name" value="{{.AccessProjectFormName}}" required>
-<label for="project-profile">绑定 profile</label>
+<label for="project-profile">绑定权限分组</label>
 <select id="project-profile" name="profile_id" required>
 {{range .AccessProfiles}}<option value="{{.ID}}"{{if eq .ID $.AccessProjectFormProfileID}} selected{{end}}>{{.Name}}</option>{{end}}
 </select>
@@ -15,7 +15,7 @@
 </form>
 <table class="server-table">
 <thead>
-<tr><th scope="col">名称</th><th scope="col">令牌前缀</th><th scope="col">状态</th><th scope="col">Profile</th><th scope="col">创建时间</th><th scope="col">操作</th></tr>
+<tr><th scope="col">名称</th><th scope="col">令牌前缀</th><th scope="col">状态</th><th scope="col">权限分组（Profile）</th><th scope="col">创建时间</th><th scope="col">操作</th></tr>
 </thead>
 <tbody>
 {{range .AccessProjects}}<tr>
@@ -23,7 +23,7 @@
 <td>{{.TokenPrefix}}</td>
 <td>{{.StatusText}}</td>
 <td>{{.ProfileDisplay}}</td>
-<td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+<td>{{.CreatedAt.Local.Format "2006-01-02 15:04"}}</td>
 <td>
 {{if .CanRotate}}<form method="post" action="/ui/ops/access-tokens/rotate" class="inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="project_id" value="{{.ID}}"><button type="submit">轮换</button></form>{{end}}
 {{if .CanDisable}}<form method="post" action="/ui/ops/access-tokens/disable" class="inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="project_id" value="{{.ID}}"><button type="submit">停用</button></form>{{end}}

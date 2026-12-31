@@ -276,7 +276,7 @@ func softwareInventoryStatusLabels(status softwareinventory.CollectionStatusView
 		labels = append(labels, "清单过期")
 	}
 	if status.PendingImmediate {
-		labels = append(labels, "等待客户端执行")
+		labels = append(labels, "等待电脑执行")
 	}
 	if len(labels) == 0 {
 		labels = append(labels, "正常")

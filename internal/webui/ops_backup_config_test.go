@@ -142,7 +142,7 @@ func TestAuthorityOpsBackupConfigRequiresReverify(t *testing.T) {
 	wantRedirect := `/ui/reverify?next=` + url.QueryEscape("/ui/ops/backup")
 	if rejected.StatusCode != http.StatusSeeOther || rejected.Header.Get("Location") != wantRedirect ||
 		ops.saveCalls != 0 {
-		t.Fatalf("权威端保存配置应先重新验证，状态码=%d 跳转=%q 调用=%d 页面：\n%s",
+		t.Fatalf("中心机保存配置应先重新验证，状态码=%d 跳转=%q 调用=%d 页面：\n%s",
 			rejected.StatusCode, rejected.Header.Get("Location"), ops.saveCalls, rejectedBody)
 	}
 

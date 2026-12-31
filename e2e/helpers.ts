@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { createHash, X509Certificate } from "node:crypto";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import * as https from "node:https";
 import * as net from "node:net";
@@ -236,6 +237,7 @@ export type clientUI = {
 // 与随机端口运行，不接触本机真实权威端数据。
 export type authorityUI = {
   loginURL: string;
+  joinAddress: string;
   password: string;
   close: () => Promise<void>;
 };
@@ -617,12 +619,38 @@ function reserveLocalPort(): Promise<number> {
   });
 }
 
+// authorityJoinAddress 使用测试证书算出客户端加入地址。中心机页面在只监
+// 听本机回环地址时不展示这串地址，但同一台电脑上的浏览器测试仍可以用它
+// 发起真实加入请求。
+function authorityJoinAddress(runDir: string, serveHost: string, servePort: number): string {
+  const certificate = new X509Certificate(
+    readFileSync(path.join(runDir, "browser-test-cert.pem")),
+  );
+  const publicKey = certificate.publicKey.export({ type: "spki", format: "der" });
+  const fingerprint = createHash("sha256").update(publicKey).digest("hex");
+  return `https://${serveHost}:${servePort}#sha256:${fingerprint}`;
+}
+
+// localNonLoopbackAddress 返回本机一个非环回地址。配对安全检查按产品规则
+// 把环回地址视为异常目标，浏览器测试要让真实电脑加入时必须用它。
+function localNonLoopbackAddress(): string {
+  for (const interfaces of Object.values(os.networkInterfaces())) {
+    for (const item of interfaces ?? []) {
+      if (!item.internal && item.family === "IPv4") {
+        return item.address;
+      }
+    }
+  }
+  return "127.0.0.1";
+}
+
 // startAuthorityUI 生成角色为权威端的临时加密库，设置管理员口令与随机
 // Web UI 端口，再启动 serve。发现服务显式关闭，测试不占用本机的 UDP 7878。
 async function startAuthorityUI(password: string, pairingMode = "", clientsSeed = false): Promise<authorityUI> {
   const runDir = mkdtempSync(path.join(os.tmpdir(), "sshmgr-e2e-authority-"));
   const servePort = await reserveLocalPort();
   const webPort = await reserveLocalPort();
+  const serveHost = localNonLoopbackAddress();
   const seed = spawnSync("go", ["run", "./e2e/tools/seedvault", runDir], {
     cwd: repoRoot,
     encoding: "utf8",
@@ -638,7 +666,7 @@ async function startAuthorityUI(password: string, pairingMode = "", clientsSeed 
     throw new Error(`准备权威端临时加密库失败：${seed.stdout}\n${seed.stderr}`);
   }
   const ui = spawn(binaryPath, [
-    "serve", "--addr", `127.0.0.1:${servePort}`, "--discovery=false",
+    "serve", "--addr", `${serveHost}:${servePort}`, "--discovery=false",
     "--tls-cert", path.join(runDir, "browser-test-cert.pem"),
     "--tls-key", path.join(runDir, "browser-test-key.pem"),
   ], {
@@ -694,6 +722,7 @@ async function startAuthorityUI(password: string, pairingMode = "", clientsSeed 
   }
   return {
     loginURL,
+    joinAddress: authorityJoinAddress(runDir, serveHost, servePort),
     password,
     close: async () => {
       ui.kill("SIGTERM");
@@ -798,7 +827,7 @@ export async function openClientUI(
   ui: clientUI,
 ): Promise<void> {
   await page.goto(ui.startupURL);
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "主页" }).waitFor();
   await page.getByRole("navigation", { name: "一级导航" }).getByRole("link", { name: "服务器" }).click();
   await page.getByRole("heading", { name: /^服务器/ }).first().waitFor();
 }
@@ -810,7 +839,7 @@ export async function openAuthorityUI(
   password: string,
 ): Promise<void> {
   await page.goto(ui.loginURL);
-  await page.getByLabel("管理员口令").fill(password);
+  await page.getByLabel("管理密码").fill(password);
   await page.getByRole("button", { name: "登录" }).click();
-  await page.getByRole("heading", { name: "状态总览" }).waitFor();
+  await page.getByRole("heading", { name: "主页" }).waitFor();
 }

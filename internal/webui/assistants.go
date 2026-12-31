@@ -64,7 +64,7 @@ func (a AssistantSummary) LastUsedText() string {
 	if a.LastUsedAt == nil {
 		return ""
 	}
-	return a.LastUsedAt.Format("2006-01-02 15:04")
+	return a.LastUsedAt.Local().Format("2006-01-02 15:04")
 }
 
 // AssistantServerChoice 是新建或修改 AI 助手时的一台可选服务器。
@@ -110,18 +110,32 @@ type AssistantRemoveView struct {
 // AssistantResultView 是创建或重新生成配置后的一次性页面数据。令牌只在这
 // 个响应里出现，不进入网址、会话或日志。
 type AssistantResultView struct {
-	AssistantName string
-	ToolID        string
-	ToolName      string
-	Token         string
-	Setup         AssistantSetupResult
-	Manual        AssistantManualGuide
-	Rotated       bool
+	AssistantName   string
+	ToolID          string
+	ToolName        string
+	Token           string
+	Setup           AssistantSetupResult
+	Manual          AssistantManualGuide
+	Rotated         bool
+	TokenPersistent bool
+	// FinishAction is set by the joined-computer result page: its finish
+	// button must also record that an AI tool was configured. Empty keeps the
+	// standalone page's link.
+	FinishAction string
+	// ReplaceAction 与 ReplaceToolID 只在已加入电脑的旧配置提示里填写，提供
+	// 一键重新提交；单机页面保持为空，渲染不变。
+	ReplaceAction string
+	ReplaceToolID string
 }
 
-// registerAssistantRoutes 只在单机注册「AI 助手」页面；权威端与客户端的
-// 路由和导航保持不变。
+// registerAssistantRoutes registers the AI assistant pages. Standalone keeps
+// its existing project-creation routes; a joined computer only gets the page
+// that writes the AI tool configuration with its existing pairing token.
 func (h *handler) registerAssistantRoutes() {
+	if h.cfg.Role == RoleClient {
+		h.registerClientAssistantRoutes()
+		return
+	}
 	h.mux.HandleFunc("/ui/assistants", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, assistantsPath, http.StatusSeeOther)
 	})
@@ -350,25 +364,8 @@ func (h *handler) handleAssistantCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	profileName := uniqueNameWithPrefix("AI 助手 · ", name, existingProfileNames)
 	source := AccessWriteSource{RemoteAddress: remoteIP(r)}
-	if err := h.cfg.Access.AddProfile(profileName, source); err != nil {
-		h.cleanupCreatedAssistantProfileByName(profileName, source)
-		h.renderAssistantCreateStoreError(w, r)
-		return
-	}
-	createdProfiles, err := h.cfg.Access.ListProfiles()
+	profileID, err := h.cfg.Access.AddProfile(profileName, source)
 	if err != nil {
-		h.cleanupCreatedAssistantProfileByName(profileName, source)
-		h.renderAssistantCreateStoreError(w, r)
-		return
-	}
-	var profileID string
-	for _, profile := range createdProfiles {
-		if profile.Name == profileName {
-			profileID = profile.ID
-			break
-		}
-	}
-	if profileID == "" {
 		h.cleanupCreatedAssistantProfileByName(profileName, source)
 		h.renderAssistantCreateStoreError(w, r)
 		return
