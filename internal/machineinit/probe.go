@@ -3,7 +3,9 @@ package machineinit
 import (
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"ssh-manager-mcp/internal/mcpserver"
@@ -35,16 +37,25 @@ func ProbeServeWebUI() (ServeWebUIState, error) {
 	}
 	st, err := vault.OpenStore(store.FileKeyProvider{})
 	if err != nil {
-		return ServeWebUIState{}, err
+		// 普通用户在已安装中心机的机器上读不了系统目录，但这不应妨碍
+		// 探测默认端口上的管理页面。这里返回未知地址集合，只带运行结果。
+		return defaultPortServeWebUIState(), nil
 	}
 	defer st.Close()
 	return probeServeWebUI(st)
 }
 
-// loopbackHTTPSResponds 对 127.0.0.1 上的端口发一次 HTTPS 请求。任何 HTTP
-// 响应（包括 404、401）都算在运行；连接失败或超时算不在运行。
-// InsecureSkipVerify 是刻意的：serve 使用自签证书，探测只判断端口是否有
-// 服务响应，不校验身份，也不传输任何凭据。
+// defaultPortServeWebUIState 返回只知道默认端口与回环探测结果的简化状态。
+func defaultPortServeWebUIState() ServeWebUIState {
+	state := ServeWebUIState{Port: mcpserver.DefaultWebUIPort}
+	state.Running = loopbackHTTPSResponds(state.Port)
+	return state
+}
+
+// loopbackHTTPSResponds 对 127.0.0.1 上的端口发一次 HTTPS 请求。响应内容必
+// 须带有 sshmgr 管理页面的标识，才算在运行；连接失败、超时或其他网页都不
+// 算。InsecureSkipVerify 是刻意的：serve 使用自签证书，探测只判断页面是否
+// 属于 sshmgr，不校验证书信任链，也不传输任何凭据。
 func loopbackHTTPSResponds(port int) bool {
 	client := &http.Client{
 		Timeout: 2 * time.Second,
@@ -58,5 +69,10 @@ func loopbackHTTPSResponds(port int) bool {
 		return false
 	}
 	defer resp.Body.Close()
-	return true
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return false
+	}
+	page := string(body)
+	return strings.Contains(page, "sshmgr 管理界面") || strings.Contains(page, "管理员登录")
 }

@@ -1,20 +1,15 @@
 {{define "content"}}
 <section class="initialization-page">
-<h1>权威端初始化完成</h1>
-<ol class="initialization-steps">
-{{range .InitializationSteps}}
-<li class="done">{{.Label}}</li>
-{{end}}
-</ol>
+<h1>中心机安装完成</h1>
 <div class="operation-result">
-<p>serve 已在运行。以下是正式 Web UI 的全部地址：</p>
-<ul>
-{{range .InitializationServeAddresses}}
-<li><a href="{{.URL}}">{{.URL}}</a>{{if .LocalOnly}}（仅本机）{{end}}</li>
+<p>中心机已经可以使用了。</p>
+{{if .InitializationServeAddresses}}
+<a class="primary-action" href="{{(index .InitializationServeAddresses 0).URL}}">打开管理页面</a>
+<p>第一次打开时，浏览器可能提示「你的连接不是私密连接」。点「高级」，再点「继续前往」。</p>
+{{if (index .InitializationServeAddresses 0).LocalOnly}}<p>这个地址只允许这台电脑打开。想让其他电脑也打开时，请在中心机上重新运行安装命令，并在提问时选择允许。</p>{{end}}
 {{end}}
-</ul>
-{{if .InitializationNeedsManualListen}}<p>未找到本机存在的虚拟局域网地址；可用设置项 serve.ui_listen 指定地址。</p>{{end}}
-<p><code>sshmgr ui</code> 即将退出。之后请从上面的地址打开正式 Web UI。</p>
+{{if .InitializationNeedsManualListen}}<p>没有找到可以给其他电脑访问的地址。现在只能在这台电脑上打开管理页面。</p>{{end}}
+<p>这个窗口稍后会自动关闭。以后从管理页面继续。</p>
 </div>
 </section>
 {{end}}

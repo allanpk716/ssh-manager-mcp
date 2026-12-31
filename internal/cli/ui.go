@@ -21,6 +21,7 @@ import (
 	"ssh-manager-mcp/internal/assistantsetup"
 	"ssh-manager-mcp/internal/clientops"
 	"ssh-manager-mcp/internal/machineinit"
+	"ssh-manager-mcp/internal/mcpserver"
 	"ssh-manager-mcp/internal/servermanage"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
@@ -43,6 +44,10 @@ var uiReadSnapshot = machineinit.ReadSnapshot
 // uiWizardInitializer 是初始化向导依赖的机器初始化器；测试注入替身，同样
 // 固定默认 Web UI 端口上的 serve 探测结果，其余行为仍走真实实现。
 var uiWizardInitializer webui.Initializer = machineInitializer{}
+
+// uiStandaloneInitializer 是单机正式页面的中心机探测入口；测试注入替身，
+// 不请求本机默认端口上的真实服务。
+var uiStandaloneInitializer webui.MachineInitializer = standaloneMachineInitializer{}
 
 // newUICmd 构造 `sshmgr ui` 命令：单机与客户端角色在本机回环地址的随机端口
 // 上按需启动 Web UI，命令退出即停止。
@@ -147,7 +152,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		topologyWriter = webuitopology.WriterFromOpener(openStoreForUI)
 		topologyProbe = webuitopology.ProbeFromStoreOpener(openStoreForUI, topologySource)
 		opsSource = standaloneUIOpsStoreWithUpdates(uiUpdateService(webui.RoleStandalone, ""))
-		machineInit = standaloneMachineInitializer{}
+		machineInit = uiStandaloneInitializer
 		initializing = destination.Kind == machineinit.UIDestinationInitializationWizard || serverWizard
 	case destination.Kind == machineinit.UIDestinationClientWebUI:
 		resolvedInstance, err = resolveClientCacheInstance(instance)
@@ -169,15 +174,22 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		opsSource = webuiops.ClientPageStoreWithUpdates(
 			uiUpdateService(webui.RoleClient, resolvedInstance), uiClientPull)
 	default:
-		// 权威端正式页面由 serve 的独立监听提供；这里只打印状态，不另起
-		// 回环监听。
+		// 中心机正式页面由系统服务提供；这里不另起回环监听。
+		if !snapshot.VaultOpenable {
+			address := net.JoinHostPort("127.0.0.1", strconv.Itoa(snapshot.ServeWebUI.Port))
+			url := "https://" + address + "/ui/"
+			fmt.Fprintf(cmd.OutOrStdout(), "这台电脑已经是中心机，管理页面正在运行：\n%s\n", url)
+			if err := uiOpenBrowser(url); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "自动打开浏览器失败（%v）。请把上面的网址手动复制到浏览器打开。\n", err)
+			}
+			return nil
+		}
 		st, err := openUnlockedStore()
 		if err != nil {
 			return err
 		}
 		defer st.Close()
-		fmt.Fprintln(cmd.OutOrStdout(), "权威端 Web UI 由 `serve` 进程的独立监听提供：")
-		return writeAuthorityWebUIStatus(cmd.OutOrStdout(), st)
+		return writeAuthorityWebUIPlainStatus(cmd.OutOrStdout(), st)
 	}
 
 	versionHint := func() string { return "" }
@@ -227,6 +239,8 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		// 不应跟随临时版本目录。
 		config.AssistantSetup = assistantsetup.New()
 		config.AssistantExecutablePath = executablePath
+		config.InitializationOperatingSystem = runtime.GOOS
+		config.InitializationExecutablePath = executablePath
 	}
 	if initializing {
 		config.InitializationOperatingSystem = runtime.GOOS
@@ -238,7 +252,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		defer func() {
 			select {
 			case completion := <-completions:
-				fmt.Fprintln(cmd.OutOrStdout(), "权威端初始化完成，正式 Web UI 地址：")
+				fmt.Fprintln(cmd.OutOrStdout(), "中心机安装完成，管理页面：")
 				for _, address := range completion.Addresses {
 					localOnly := ""
 					if net.ParseIP(address).IsLoopback() {
@@ -305,6 +319,53 @@ func writeClientInitializationGuide(output io.Writer) {
 	for _, line := range webui.ClientInitializationGuideLines() {
 		fmt.Fprintf(output, "  %s\n", line)
 	}
+}
+
+// writeAuthorityWebUIPlainStatus 用大白话打印中心机状态。`serve admin
+// status` 保持原有输出；这里只服务 `sshmgr ui` 的提示。
+func writeAuthorityWebUIPlainStatus(output io.Writer, st *store.Store) error {
+	passwordSet, err := st.WebAdminPasswordIsSet()
+	if err != nil {
+		return err
+	}
+	port, plan, err := mcpserver.ReadWebUIListenPlan(st)
+	if err != nil {
+		return err
+	}
+	_, _, fingerprint, err := mcpserver.ReadServeCertFingerprint()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(output, "这台电脑已经是中心机，管理页面正在运行。")
+	fmt.Fprintln(output, "管理页面：")
+	for _, address := range orderedAuthorityUIAddresses(plan.Addresses) {
+		note := ""
+		if net.ParseIP(address).IsLoopback() {
+			note = "（只允许这台电脑）"
+		}
+		fmt.Fprintf(output, "  https://%s/ui/%s\n", net.JoinHostPort(address, strconv.Itoa(port)), note)
+	}
+	passwordText := "已设置"
+	if !passwordSet {
+		passwordText = "未设置；运行 `sshmgr serve admin set` 可以设置"
+	}
+	fmt.Fprintf(output, "管理密码：%s\n", passwordText)
+	fmt.Fprintf(output, "证书公钥指纹：%s\n", fingerprint)
+	fmt.Fprintln(output, "这个窗口不用一直开着。")
+	return nil
+}
+
+func orderedAuthorityUIAddresses(addresses []string) []string {
+	out := make([]string, 0, len(addresses))
+	var loopback []string
+	for _, address := range addresses {
+		if ip := net.ParseIP(address); ip != nil && ip.IsLoopback() {
+			loopback = append(loopback, address)
+			continue
+		}
+		out = append(out, address)
+	}
+	return append(out, loopback...)
 }
 
 // openURLInBrowser 用系统默认浏览器打开网址，按操作系统选择打开命令；无图形

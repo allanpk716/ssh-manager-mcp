@@ -77,6 +77,58 @@
   margin-top: var(--space-medium);
 }
 
+/* 中心机一条命令安装页：命令、复制按钮和等待状态保持手机宽度可用。 */
+.server-setup-page {
+  display: grid;
+  gap: var(--space-medium);
+}
+
+.server-setup-intro,
+.server-setup-note,
+.server-setup-waiting {
+  margin: 0;
+}
+
+.server-setup-intro,
+.server-setup-note {
+  color: var(--color-muted);
+}
+
+.server-setup-page code {
+  display: block;
+  padding: var(--space-medium);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.server-setup-page .copy-button {
+  justify-self: start;
+  min-width: 120px;
+}
+
+#server-setup-probe {
+  display: grid;
+  gap: 8px;
+  padding: var(--space-medium);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 12px;
+  background: var(--color-panel);
+}
+
+.server-setup-waiting {
+  color: var(--color-text);
+  font-weight: 650;
+}
+
+.server-setup-page .primary-action {
+  width: 100%;
+  max-width: 360px;
+  margin: 0;
+}
+
 .standalone-steps {
   display: grid;
   gap: 12px;

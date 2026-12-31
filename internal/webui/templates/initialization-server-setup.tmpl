@@ -1,0 +1,13 @@
+{{define "content"}}
+<section class="initialization-page server-setup-page">
+<h1>把这台电脑设为中心机</h1>
+<p class="server-setup-intro">中心机要一直开着，其他电脑才能用它保存的服务器信息。</p>
+<p>{{.InitializationInstallNotice}}。</p>
+<p><code id="server-setup-command">{{.InitializationInstallCommand}}</code></p>
+<button type="button" class="copy-button" data-copy-target="server-setup-command">复制命令</button>
+<div id="server-setup-probe" hx-get="/ui/init/server/probe" hx-trigger="every 2s" hx-swap="outerHTML">
+<p class="server-setup-waiting">正在等待安装完成…</p>
+<p class="server-setup-note">本页每 2 秒自动检查一次。命令运行完成后，这里会自动跳到下一步。</p>
+</div>
+</section>
+{{end}}

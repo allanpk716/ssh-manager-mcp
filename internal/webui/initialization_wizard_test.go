@@ -358,7 +358,7 @@ func TestInitializationWizardResumesAtVaultCreation(t *testing.T) {
 	}
 }
 
-func TestInitializationWizardChoosesServerAndStartsVaultStep(t *testing.T) {
+func TestInitializationWizardChoosesServerWithoutWritingMachineState(t *testing.T) {
 	initializer := &stubInitializer{}
 	handler, startup := newInitializationWizardForTest(t, initializer)
 	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
@@ -368,17 +368,17 @@ func TestInitializationWizardChoosesServerAndStartsVaultStep(t *testing.T) {
 	choice := wizardPage(t, handler, cookie, "/ui/")
 	selected := wizardPost(t, handler, cookie, "/ui/init/role", hiddenInputValue(t, choice, "csrf_token"), url.Values{"role": {"server"}})
 	selected.Body.Close()
-	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/server/vault" {
-		t.Fatalf("选权威端应进入建 vault 步骤，状态码=%d 跳转=%q", selected.StatusCode, selected.Header.Get("Location"))
+	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/server" {
+		t.Fatalf("选中心机应进入一条命令安装页，状态码=%d 跳转=%q", selected.StatusCode, selected.Header.Get("Location"))
 	}
-	if initializer.selectedRole != InitializationRoleServer {
-		t.Fatalf("选权威端应先写入 setup_complete 为假的角色文件，实际 %q", initializer.selectedRole)
+	if initializer.selectedRole != "" || initializer.initializedRole != "" {
+		t.Fatalf("网页选择中心机时不应写角色或数据：选角色=%q 初始化=%q", initializer.selectedRole, initializer.initializedRole)
 	}
 
-	confirmation := wizardPage(t, handler, cookie, "/ui/init/server/vault")
-	for _, want := range []string{"建 vault", "设置管理员口令", "安装 serve"} {
+	confirmation := wizardPage(t, handler, cookie, "/ui/init/server")
+	for _, want := range []string{"把这台电脑设为中心机", "中心机要一直开着", "serve setup", "正在等待安装完成"} {
 		if !strings.Contains(confirmation, want) {
-			t.Fatalf("权威端向导应显示三步步骤条，缺少 %q：\n%s", want, confirmation)
+			t.Fatalf("中心机安装页应包含 %q：\n%s", want, confirmation)
 		}
 	}
 }
@@ -394,36 +394,33 @@ func TestInitializationWizardResumesServerAtVaultCreation(t *testing.T) {
 
 	root := wizardGet(t, handler, cookie, "/ui/")
 	root.Body.Close()
-	if root.StatusCode != http.StatusSeeOther || root.Header.Get("Location") != "/ui/init/server/vault" {
-		t.Fatalf("权威端续做应从建 vault 开始，状态码=%d 跳转=%q", root.StatusCode, root.Header.Get("Location"))
+	if root.StatusCode != http.StatusSeeOther || root.Header.Get("Location") != "/ui/init/server" {
+		t.Fatalf("中心机续做应进入一条命令安装页，状态码=%d 跳转=%q", root.StatusCode, root.Header.Get("Location"))
 	}
 	if initializer.selectedRole != "" {
 		t.Fatalf("权威端续做不应重写角色，实际调用了选角色：%q", initializer.selectedRole)
 	}
 }
 
-func TestInitializationWizardServerCreatesVaultAndMovesToPasswordStep(t *testing.T) {
+func TestInitializationWizardLegacyServerStepURLsRedirectToSetupPage(t *testing.T) {
 	initializer := &stubInitializer{result: InitializationResult{MasterKeyPath: "/tmp/authority.key"}}
 	handler, startup := newInitializationWizardForTest(t, initializer)
 	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
 	cookie := start.Cookies()[0]
 	start.Body.Close()
 
-	vaultPage := wizardPage(t, handler, cookie, "/ui/init/server/vault")
-	created := wizardPost(t, handler, cookie, "/ui/init/server/vault/create", hiddenInputValue(t, vaultPage, "csrf_token"), nil)
-	created.Body.Close()
-	if created.StatusCode != http.StatusSeeOther || created.Header.Get("Location") != "/ui/init/server/password" {
-		t.Fatalf("权威端建 vault 后应进入设口令步骤，状态码=%d 跳转=%q", created.StatusCode, created.Header.Get("Location"))
-	}
-	if initializer.initializedRole != InitializationRoleServer {
-		t.Fatalf("应初始化为权威端，实际 %q", initializer.initializedRole)
-	}
-
-	passwordPage := wizardPage(t, handler, cookie, "/ui/init/server/password")
-	for _, want := range []string{"设置管理员口令", "输入管理员口令", "再输入一遍", "sshmgr serve admin set"} {
-		if !strings.Contains(passwordPage, want) {
-			t.Fatalf("设口令页应包含 %q：\n%s", want, passwordPage)
+	for _, path := range []string{
+		"/ui/init/server/vault", "/ui/init/server/vault/create",
+		"/ui/init/server/password", "/ui/init/server/password/set", "/ui/init/server/install",
+	} {
+		response := wizardGet(t, handler, cookie, path)
+		response.Body.Close()
+		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/ui/init/server" {
+			t.Fatalf("旧网址 %s 应跳到新单页，状态码=%d 跳转=%q", path, response.StatusCode, response.Header.Get("Location"))
 		}
+	}
+	if initializer.initializedRole != "" || initializer.password != "" {
+		t.Fatalf("旧网址只应跳转，不应写数据：初始化=%q 口令=%q", initializer.initializedRole, initializer.password)
 	}
 }
 
@@ -434,14 +431,14 @@ func TestInitializationWizardResumesServerAtLaterSteps(t *testing.T) {
 		path string
 	}{
 		{
-			name: "缺管理员口令时从第二步续做",
+			name: "缺管理密码时续做",
 			step: InitializationStepSetAdminPassword,
-			path: "/ui/init/server/password",
+			path: "/ui/init/server",
 		},
 		{
-			name: "口令已设但 serve 未运行时从第三步续做",
+			name: "密码已设但中心机未运行时续做",
 			step: InitializationStepInstallServe,
-			path: "/ui/init/server/install",
+			path: "/ui/init/server",
 		},
 	}
 	for _, test := range tests {
@@ -457,7 +454,7 @@ func TestInitializationWizardResumesServerAtLaterSteps(t *testing.T) {
 			root := wizardGet(t, handler, cookie, "/ui/")
 			root.Body.Close()
 			if root.StatusCode != http.StatusSeeOther || root.Header.Get("Location") != test.path {
-				t.Fatalf("权威端续做跳转错误，状态码=%d 地址=%q，应为 %q", root.StatusCode, root.Header.Get("Location"), test.path)
+				t.Fatalf("中心机续做跳转错误，状态码=%d 地址=%q，应为 %q", root.StatusCode, root.Header.Get("Location"), test.path)
 			}
 			if initializer.selectedRole != "" || initializer.initializedRole != "" {
 				t.Fatalf("续做不得重写角色或 vault：选角色=%q 初始化=%q", initializer.selectedRole, initializer.initializedRole)
@@ -466,52 +463,7 @@ func TestInitializationWizardResumesServerAtLaterSteps(t *testing.T) {
 	}
 }
 
-func TestInitializationWizardRefusesServerWritesWhenServeIsRunning(t *testing.T) {
-	tests := []struct {
-		name string
-		path string
-	}{
-		{name: "建 vault 前发现 serve 已运行", path: "/ui/init/server/vault/create"},
-		{name: "设置管理员口令前发现 serve 已运行", path: "/ui/init/server/password/set"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			initializer := &stubInitializer{serveRunning: true}
-			handler, startup := newInitializationWizardForTest(t, initializer)
-			start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
-			cookie := start.Cookies()[0]
-			start.Body.Close()
-			pagePath := "/ui/init/server/vault"
-			if test.path == "/ui/init/server/password/set" {
-				pagePath = "/ui/init/server/password"
-			}
-			page := wizardPage(t, handler, cookie, pagePath)
-			refused := wizardPost(t, handler, cookie, test.path, hiddenInputValue(t, page, "csrf_token"), url.Values{
-				"password": {"authority-password"}, "password_confirm": {"authority-password"},
-			})
-			body, _ := io.ReadAll(refused.Body)
-			refused.Body.Close()
-			if refused.StatusCode != http.StatusConflict {
-				t.Fatalf("serve 已运行时应拒绝写入，状态码=%d 页面：\n%s", refused.StatusCode, body)
-			}
-			for _, want := range []string{
-				"serve 已在运行", "请到正式 Web UI 操作", "<code>sshmgr serve admin set</code>",
-			} {
-				if !strings.Contains(string(body), want) {
-					t.Fatalf("拒绝写入页应包含 %q：\n%s", want, body)
-				}
-			}
-			if strings.Contains(string(body), "`") {
-				t.Fatalf("拒绝写入页不应把命令的反引号原样显示：\n%s", body)
-			}
-			if initializer.initializedRole != "" || initializer.password != "" {
-				t.Fatalf("serve 已运行时不得写入：初始化=%q 口令=%q", initializer.initializedRole, initializer.password)
-			}
-		})
-	}
-}
-
-func TestInitializationWizardInstallPageRendersOperatingSystemCommand(t *testing.T) {
+func TestInitializationWizardSetupPageRendersOperatingSystemCommand(t *testing.T) {
 	tests := []struct {
 		name            string
 		operatingSystem string
@@ -523,22 +475,22 @@ func TestInitializationWizardInstallPageRendersOperatingSystemCommand(t *testing
 			name:            "Linux 显示 sudo 命令",
 			operatingSystem: "linux",
 			executablePath:  "/usr/local/bin/sshmgr",
-			wantCommand:     "sudo '/usr/local/bin/sshmgr' serve install --addr 0.0.0.0:7878",
-			wantNotice:      "需要管理员权限",
+			wantCommand:     "sudo '/usr/local/bin/sshmgr' serve setup",
+			wantNotice:      "在终端里粘贴这条命令并按回车。需要输入这台电脑的开机密码",
 		},
 		{
 			name:            "macOS 显示 sudo 命令",
 			operatingSystem: "darwin",
 			executablePath:  "/usr/local/bin/sshmgr",
-			wantCommand:     "sudo '/usr/local/bin/sshmgr' serve install --addr 0.0.0.0:7878",
-			wantNotice:      "需要管理员权限",
+			wantCommand:     "sudo '/usr/local/bin/sshmgr' serve setup",
+			wantNotice:      "在终端里粘贴这条命令并按回车。需要输入这台电脑的开机密码",
 		},
 		{
-			name:            "Windows 显示管理员 PowerShell 命令",
+			name:            "Windows 显示管理员终端命令",
 			operatingSystem: "windows",
 			executablePath:  `C:\Program Files\sshmgr.exe`,
-			wantCommand:     `& "C:\Program Files\sshmgr.exe" serve install --addr 0.0.0.0:7878`,
-			wantNotice:      "在管理员 PowerShell 中运行",
+			wantCommand:     `& "C:\Program Files\sshmgr.exe" serve setup`,
+			wantNotice:      "先打开管理员终端：右键开始菜单，选择「终端（管理员）」。然后粘贴这条命令",
 		},
 	}
 	for _, test := range tests {
@@ -553,10 +505,10 @@ func TestInitializationWizardInstallPageRendersOperatingSystemCommand(t *testing
 			cookie := start.Cookies()[0]
 			start.Body.Close()
 
-			page := html.UnescapeString(wizardPage(t, handler, cookie, "/ui/init/server/install"))
+			page := html.UnescapeString(wizardPage(t, handler, cookie, "/ui/init/server"))
 			for _, want := range []string{
 				test.wantCommand, test.wantNotice,
-				`id="serve-install-command"`, `data-copy-target="serve-install-command"`,
+				`id="server-setup-command"`, `data-copy-target="server-setup-command"`,
 				`hx-get="/ui/init/server/probe"`, `hx-trigger="every 2s"`,
 			} {
 				if !strings.Contains(page, want) {
@@ -601,11 +553,15 @@ func TestInitializationWizardPollsServeAndCompletesWithOrderedAddresses(t *testi
 	}
 
 	finishPage := wizardPage(t, handler, cookie, "/ui/init/server/finish")
-	if strings.Index(finishPage, "https://192.0.2.10:7879/ui/") > strings.Index(finishPage, "https://127.0.0.1:7879/ui/") {
-		t.Fatalf("虚拟局域网地址应排在回环地址前：\n%s", finishPage)
+	for _, want := range []string{
+		"中心机安装完成", `href="https://192.0.2.10:7879/ui/"`, "打开管理页面", "你的连接不是私密连接",
+	} {
+		if !strings.Contains(finishPage, want) {
+			t.Fatalf("完成页应包含 %q：\n%s", want, finishPage)
+		}
 	}
-	if !strings.Contains(finishPage, "https://127.0.0.1:7879/ui/") || !strings.Contains(finishPage, "仅本机") {
-		t.Fatalf("完成页应列出回环地址并注明仅本机：\n%s", finishPage)
+	if strings.Contains(finishPage, "https://127.0.0.1:7879/ui/") {
+		t.Fatalf("完成页的主按钮应优先使用局域网地址：\n%s", finishPage)
 	}
 
 	select {
@@ -752,42 +708,6 @@ func wizardProbe(t *testing.T, handler http.Handler, cookie *http.Cookie, htmxRe
 	return recorder.Result()
 }
 
-func TestInitializationWizardServerSetsAdminPasswordWithCommandLineRules(t *testing.T) {
-	initializer := &stubInitializer{}
-	handler, startup := newInitializationWizardForTest(t, initializer)
-	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
-	cookie := start.Cookies()[0]
-	start.Body.Close()
-
-	passwordPage := wizardPage(t, handler, cookie, "/ui/init/server/password")
-	mismatched := wizardPost(t, handler, cookie, "/ui/init/server/password/set", hiddenInputValue(t, passwordPage, "csrf_token"), url.Values{
-		"password": {"first-password"}, "password_confirm": {"second-password"},
-	})
-	mismatchedBody, _ := io.ReadAll(mismatched.Body)
-	mismatched.Body.Close()
-	if mismatched.StatusCode != http.StatusBadRequest || !strings.Contains(string(mismatchedBody), "两次输入的管理员口令不一致") {
-		t.Fatalf("两次输入不一致应沿用命令行规则，状态码=%d 页面：\n%s", mismatched.StatusCode, mismatchedBody)
-	}
-	if initializer.password != "" {
-		t.Fatalf("两次输入不一致时不应写入口令，实际调用：%q", initializer.password)
-	}
-
-	passwordPage = wizardPage(t, handler, cookie, "/ui/init/server/password")
-	set := wizardPost(t, handler, cookie, "/ui/init/server/password/set", hiddenInputValue(t, passwordPage, "csrf_token"), url.Values{
-		"password": {"authority-password"}, "password_confirm": {"authority-password"},
-	})
-	set.Body.Close()
-	if set.StatusCode != http.StatusSeeOther || set.Header.Get("Location") != "/ui/init/server/install" {
-		t.Fatalf("设置管理员口令后应进入安装步骤，状态码=%d 跳转=%q", set.StatusCode, set.Header.Get("Location"))
-	}
-	if initializer.password != "authority-password" || initializer.passwordConfirm != "authority-password" {
-		t.Fatalf("应把两次输入交给初始化模块，第一遍=%q 第二遍=%q", initializer.password, initializer.passwordConfirm)
-	}
-	if initializer.passwordSource.RemoteAddress == "" {
-		t.Fatal("写管理员口令应记录来源地址")
-	}
-}
-
 func wizardGet(t *testing.T, handler http.Handler, cookie *http.Cookie, path string) *http.Response {
 	t.Helper()
 	request := httptest.NewRequest(http.MethodGet, path, nil)
@@ -796,24 +716,6 @@ func wizardGet(t *testing.T, handler http.Handler, cookie *http.Cookie, path str
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	return recorder.Result()
-}
-
-func TestInitializationWizardServerPasswordPageRejectsPostWithPageWording(t *testing.T) {
-	handler, startup := newInitializationWizardForTest(t, &stubInitializer{})
-	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
-	cookie := start.Cookies()[0]
-	start.Body.Close()
-	choice := wizardPage(t, handler, cookie, "/ui/")
-
-	response := wizardPost(t, handler, cookie, "/ui/init/server/password", hiddenInputValue(t, choice, "csrf_token"), nil)
-	body, _ := io.ReadAll(response.Body)
-	response.Body.Close()
-	if response.StatusCode != http.StatusMethodNotAllowed {
-		t.Fatalf("设口令页用 POST 访问状态码=%d，应为 405", response.StatusCode)
-	}
-	if !strings.Contains(string(body), "设置管理员口令页只接受 GET 请求。") {
-		t.Fatalf("设口令页的方法错误说明应说明只接受 GET，页面：\n%s", body)
-	}
 }
 
 func TestInitializationWizardClientShowsPairingGuideAndRequestsShutdown(t *testing.T) {

@@ -218,6 +218,8 @@ func (h *handler) registerOpsRoutes() {
 		h.caps.CanUpgradeToServer = true
 		h.mux.HandleFunc(opsUpgradeServerPath, h.requireSession(h.handleOpsUpgradeServer))
 		h.mux.HandleFunc(opsUpgradeServerConfirmPath, h.requireSession(h.handleOpsUpgradeServerConfirm))
+		h.mux.HandleFunc(opsUpgradeServerProbePath, h.requireSession(h.handleOpsUpgradeServerProbe))
+		h.mux.HandleFunc(opsUpgradeServerFinishPath, h.requireSession(h.handleOpsUpgradeServerFinish))
 	}
 	if h.cfg.Ops == nil {
 		h.caps.ShowOpsArea = false
