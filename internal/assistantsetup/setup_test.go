@@ -105,7 +105,12 @@ func TestManualGuideUsesAdditionalArgumentsForClient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ManualGuide failed: %v", err)
 	}
-	if !strings.Contains(guide.Command, "-- /opt/sshmgr mcp --cache --instance laptop") {
+	// Windows 上 `--` 必须带引号，否则会被 PowerShell 吃掉。
+	separator := "--"
+	if runtime.GOOS == "windows" {
+		separator = `"--"`
+	}
+	if !strings.Contains(guide.Command, separator+" /opt/sshmgr mcp --cache --instance laptop") {
 		t.Fatalf("command should include client arguments: %s", guide.Command)
 	}
 	var decoded struct {

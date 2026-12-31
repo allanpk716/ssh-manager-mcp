@@ -101,7 +101,7 @@ func TestClientSharesPageIsReadOnlyFromSnapshotAndWriteRoutesAreAbsent(t *testin
 	page := body(t, h.do(http.MethodGet, "/ui/shares/", nil))
 	for _, want := range []string{
 		"共享存储", "datasets", "NAS", "可挂载 1 台",
-		"只显示本客户端可用的部分，修改请到权威端。",
+		"只显示本电脑可用的部分，修改请到中心机。",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("客户端共享存储列表缺少 %q：\n%s", want, page)
@@ -278,7 +278,7 @@ func TestShareDetailMountScopeChecklistPreviewsAndConfirmsAuthorization(t *testi
 
 	detail := body(t, h.do(http.MethodGet, "/ui/shares/"+datasetsID, nil))
 	for _, want := range []string{
-		"授权的服务器", "linux-web", "web 服务器", "posix", "实际能拿到它的客户端",
+		"授权的服务器", "linux-web", "web 服务器", "posix", "实际能拿到它的电脑",
 		`href="/ui/authorization/shares/` + datasetsID + `/servers"`, "调整服务器",
 	} {
 		if !strings.Contains(detail, want) {

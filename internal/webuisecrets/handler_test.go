@@ -845,7 +845,7 @@ func TestClientSecretsPageIsReadOnlyFromSnapshotAndWriteRoutesAreAbsent(t *testi
 	}
 	h := sessionHandler{handler: handler, cookie: *cookies[0], host: "127.0.0.1:18084"}
 	page := body(t, h.do(http.MethodGet, "/ui/secrets/", nil))
-	for _, want := range []string{"CLIENT_TOKEN", "客户端备注", "CLIENT_TOKEN_FILE", "web-1", "只显示本客户端可用的部分，修改请到权威端。"} {
+	for _, want := range []string{"CLIENT_TOKEN", "客户端备注", "CLIENT_TOKEN_FILE", "web-1", "只显示本电脑可用的部分，修改请到中心机。"} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("客户端机密项页缺少 %q：\n%s", want, page)
 		}
