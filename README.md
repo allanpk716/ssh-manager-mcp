@@ -20,7 +20,7 @@ flowchart LR
 
 ## 视频教程
 
-6 分 24 秒，从下载、启动到让 AI 真正查一次服务器：
+只有一台电脑，看这个。6 分 24 秒，从下载、启动到让 AI 真正查一次服务器：
 
 https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 
@@ -34,7 +34,11 @@ https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 sudo ./sshmgr serve setup     # 在中心机上运行一次，其余都在网页里点
 ```
 
-照着[多台电脑共用新手教程](docs/quickstart-multi-machine.md)做，大约 15 分钟，也有视频。只有一台电脑，继续往下看。
+照着[多台电脑共用新手教程](docs/quickstart-multi-machine.md)做，大约 15 分钟。也可以看视频，6 分 18 秒：
+
+https://github.com/user-attachments/assets/080730b9-ffdd-4b04-a5dc-a71f4e05d2b7
+
+看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.27.0/sshmgr-server-tutorial.mp4)（17 MB）。只有一台电脑，继续往下看。
 
 ## 安装
 
