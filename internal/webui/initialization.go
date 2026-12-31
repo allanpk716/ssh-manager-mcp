@@ -165,8 +165,10 @@ type Initializer interface {
 type initializationWizard struct {
 	wizard            *handler
 	formal            *handler
+	clientFormal      *handler
 	initializer       Initializer
 	completed         atomic.Bool
+	joinedClient      atomic.Bool
 	shutdownScheduled atomic.Bool
 	entryRole         InitializationRole
 	entryStep         InitializationStep
@@ -191,6 +193,9 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 	if initializer == nil {
 		return nil, Startup{}, errors.New("初始化向导必须提供初始化接口")
 	}
+	if cfg.Joiner != nil && cfg.InitializationClientConfig == nil {
+		return nil, Startup{}, errors.New("初始化向导提供加入接口时，必须同时提供客户端正式页面配置")
+	}
 	snapshot, err := initializer.ReadSnapshot()
 	if err != nil {
 		return nil, Startup{}, err
@@ -208,8 +213,35 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 	if err != nil {
 		return nil, Startup{}, err
 	}
+	var clientFormal *handler
+	if clientConfig := cfg.InitializationClientConfig; clientConfig != nil {
+		clientValue := *clientConfig
+		if clientValue.Port == 0 {
+			clientValue.Port = cfg.Port
+		}
+		clientHandler, _, clientErr := New(clientValue)
+		if clientErr != nil {
+			return nil, Startup{}, clientErr
+		}
+		clientFormal = clientHandler.(*handler)
+	}
 	destination := &initializationWizard{}
-	wizardHandler, startup, err := newLoopbackHandler(cfg, func(h *handler) {
+	wizardConfig := cfg
+	var wizardHandler http.Handler
+	if clientFormal != nil {
+		wizardConfig.JoinComplete = func(request *http.Request, computerName string) {
+			source := wizardHandler.(*handler)
+			session := source.currentSession(request)
+			if session == nil {
+				return
+			}
+			clientFormal.adoptLoopbackSession(session)
+			clientFormal.setSessionClientInstance(request, computerName)
+			destination.completed.Store(true)
+			destination.joinedClient.Store(true)
+		}
+	}
+	wizardHandler, startup, err := newLoopbackHandler(wizardConfig, func(h *handler) {
 		h.mux.HandleFunc(startPath, h.handleStart)
 		h.mux.HandleFunc("/ui/assets/", h.handleAsset)
 		h.mux.HandleFunc(listPath, h.requireSession(destination.handleRoot))
@@ -226,6 +258,9 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 		h.mux.HandleFunc("/ui/init/server/probe", h.requireSession(destination.handleServerProbe))
 		h.mux.HandleFunc("/ui/init/server/finish", h.requireSession(destination.handleServerFinish))
 		h.mux.HandleFunc("/ui/init/client", h.requireSession(destination.handleClientPairingGuide))
+		if wizardConfig.Joiner != nil {
+			h.registerJoinRoutes()
+		}
 	})
 	if err != nil {
 		return nil, Startup{}, err
@@ -236,6 +271,7 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 	}
 	destination.wizard = wizard
 	destination.formal = formalHandler.(*handler)
+	destination.clientFormal = clientFormal
 	destination.initializer = initializer
 	destination.entryRole = snapshot.Role
 	destination.entryStep = snapshot.Step
@@ -244,6 +280,10 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 
 func (w *initializationWizard) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	if w.completed.Load() {
+		if w.clientFormal != nil && w.joinedClient.Load() {
+			w.clientFormal.ServeHTTP(response, request)
+			return
+		}
 		w.formal.ServeHTTP(response, request)
 		return
 	}
@@ -298,7 +338,7 @@ func (w *initializationWizard) handleRoleChoice(response http.ResponseWriter, re
 		}
 		http.Redirect(response, request, "/ui/init/server", http.StatusSeeOther)
 	case InitializationRoleClient:
-		http.Redirect(response, request, "/ui/init/client", http.StatusSeeOther)
+		http.Redirect(response, request, joinPath, http.StatusSeeOther)
 	default:
 		data.InitializationError = initializationPlainError("请选择单机、权威端或客户端中的一个角色。")
 		w.render(response, request, http.StatusBadRequest, "initialization-role-choice.tmpl", data)
@@ -539,34 +579,6 @@ func orderedServeAddresses(values []string) []string {
 }
 
 func (w *initializationWizard) handleClientPairingGuide(response http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodGet && request.Method != http.MethodHead {
-		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "客户端配对指引只接受 GET 请求。")
-		return
-	}
-	if !w.writeCompleteClientPairingPage(response, request) {
-		return
-	}
-	if request.Method != http.MethodGet {
-		return
-	}
-	if w.wizard.cfg.RequestShutdown != nil {
-		shutdown := w.wizard.cfg.RequestShutdown
-		w.scheduleShutdown(func() {
-			w.sleep(initializationClientShutdownDelay)
-			shutdown(ShutdownReasonClientGuide)
-		})
-	}
-}
-
-func (w *initializationWizard) writeCompleteClientPairingPage(response http.ResponseWriter, request *http.Request) bool {
-	data := pageData{
-		Title: "客户端入网", Assets: w.wizard.assets, Caps: w.wizard.caps,
-		VersionHint:      w.wizard.cfg.versionHint(),
-		ClientGuideLines: ClientInitializationGuideLines(),
-	}
-	if session := w.wizard.currentSession(request); session != nil {
-		data.CSRFToken = session.csrf
-		data.Authenticated = true
-	}
-	return w.wizard.writeCompletePage(response, request, "initialization-client.tmpl", data, "客户端入网失败")
+	// 保留旧网址。它现在直接进入网页加入流程，不再让进程退出。
+	http.Redirect(response, request, joinPath, http.StatusSeeOther)
 }

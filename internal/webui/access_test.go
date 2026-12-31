@@ -310,8 +310,11 @@ func TestAccessNavigationFollowsRoleCapabilities(t *testing.T) {
 	}
 
 	clientPage := loginAndGetList(t, RoleClient, []ServerRow{{Name: "web-1"}}, "")
-	if !strings.Contains(clientPage, `>授权<`) {
-		t.Fatalf("客户端导航应显示授权标签：\n%s", clientPage)
+	if strings.Contains(clientPage, `>授权<`) {
+		t.Fatalf("客户端导航不应显示授权标签：\n%s", clientPage)
+	}
+	if !strings.Contains(clientPage, `href="/ui/assistants/"`) || !strings.Contains(clientPage, ">AI 助手<") {
+		t.Fatalf("客户端导航应显示 AI 助手标签：\n%s", clientPage)
 	}
 	if strings.Contains(clientPage, `<a href="/ui/access/profiles">Profile</a>`) {
 		t.Fatalf("客户端导航不应显示 Profile 数据入口：\n%s", clientPage)

@@ -159,7 +159,11 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	start.Body.Close()
 
 	choice := wizardPage(t, handler, cookie, "/ui/")
-	for _, want := range []string{"欢迎使用 sshmgr", "只在这台电脑上用", "推荐", "开始使用", "多台电脑共用一套服务器（高级）", "权威端", "客户端"} {
+	for _, want := range []string{
+		"欢迎使用 sshmgr", "只在这台电脑上用", "推荐", "开始使用",
+		"几台电脑一起用", "把这台设为中心机", "加入已有的中心机",
+		"密码和私钥只存在一台中心机上",
+	} {
 		if !strings.Contains(choice, want) {
 			t.Fatalf("选角色页应包含 %q：\n%s", want, choice)
 		}
@@ -169,6 +173,10 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	}
 	if strings.Contains(choice, "正式服务器") {
 		t.Fatalf("向导模式不应显示正式页面服务器数据：\n%s", choice)
+	}
+	if strings.Count(choice, "几台电脑一起用") != 1 ||
+		strings.Count(choice, "密码和私钥只存在一台中心机上") != 1 {
+		t.Fatalf("多电脑选择应是一张卡片，说明文字不重复：\n%s", choice)
 	}
 	if strings.Contains(choice, `aria-label="一级导航"`) {
 		t.Fatalf("初始化向导未完成时不应显示一级导航：\n%s", choice)
@@ -615,7 +623,7 @@ func TestInitializationWizardHeadRequestsDoNotScheduleShutdown(t *testing.T) {
 	cookie := start.Cookies()[0]
 	start.Body.Close()
 
-	for _, path := range []string{"/ui/init/server/finish", "/ui/init/client"} {
+	for _, path := range []string{"/ui/init/server/finish"} {
 		request := httptest.NewRequest(http.MethodHead, path, nil)
 		request.Host = "127.0.0.1:18080"
 		request.AddCookie(cookie)
@@ -626,6 +634,12 @@ func TestInitializationWizardHeadRequestsDoNotScheduleShutdown(t *testing.T) {
 		if response.StatusCode != http.StatusOK {
 			t.Fatalf("HEAD %s 应渲染页面，状态码=%d", path, response.StatusCode)
 		}
+	}
+	clientRedirect := wizardGet(t, handler, cookie, "/ui/init/client")
+	clientRedirect.Body.Close()
+	if clientRedirect.StatusCode != http.StatusSeeOther || clientRedirect.Header.Get("Location") != "/ui/join/" {
+		t.Fatalf("旧客户端网址应跳转加入页，状态码=%d 跳转=%q",
+			clientRedirect.StatusCode, clientRedirect.Header.Get("Location"))
 	}
 	select {
 	case <-shutdowns:
@@ -675,7 +689,7 @@ func TestInitializationWizardSchedulesShutdownAndCompletionOnlyOnce(t *testing.T
 	}
 }
 
-func TestInitializationWizardClientGuideSchedulesShutdownOnlyOnce(t *testing.T) {
+func TestInitializationWizardClientRouteDoesNotScheduleShutdown(t *testing.T) {
 	var shutdowns atomic.Int32
 	handler, startup := newInitializationWizardForTestWithConfig(t, &stubInitializer{}, func(config *Config) {
 		config.RequestShutdown = func(ShutdownReason) { shutdowns.Add(1) }
@@ -688,14 +702,14 @@ func TestInitializationWizardClientGuideSchedulesShutdownOnlyOnce(t *testing.T) 
 	for i := 0; i < 2; i++ {
 		response := wizardGet(t, handler, cookie, "/ui/init/client")
 		response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("第 %d 次打开客户端指引状态码=%d", i+1, response.StatusCode)
+		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/ui/join/" {
+			t.Fatalf("第 %d 次打开旧客户端网址状态码=%d 跳转=%q",
+				i+1, response.StatusCode, response.Header.Get("Location"))
 		}
 	}
-	waitForShutdownCount(t, &shutdowns, 1)
 	time.Sleep(150 * time.Millisecond)
-	if got := shutdowns.Load(); got != 1 {
-		t.Fatalf("重复刷新客户端指引只应排程一次退出，实际 %d 次", got)
+	if got := shutdowns.Load(); got != 0 {
+		t.Fatalf("客户端加入流程不应触发进程退出，实际 %d 次", got)
 	}
 }
 
@@ -736,11 +750,11 @@ func wizardGet(t *testing.T, handler http.Handler, cookie *http.Cookie, path str
 	return recorder.Result()
 }
 
-func TestInitializationWizardClientShowsPairingGuideAndRequestsShutdown(t *testing.T) {
+func TestInitializationWizardClientChoiceEntersJoinFlowWithoutShutdown(t *testing.T) {
 	initializer := &stubInitializer{}
-	shutdown := make(chan struct{}, 1)
+	var shutdowns atomic.Int32
 	handler, startup := newInitializationWizardForTest(t, initializer, func(config *Config) {
-		config.RequestShutdown = func(ShutdownReason) { shutdown <- struct{}{} }
+		config.RequestShutdown = func(ShutdownReason) { shutdowns.Add(1) }
 		config.Sleep = func(time.Duration) {}
 	})
 	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
@@ -750,42 +764,19 @@ func TestInitializationWizardClientShowsPairingGuideAndRequestsShutdown(t *testi
 
 	selected := wizardPost(t, handler, cookie, "/ui/init/role", hiddenInputValue(t, choice, "csrf_token"), url.Values{"role": {"client"}})
 	selected.Body.Close()
-	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/init/client" {
-		t.Fatalf("选客户端应进入配对指引页，状态码=%d 跳转=%q", selected.StatusCode, selected.Header.Get("Location"))
+	if selected.StatusCode != http.StatusSeeOther || selected.Header.Get("Location") != "/ui/join/" {
+		t.Fatalf("选加入中心机应进入加入页，状态码=%d 跳转=%q", selected.StatusCode, selected.Header.Get("Location"))
 	}
 
 	response := wizardGet(t, handler, cookie, "/ui/init/client")
-	body, err := io.ReadAll(response.Body)
 	response.Body.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if response.StatusCode != http.StatusOK {
-		t.Fatalf("客户端配对指引状态码=%d，页面：\n%s", response.StatusCode, body)
-	}
-	if declared := response.Header.Get("Content-Length"); declared == "" {
-		t.Fatalf("客户端配对指引应声明完整页面长度，页面：\n%s", body)
-	}
-	page := html.UnescapeString(string(body))
-	for _, want := range []string{
-		"sshmgr pair --instance <名字>",
-		"--url <权威端地址>：不使用自动发现，直接指定权威端地址。",
-		"--pin <证书公钥指纹>：校验权威端证书，防止连接被冒充。",
-		"--write-mcp <文件路径>：把配对生成的 MCP 配置文件另存到指定路径。",
-		"到权威端 Web UI 的配对页批准",
-		"本页不执行配对，也不会写入任何文件",
-	} {
-		if !strings.Contains(page, want) {
-			t.Fatalf("客户端配对指引应包含 %q：\n%s", want, page)
-		}
+	if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/ui/join/" {
+		t.Fatalf("旧客户端网址应跳转加入页，状态码=%d 跳转=%q", response.StatusCode, response.Header.Get("Location"))
 	}
 	if initializer.selectedRole != "" || initializer.initializedRole != "" {
-		t.Fatalf("客户端指引不得改写本机状态：选角色=%q 初始化=%q", initializer.selectedRole, initializer.initializedRole)
+		t.Fatalf("进入加入页不得改写本机状态：选角色=%q 初始化=%q", initializer.selectedRole, initializer.initializedRole)
 	}
-
-	select {
-	case <-shutdown:
-	case <-time.After(2 * time.Second):
-		t.Fatal("客户端配对指引完整返回后应触发 Web UI 退出")
+	if shutdowns.Load() != 0 {
+		t.Fatalf("进入加入页不应触发进程退出，实际 %d 次", shutdowns.Load())
 	}
 }

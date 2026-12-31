@@ -141,6 +141,11 @@ type pageData struct {
 	AssistantRotate                   *AssistantRotateView
 	AssistantRemove                   *AssistantRemoveView
 	AssistantResult                   *AssistantResultView
+	ClientAssistantNew                *ClientAssistantNewView
+	JoinFind                          *JoinFindView
+	JoinSearch                        *JoinSearchView
+	JoinStatus                        *JoinStatusView
+	ClientHome                        *ClientHomeView
 	AccessDeleteRefusal               *AccessProfileInUse
 	AccessGrant                       *AccessGrantView
 	AccessGrantNotice                 string
@@ -240,6 +245,7 @@ func (h *handler) writePage(w http.ResponseWriter, r *http.Request, status int, 
 	w.WriteHeader(status)
 	if err := parsed.full.ExecuteTemplate(w, "layout", data); err != nil {
 		// 写出头后无法再改状态码；模板执行失败时至少保留已写出的页面开头。
+		h.logError(r, "渲染页面模板", err)
 		return
 	}
 }
@@ -318,7 +324,7 @@ var pageFuncs = template.FuncMap{
 	},
 	"formatUnixTime":         formatUnixTime,
 	"sharesSMBPrerequisites": func() string { return sharesSMBPrerequisites },
-	"formatTime":             func(value time.Time) string { return value.Format("2006-01-02 15:04:05 Z07:00") },
+	"formatTime":             func(value time.Time) string { return value.Local().Format("2006-01-02 15:04:05") },
 	"formatConnectionTestCardTime": func(value time.Time) string {
 		return formatConnectionTestCardTime(value, time.Now())
 	},
@@ -326,7 +332,7 @@ var pageFuncs = template.FuncMap{
 		if value == nil {
 			return "-"
 		}
-		return value.Format("2006-01-02 15:04:05 Z07:00")
+		return value.Local().Format("2006-01-02 15:04:05")
 	},
 	"addOne":          func(v int) int { return v + 1 },
 	"credentialLabel": CredentialTypeLabel,

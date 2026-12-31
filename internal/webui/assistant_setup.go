@@ -17,6 +17,9 @@ type AssistantSetupRequest struct {
 	ToolName       string
 	ExecutablePath string
 	Token          string
+	// CommandArguments 是 sshmgr 的启动参数。空值保持单机版既有输出，
+	// 只使用 mcp；客户端传入 mcp --cache --instance <名称>。
+	CommandArguments []string
 	// ReplaceExisting 为真表示这是轮换后的重新生成；用户已经确认替换
 	// 自己的旧配置，允许先调用工具自己的移除命令。
 	ReplaceExisting bool
@@ -50,4 +53,11 @@ type AssistantSetupStore interface {
 	DetectTools() ([]AssistantTool, error)
 	Configure(request AssistantSetupRequest) (AssistantSetupResult, error)
 	ManualGuide(request AssistantSetupRequest) (AssistantManualGuide, error)
+}
+
+// ClientAssistantState records whether the joined computer has configured an
+// AI tool. The implementation stores a marker without any credential.
+type ClientAssistantState interface {
+	AssistantConfigured(instance string) (bool, error)
+	MarkAssistantConfigured(instance string) error
 }

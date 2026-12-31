@@ -234,9 +234,12 @@ func TestClientHomePageIsReadOnlyAndUsesClientAudit(t *testing.T) {
 	handler.ServeHTTP(recorder, request)
 	body := recorder.Body.String()
 	for _, want := range []string{
-		"<h1>状态总览</h1>",
-		`href="/ui/ops/client"`,
-		"客户端同步 · web-1",
+		"<h1>主页</h1>",
+		"已加入中心机",
+		"还差一步：连接 AI 助手",
+		"web-1",
+		"更新了本机数据 · web-1",
+		`href="/ui/assistants/new"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("客户端主页应包含 %q：\n%s", want, body)

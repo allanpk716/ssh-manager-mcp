@@ -644,7 +644,7 @@ func serverDetailSecretRows(detail *ServerDetailView) []serverDetailSecretRow {
 		row := serverDetailSecretRow{ServerDetailSecretChoice: choice}
 		if latest, ok := latestBySecret[choice.Name]; ok {
 			row.LatestDeliveryPath = latest.Path
-			row.LatestDeliveryAt = latest.WrittenAt.Format("2006-01-02")
+			row.LatestDeliveryAt = latest.WrittenAt.Local().Format("2006-01-02")
 		}
 		rows = append(rows, row)
 	}

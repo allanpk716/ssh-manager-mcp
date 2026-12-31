@@ -565,6 +565,10 @@
   margin-top: 12px;
 }
 
+.assistant-finish-form {
+  margin: 0;
+}
+
 .assistant-success .primary-button {
   justify-self: start;
 }

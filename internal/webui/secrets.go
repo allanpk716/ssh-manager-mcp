@@ -1074,5 +1074,5 @@ func formatUnixTime(value int64) string {
 	if value == 0 {
 		return "-"
 	}
-	return time.Unix(value, 0).Format("2006-01-02 15:04:05 Z07:00")
+	return time.Unix(value, 0).Local().Format("2006-01-02 15:04:05")
 }

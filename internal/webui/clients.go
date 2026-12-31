@@ -20,7 +20,7 @@ func LastPullText(lastPullAt time.Time) string {
 	if lastPullAt.IsZero() {
 		return "从未同步"
 	}
-	return lastPullAt.Format("2006-01-02 15:04:05")
+	return lastPullAt.Local().Format("2006-01-02 15:04:05")
 }
 
 // LastPullText 返回最后同步时间；从未同步过时明确显示「从未同步」。

@@ -111,7 +111,7 @@ func (s Store) Configure(request webui.AssistantSetupRequest) (webui.AssistantSe
 		return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "读取现有配置", output, request.Token, err)}, nil
 	}
 
-	if addOutput, addErr := s.execute(command, addArguments(request.ToolID, request.ExecutablePath, request.Token), environmentArguments(request.Token)); addErr != nil {
+	if addOutput, addErr := s.execute(command, addArguments(request), environmentArguments(request.Token)); addErr != nil {
 		return webui.AssistantSetupResult{Reason: commandFailureText(request.ToolName, "添加配置", addOutput, request.Token, addErr)}, nil
 	}
 	return webui.AssistantSetupResult{Configured: true}, nil
@@ -123,7 +123,7 @@ func (s Store) ManualGuide(request webui.AssistantSetupRequest) (webui.Assistant
 	guide := webui.AssistantManualGuide{
 		CommandName: "配置命令",
 		CommandNote: "在终端运行。它会调用所选工具自己的配置命令。",
-		JSON:        mcpJSON(request.ExecutablePath, request.Token),
+		JSON:        mcpJSON(request.ExecutablePath, request.Token, request.CommandArguments),
 		JSONNote:    "把 JSON 中 sshmgr 这一段放进工具的 MCP 服务器配置。",
 	}
 	switch request.ToolID {
@@ -159,21 +159,31 @@ func removeArguments(toolID string) []string {
 	return []string{"mcp", "remove", "sshmgr"}
 }
 
-func addArguments(toolID, executablePath, token string) []string {
+func addArguments(request webui.AssistantSetupRequest) []string {
 	arguments := []string{"mcp", "add", "sshmgr"}
-	if toolID == "claude-code" {
+	if request.ToolID == "claude-code" {
 		arguments = append(arguments, "-s", "user")
 	}
-	environment := environmentArguments(token)
+	environment := environmentArguments(request.Token)
 	for _, value := range environment {
-		if toolID == "claude-code" {
+		if request.ToolID == "claude-code" {
 			arguments = append(arguments, "-e", value)
 		} else {
 			arguments = append(arguments, "--env", value)
 		}
 	}
-	arguments = append(arguments, "--", executablePath, "mcp")
+	arguments = append(arguments, "--", request.ExecutablePath)
+	arguments = append(arguments, sshmgrArguments(request)...)
 	return arguments
+}
+
+// sshmgrArguments returns the sshmgr command arguments. An empty request
+// keeps the standalone output byte-for-byte identical.
+func sshmgrArguments(request webui.AssistantSetupRequest) []string {
+	if len(request.CommandArguments) == 0 {
+		return []string{"mcp"}
+	}
+	return append([]string(nil), request.CommandArguments...)
 }
 
 func environmentArguments(token string) []string {
@@ -318,7 +328,7 @@ func (s Store) displayAddCommand(request webui.AssistantSetupRequest) string {
 	if !ok {
 		return ""
 	}
-	return s.displayCommand(command, addArguments(request.ToolID, request.ExecutablePath, request.Token))
+	return s.displayCommand(command, addArguments(request))
 }
 
 func (s Store) displayCommand(command string, arguments []string) string {
@@ -396,7 +406,7 @@ func cursorConfigurationPath() string {
 	return filepath.Join(home, ".cursor", "mcp.json")
 }
 
-func mcpJSON(executablePath, token string) string {
+func mcpJSON(executablePath, token string, arguments []string) string {
 	type mcpServer struct {
 		Command string            `json:"command"`
 		Args    []string          `json:"args"`
@@ -416,11 +426,14 @@ func mcpJSON(executablePath, token string) string {
 	if executablePath == "" {
 		executablePath = "sshmgr"
 	}
+	if len(arguments) == 0 {
+		arguments = []string{"mcp"}
+	}
 	value := configuration{
 		McpServers: map[string]mcpServer{
 			"sshmgr": {
 				Command: executablePath,
-				Args:    []string{"mcp"},
+				Args:    arguments,
 				Env:     environment,
 			},
 		},

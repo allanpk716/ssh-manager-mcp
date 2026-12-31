@@ -59,6 +59,10 @@ var uiWizardInitializer webui.Initializer = machineInitializer{}
 // 不请求本机默认端口上的真实服务。
 var uiStandaloneInitializer webui.MachineInitializer = standaloneMachineInitializer{}
 
+// uiAssistantSetup 构造本机 AI 工具检测与自动配置实现；测试注入替身，
+// 不执行真实的外部 AI 工具命令。
+var uiAssistantSetup = func() webui.AssistantSetupStore { return assistantsetup.New() }
+
 // newUICmd 构造 `sshmgr ui` 命令：单机与客户端角色在本机回环地址的随机端口
 // 上按需启动 Web UI，命令退出即停止。
 func newUICmd() *cobra.Command {
@@ -117,6 +121,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		topologyProbe           webui.TopologyProbe
 		resolvedInstance        string
 		machineInit             webui.MachineInitializer
+		uiJoiner                webui.Joiner
 	)
 	initializing := false
 	uiShutdown := make(chan struct{})
@@ -170,7 +175,10 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 	case destination.Kind == machineinit.UIDestinationClientWebUI:
 		resolvedInstance, err = resolveClientCacheInstance(instance)
 		if err != nil {
-			return err
+			if !errors.Is(err, errAmbiguousClientCacheInstance) {
+				return err
+			}
+			resolvedInstance = ""
 		}
 		webRole = webui.RoleClient
 		servers = clientUIServerSource{}
@@ -186,6 +194,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		shareSource = webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor)
 		opsSource = webuiops.ClientPageStoreWithUpdates(
 			uiUpdateService(webui.RoleClient, resolvedInstance), uiClientPull)
+		uiJoiner = newClientUIJoiner(uiContext)
 	default:
 		// 中心机正式页面由系统服务提供；这里不另起回环监听。
 		if !snapshot.VaultOpenable {
@@ -250,10 +259,48 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		}
 		// 不解析符号链接：AI 工具配置要保留 owner 启动命令对应的稳定路径，
 		// 不应跟随临时版本目录。
-		config.AssistantSetup = assistantsetup.New()
+		config.AssistantSetup = uiAssistantSetup()
 		config.AssistantExecutablePath = executablePath
 		config.InitializationOperatingSystem = runtime.GOOS
 		config.InitializationExecutablePath = executablePath
+	}
+	if webRole == webui.RoleClient {
+		executablePath, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("读取 sshmgr 可执行文件绝对路径失败：%w", err)
+		}
+		config.AssistantSetup = uiAssistantSetup()
+		config.AssistantExecutablePath = executablePath
+		config.Joiner = uiJoiner
+		config.PairProjectTokenSource = clientUIPairTokenSource{}
+		config.ClientAssistantState = clientUIAssistantState{}
+	}
+	if initializing {
+		uiJoiner = newClientUIJoiner(uiContext)
+		config.Joiner = uiJoiner
+		clientConfig := &webui.Config{
+			Role:     webui.RoleClient,
+			Port:     port,
+			Servers:  clientUIServerSource{},
+			Secrets:  clientUISecretSource{},
+			Shares:   webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			Topology: webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			TopologyProbe: webuitopology.NewProbeRunner(webuitopology.ProbeRunnerDeps{
+				Topology: webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+				OpenStore: func(instance string) (*store.Store, func(), error) {
+					return openClientProbeStore(instance)
+				},
+				AllowRemoteOrigin: false,
+			}),
+			Ops:                     webuiops.ClientPageStoreWithUpdates(uiUpdateService(webui.RoleClient, ""), uiClientPull),
+			AssistantSetup:          uiAssistantSetup(),
+			AssistantExecutablePath: config.AssistantExecutablePath,
+			PairProjectTokenSource:  clientUIPairTokenSource{},
+			Joiner:                  uiJoiner,
+			ClientAssistantState:    clientUIAssistantState{},
+			VersionHint:             func() string { return "" },
+		}
+		config.InitializationClientConfig = clientConfig
 	}
 	if initializing {
 		config.InitializationOperatingSystem = runtime.GOOS

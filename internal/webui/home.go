@@ -2,9 +2,11 @@ package webui
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // HomeTask 是主页「待你处理」里的一张卡片。
@@ -32,6 +34,28 @@ type HomeStandaloneStep struct {
 	Example2    string
 }
 
+// ClientHomeView is the home page for a computer that joined a center machine.
+type ClientHomeView struct {
+	ComputerName          string
+	CenterAddress         string
+	CenterAddressDisplay  string
+	UpdatedText           string
+	NeedsRejoin           bool
+	RejoinTitle           string
+	RejoinDetail          string
+	SyncError             string
+	TechnicalDetail       string
+	NeedsAssistant        bool
+	NeedsAssistantTrial   bool
+	AssistantExample1     string
+	AssistantExample2     string
+	AssistantNoServerHint bool
+	Servers               []ServerListEntry
+	ServerCount           int
+	ServersAvailable      bool
+	RecentChanges         []HomeRecentChange
+}
+
 // homeView 是主页状态总览的展示数据。
 type homeView struct {
 	RoleLabel     string
@@ -52,6 +76,17 @@ type homeView struct {
 
 // handleHomePage 渲染权威端与回环模式共用的主页状态总览。
 func (h *handler) handleHomePage(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.Role == RoleClient {
+		view, err := h.buildClientHomeView(r)
+		if err != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "读取主页数据失败", "读取本机加入信息失败，请稍后重试。")
+			return
+		}
+		h.renderPage(w, r, http.StatusOK, "client-home.tmpl", pageData{
+			Title: "主页", ClientHome: view,
+		})
+		return
+	}
 	view, err := h.buildHomeView(r)
 	if err != nil {
 		h.renderError(w, r, http.StatusInternalServerError, "读取主页数据失败", "读取服务器、授权或审计数据失败，请稍后重试。")
@@ -62,6 +97,141 @@ func (h *handler) handleHomePage(w http.ResponseWriter, r *http.Request) {
 		title = "主页"
 	}
 	h.renderPage(w, r, http.StatusOK, "home.tmpl", pageData{Title: title, Home: view})
+}
+
+// buildClientHomeView keeps the client home usable even when the local
+// read-only copy is missing, expired, or quarantined: those cases show the
+// rejoin action instead of a generic error page.
+func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) {
+	instance := h.requestClientInstance(r)
+	view := &ClientHomeView{ComputerName: clientInstanceDisplay(instance)}
+	var status OpsClientStatus
+	if h.cfg.Ops == nil {
+		view.NeedsRejoin = true
+		view.RejoinTitle = "这台电脑还没有加入中心机。"
+		view.RejoinDetail = "请让管理员在中心机页面打开「电脑 → 让一台电脑加入」，然后回到这里重新加入。"
+	} else {
+		loaded, err := h.cfg.Ops.ClientStatus(instance)
+		if err == nil {
+			status = loaded
+		} else {
+			status = OpsClientStatus{Instance: instance, ReadError: err.Error()}
+		}
+		view.ComputerName = clientInstanceDisplay(status.Instance)
+		view.CenterAddress = status.AuthorityURL
+		view.CenterAddressDisplay = joinAddressHostAndPort(status.AuthorityURL)
+		view.UpdatedText = relativeTimeText(status.PulledAt, h.cfg.now())
+	}
+
+	servers, serverErr := h.cfg.Servers.ServerList(instance, false)
+	if serverErr != nil {
+		view.NeedsRejoin = true
+		view.RejoinTitle, view.RejoinDetail = clientRejoinText(serverErr)
+		view.TechnicalDetail = joinTechnicalDetail(serverErr)
+	} else {
+		view.Servers = servers
+		view.ServerCount = len(servers)
+		view.ServersAvailable = true
+	}
+	if status.ReadError != "" {
+		title, detail := clientRejoinText(errors.New(status.ReadError))
+		view.NeedsRejoin = true
+		view.RejoinTitle, view.RejoinDetail = title, detail
+		if view.TechnicalDetail == "" {
+			view.TechnicalDetail = plainClientErrorText(status.ReadError)
+		}
+	}
+	agentTried := false
+	if h.cfg.Ops != nil && h.caps.CanQueryClientAudit {
+		rows, auditErr := h.cfg.Ops.QueryClientAudit(instance, 20)
+		if auditErr == nil {
+			view.RecentChanges = homeRecentChangesForRole(h.cfg.Role, rows[:min(len(rows), 5)])
+			if title, detail, found := recentClientAuthorizationFailure(rows); found {
+				view.NeedsRejoin = true
+				view.RejoinTitle, view.RejoinDetail = title, detail
+			}
+			for _, row := range rows {
+				if row.Source == "agent" || row.ProjectName != "" {
+					agentTried = true
+					break
+				}
+			}
+		}
+	}
+	assistantConfigured := false
+	if h.cfg.ClientAssistantState != nil {
+		configured, err := h.cfg.ClientAssistantState.AssistantConfigured(instance)
+		if err != nil {
+			h.logError(r, "读取 AI 助手配置状态", err)
+		} else {
+			assistantConfigured = configured
+		}
+	}
+	if !agentTried && !assistantConfigured {
+		view.NeedsAssistant = true
+	} else if !agentTried {
+		view.NeedsAssistantTrial = true
+		view.AssistantExample1 = "列出我可以用的服务器"
+		if view.ServerCount > 0 {
+			view.AssistantExample2 = "看看 " + view.Servers[0].Name + " 的磁盘还剩多少"
+		} else {
+			view.AssistantNoServerHint = true
+		}
+	}
+	return view, nil
+}
+
+func recentClientAuthorizationFailure(rows []OpsAuditRow) (string, string, bool) {
+	for _, row := range rows {
+		if row.Action != "cache.pull" || row.Status == "ok" {
+			continue
+		}
+		message := strings.ToLower(row.Command)
+		switch {
+		case strings.Contains(message, "quarantined"), strings.Contains(message, "revoked"),
+			strings.Contains(message, "401"), strings.Contains(message, "device code"):
+			return "中心机已经不承认这台电脑了。", "请重新加入中心机；加入成功后会得到新的授权。", true
+		case strings.Contains(message, "403"), strings.Contains(message, "forbidden"):
+			return "中心机拒绝了这台电脑的访问。", "请重新加入中心机，或让管理员在「电脑」页检查这台电脑的授权。", true
+		case strings.Contains(message, "offline"), strings.Contains(message, "expired"):
+			return "这台电脑离线太久，本地数据已经不能用了。", "请重新加入中心机，然后马上更新一次。", true
+		}
+	}
+	return "", "", false
+}
+
+func clientRejoinText(err error) (string, string) {
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "quarantined"), strings.Contains(message, "revoked"),
+		strings.Contains(message, "401"), strings.Contains(message, "device code"):
+		return "中心机已经不承认这台电脑了。", "请重新加入中心机；加入成功后会得到新的授权。"
+	case strings.Contains(message, "403"), strings.Contains(message, "forbidden"):
+		return "中心机拒绝了这台电脑的访问。", "请重新加入中心机，或让管理员在「电脑」页检查这台电脑的授权。"
+	case strings.Contains(message, "offline"), strings.Contains(message, "expired"):
+		return "这台电脑离线太久，本地数据已经不能用了。", "请重新加入中心机，然后马上更新一次。"
+	case strings.Contains(message, "not exist"), strings.Contains(message, "missing"), strings.Contains(message, "不存在"):
+		return "本机找不到加入中心机时生成的文件。", "请重新加入中心机；如果仍失败，请让管理员检查中心机。"
+	default:
+		return "本机读取加入信息失败。", "请重新加入中心机；如果仍失败，请把技术细节发给管理员。"
+	}
+}
+
+func relativeTimeText(value time.Time, now time.Time) string {
+	if value.IsZero() {
+		return "还没有更新过"
+	}
+	duration := now.Sub(value)
+	switch {
+	case duration < time.Minute:
+		return "刚刚"
+	case duration < time.Hour:
+		return strconv.Itoa(int(duration.Minutes())) + " 分钟前"
+	case duration < 24*time.Hour:
+		return strconv.Itoa(int(duration.Hours())) + " 小时前"
+	default:
+		return strconv.Itoa(int(duration.Hours()/24)) + " 天前"
+	}
 }
 
 func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
@@ -301,11 +471,11 @@ var homeAuditActionNames = map[string]string{
 	"share-revoke":        "撤销共享存储",
 	"pair.approve":        "批准配对",
 	"pair.reject":         "拒绝配对",
-	"client.remove":       "移除客户端实例",
-	"client.sync":         "客户端同步",
-	"cache-token.add":     "添加客户端实例",
-	"cache-token.revoke":  "吊销客户端拉取凭据",
-	"cache-token.bind":    "绑定客户端实例",
+	"client.remove":       "移除了一台电脑",
+	"client.sync":         "更新了本机数据",
+	"cache-token.add":     "添加了一台电脑",
+	"cache-token.revoke":  "吊销了一台电脑的授权",
+	"cache-token.bind":    "绑定了一台电脑",
 	"admin.password_set":  "设置管理员口令",
 	"backup.create":       "创建备份",
 	"backup.verify":       "校验备份",
@@ -333,7 +503,7 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 			}
 		}
 		changes = append(changes, HomeRecentChange{
-			TimeText: row.TS.Format("2006-01-02 15:04:05"),
+			TimeText: row.TS.Local().Format("2006-01-02 15:04:05"),
 			Summary:  summary,
 		})
 	}
@@ -370,7 +540,7 @@ func standaloneHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 			summary += "（失败）"
 		}
 		changes = append(changes, HomeRecentChange{
-			TimeText: row.TS.Format("2006-01-02 15:04:05"),
+			TimeText: row.TS.Local().Format("2006-01-02 15:04:05"),
 			Summary:  summary,
 		})
 	}

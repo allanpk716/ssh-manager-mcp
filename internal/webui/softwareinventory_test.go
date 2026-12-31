@@ -174,7 +174,7 @@ func (s *stubSoftwareInventorySource) SetSoftwareInventorySudo(
 }
 
 func TestSoftwareInventoryRootShowsDeviceCardsFiltersAndSearch(t *testing.T) {
-	collectedAt := time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC)
+	collectedAt := time.Date(2026, 11, 20, 9, 30, 0, 0, time.Local)
 	source := &stubSoftwareInventorySource{
 		devices: []SoftwareInventoryDeviceSummary{{
 			Name: "工作站", SystemName: "Ubuntu", SystemVersion: "24.04.1 LTS",
@@ -494,7 +494,7 @@ func newSoftwareInventoryHandler(
 }
 
 func TestSoftwareInventoryDevicePageShowsSummaryGroupsAndAdvanced(t *testing.T) {
-	collectedAt := time.Date(2026, 11, 1, 10, 30, 0, 0, time.UTC)
+	collectedAt := time.Date(2026, 11, 1, 10, 30, 0, 0, time.Local)
 	failedAt := time.Date(2026, 11, 2, 11, 0, 0, 0, time.UTC)
 	source := &stubSoftwareInventorySource{device: &SoftwareInventoryDevice{
 		Name: "工作站",
