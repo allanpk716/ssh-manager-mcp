@@ -48,6 +48,15 @@ func ReadSnapshot() (StateSnapshot, error) {
 		snapshot.VaultOpenable = snapshot.VaultOpenErr == nil
 	}
 	if !snapshot.VaultOpenable {
+		// 读不了系统目录的普通用户仍可能正在运行中心机服务。只对明确标记
+		// 为中心机的机器探测默认管理页面端口；空机器不请求固定端口，避免
+		// 测试触碰开发机上的真实服务。
+		if snapshot.Role != nil && snapshot.Role.Role == roles.RoleServer {
+			snapshot.ServeWebUI = ServeWebUIState{
+				Port:    mcpserver.DefaultWebUIPort,
+				Running: loopbackHTTPSResponds(mcpserver.DefaultWebUIPort),
+			}
+		}
 		return snapshot, nil
 	}
 	st, err := vault.OpenStore(store.FileKeyProvider{})
@@ -77,6 +86,10 @@ func probeServeWebUI(st *store.Store) (ServeWebUIState, error) {
 		Addresses:         plan.Addresses,
 		NeedsManualListen: plan.NeedsManualListen,
 	}
-	state.Running = loopbackHTTPSResponds(port)
+	running, fingerprint := loopbackHTTPSIdentity(port)
+	state.Running = running
+	if state.Running {
+		state.Addresses = confirmedServeWebUIAddresses(port, fingerprint)
+	}
 	return state, nil
 }

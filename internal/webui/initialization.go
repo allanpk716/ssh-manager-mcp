@@ -75,16 +75,20 @@ type InitializationWriteSource struct {
 
 // ServeWebUIProbe 是 serve 独立 Web UI 的运行探测结果。
 type ServeWebUIProbe struct {
-	Port              int
-	Addresses         []string
+	Port      int
+	Addresses []string
+	// AddressesKnown 表示地址列表是否来自可读取的监听设置。普通用户只能
+	// 探测地址时为 false，页面不能据此断言管理页面只允许本机打开。
+	AddressesKnown    bool
 	NeedsManualListen bool
 	Running           bool
 }
 
 // InitializationCompletion 是权威端向导完成时交给命令行适配器的地址结果。
 type InitializationCompletion struct {
-	Port      int
-	Addresses []string
+	Port           int
+	Addresses      []string
+	AddressesKnown bool
 }
 
 // ShutdownReason 说明触发优雅关闭的页面。命令行适配器按它决定退出前要打印
@@ -111,46 +115,6 @@ type InitializationStepView struct {
 	Label   string
 	Current bool
 	Done    bool
-}
-
-// initializationServerStep 是权威端向导页面里的当前步骤；页面标题与步骤条
-// 状态由它推导，不比较标题文字。
-type initializationServerStep int
-
-const (
-	initializationServerStepCreateVault initializationServerStep = iota
-	initializationServerStepSetAdminPassword
-	initializationServerStepInstallServe
-	initializationServerStepComplete
-)
-
-// title 返回该步骤的页面标题。
-func (step initializationServerStep) title() string {
-	switch step {
-	case initializationServerStepCreateVault:
-		return "建 vault"
-	case initializationServerStepSetAdminPassword:
-		return "设置管理员口令"
-	case initializationServerStepInstallServe:
-		return "安装 serve"
-	default:
-		return "初始化完成"
-	}
-}
-
-// views 返回三步步骤条；完成步骤把三步全部标记为已完成。
-func (step initializationServerStep) views() []InitializationStepView {
-	labels := []string{"建 vault", "设置管理员口令", "安装 serve"}
-	views := make([]InitializationStepView, 0, len(labels))
-	currentIndex := int(step)
-	for index, label := range labels {
-		views = append(views, InitializationStepView{
-			Label:   label,
-			Current: index == currentIndex,
-			Done:    step == initializationServerStepComplete || index < currentIndex,
-		})
-	}
-	return views
 }
 
 // InitializationErrorView 把错误说明与建议命令拆开：命令由模板用 code 元素
@@ -254,11 +218,11 @@ func NewInitializationWizard(cfg Config, initializer Initializer) (http.Handler,
 		h.mux.HandleFunc("/ui/init/standalone/create", h.requireSession(destination.handleStandaloneCreate))
 		h.mux.HandleFunc("/ui/init/standalone/finish", h.requireSession(destination.handleStandaloneFinish))
 		h.mux.HandleFunc("/ui/init/server", h.requireSession(destination.handleServerEntry))
-		h.mux.HandleFunc("/ui/init/server/vault", h.requireSession(destination.handleServerVault))
-		h.mux.HandleFunc("/ui/init/server/vault/create", h.requireSession(destination.handleServerVaultCreate))
-		h.mux.HandleFunc("/ui/init/server/password", h.requireSession(destination.handleServerPassword))
-		h.mux.HandleFunc("/ui/init/server/password/set", h.requireSession(destination.handleServerPasswordSet))
-		h.mux.HandleFunc("/ui/init/server/install", h.requireSession(destination.handleServerInstall))
+		h.mux.HandleFunc("/ui/init/server/vault", h.requireSession(destination.handleServerLegacyRedirect))
+		h.mux.HandleFunc("/ui/init/server/vault/create", h.requireSession(destination.handleServerLegacyRedirect))
+		h.mux.HandleFunc("/ui/init/server/password", h.requireSession(destination.handleServerLegacyRedirect))
+		h.mux.HandleFunc("/ui/init/server/password/set", h.requireSession(destination.handleServerLegacyRedirect))
+		h.mux.HandleFunc("/ui/init/server/install", h.requireSession(destination.handleServerLegacyRedirect))
 		h.mux.HandleFunc("/ui/init/server/probe", h.requireSession(destination.handleServerProbe))
 		h.mux.HandleFunc("/ui/init/server/finish", h.requireSession(destination.handleServerFinish))
 		h.mux.HandleFunc("/ui/init/client", h.requireSession(destination.handleClientPairingGuide))
@@ -315,12 +279,12 @@ func (w *initializationWizard) handleRoleChoice(response http.ResponseWriter, re
 	role := InitializationRole(request.PostFormValue("role"))
 	switch role {
 	case InitializationRoleStandalone, InitializationRoleServer:
-		if err := w.initializer.SelectRoleWithoutVault(role); err != nil {
-			data.InitializationError = initializationErrorWithAdvice(err)
-			w.render(response, request, http.StatusBadRequest, "initialization-role-choice.tmpl", data)
-			return
-		}
 		if role == InitializationRoleStandalone {
+			if err := w.initializer.SelectRoleWithoutVault(role); err != nil {
+				data.InitializationError = initializationErrorWithAdvice(err)
+				w.render(response, request, http.StatusBadRequest, "initialization-role-choice.tmpl", data)
+				return
+			}
 			result, err := w.initializer.Initialize(InitializationRoleStandalone)
 			if err != nil {
 				data.InitializationError = initializationErrorWithAdvice(err)
@@ -332,7 +296,7 @@ func (w *initializationWizard) handleRoleChoice(response http.ResponseWriter, re
 			})
 			return
 		}
-		http.Redirect(response, request, "/ui/init/server/vault", http.StatusSeeOther)
+		http.Redirect(response, request, "/ui/init/server", http.StatusSeeOther)
 	case InitializationRoleClient:
 		http.Redirect(response, request, "/ui/init/client", http.StatusSeeOther)
 	default:
@@ -396,137 +360,29 @@ func (w *initializationWizard) handleStandaloneFinish(response http.ResponseWrit
 }
 
 func (w *initializationWizard) handleServerEntry(response http.ResponseWriter, request *http.Request) {
-	http.Redirect(response, request, "/ui/init/server/vault", http.StatusSeeOther)
+	if request.Method != http.MethodGet && request.Method != http.MethodHead {
+		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "中心机安装页只接受 GET 请求。")
+		return
+	}
+	data := pageData{Title: "把这台电脑设为中心机"}
+	notice, command := initializationSetupCommand(
+		w.wizard.cfg.InitializationOperatingSystem,
+		w.wizard.cfg.InitializationExecutablePath,
+	)
+	data.InitializationInstallNotice = notice
+	data.InitializationInstallCommand = command
+	w.render(response, request, http.StatusOK, "initialization-server-setup.tmpl", data)
 }
 
 func (w *initializationWizard) serverEntryPath() string {
-	switch w.entryStep {
-	case InitializationStepSetAdminPassword:
-		return "/ui/init/server/password"
-	case InitializationStepInstallServe:
-		return "/ui/init/server/install"
-	default:
-		return "/ui/init/server/vault"
-	}
+	return "/ui/init/server"
 }
 
-func (w *initializationWizard) handleServerVault(response http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodGet && request.Method != http.MethodHead {
-		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "建 vault 步骤只接受 GET 请求。")
-		return
-	}
-	w.render(response, request, http.StatusOK, "initialization-server-vault.tmpl", w.serverPageData(initializationServerStepCreateVault))
+func (w *initializationWizard) handleServerLegacyRedirect(response http.ResponseWriter, request *http.Request) {
+	http.Redirect(response, request, "/ui/init/server", http.StatusSeeOther)
 }
 
-func (w *initializationWizard) handleServerVaultCreate(response http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodPost {
-		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "创建 vault 只接受提交表单。")
-		return
-	}
-	running, err := w.serveRunning()
-	if err != nil {
-		data := w.serverPageData(initializationServerStepCreateVault)
-		data.InitializationError = initializationErrorWithAdvice(err)
-		w.render(response, request, http.StatusInternalServerError, "initialization-server-vault.tmpl", data)
-		return
-	}
-	if running {
-		w.renderServeAlreadyRunning(response, request, "initialization-server-vault.tmpl", initializationServerStepCreateVault)
-		return
-	}
-	if _, err := w.initializer.Initialize(InitializationRoleServer); err != nil {
-		data := w.serverPageData(initializationServerStepCreateVault)
-		data.InitializationError = initializationErrorWithAdvice(err)
-		w.render(response, request, http.StatusInternalServerError, "initialization-server-vault.tmpl", data)
-		return
-	}
-	http.Redirect(response, request, "/ui/init/server/password", http.StatusSeeOther)
-}
-
-func (w *initializationWizard) handleServerPassword(response http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodGet && request.Method != http.MethodHead {
-		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "设置管理员口令页只接受 GET 请求。")
-		return
-	}
-	w.render(response, request, http.StatusOK, "initialization-server-password.tmpl", w.serverPageData(initializationServerStepSetAdminPassword))
-}
-
-func (w *initializationWizard) handleServerPasswordSet(response http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodPost {
-		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "设置管理员口令只接受提交表单。")
-		return
-	}
-	password := []byte(request.PostFormValue("password"))
-	confirmation := []byte(request.PostFormValue("password_confirm"))
-	data := w.serverPageData(initializationServerStepSetAdminPassword)
-	running, err := w.serveRunning()
-	if err != nil {
-		data.InitializationError = initializationErrorWithAdvice(err)
-		w.render(response, request, http.StatusInternalServerError, "initialization-server-password.tmpl", data)
-		return
-	}
-	if running {
-		w.renderServeAlreadyRunning(response, request, "initialization-server-password.tmpl", initializationServerStepSetAdminPassword)
-		return
-	}
-	if err := w.initializer.ValidateAdminPassword(password, confirmation); err != nil {
-		data.InitializationError = initializationPlainError(err.Error() + "。")
-		w.render(response, request, http.StatusBadRequest, "initialization-server-password.tmpl", data)
-		return
-	}
-	if _, err := w.initializer.SetAdminPassword(password, confirmation, InitializationWriteSource{
-		RemoteAddress: remoteIP(request),
-	}); err != nil {
-		data.InitializationError = initializationErrorWithAdvice(err)
-		w.render(response, request, http.StatusInternalServerError, "initialization-server-password.tmpl", data)
-		return
-	}
-	http.Redirect(response, request, "/ui/init/server/install", http.StatusSeeOther)
-}
-
-func (w *initializationWizard) serveRunning() (bool, error) {
-	probe, err := w.initializer.ProbeServeWebUI()
-	if err != nil {
-		return false, err
-	}
-	return probe.Running, nil
-}
-
-func (w *initializationWizard) renderServeAlreadyRunning(response http.ResponseWriter, request *http.Request, page string, step initializationServerStep) {
-	data := w.serverPageData(step)
-	data.InitializationError = &InitializationErrorView{
-		Lead:    "serve 已在运行，请到正式 Web UI 操作，或用",
-		Command: "sshmgr serve admin set",
-		Tail:    "。",
-	}
-	w.render(response, request, http.StatusConflict, page, data)
-}
-
-func (w *initializationWizard) handleServerInstall(response http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodGet && request.Method != http.MethodHead {
-		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "安装 serve 步骤只接受 GET 请求。")
-		return
-	}
-	w.render(response, request, http.StatusOK, "initialization-server-install.tmpl", w.serverPageData(initializationServerStepInstallServe))
-}
-
-func (w *initializationWizard) serverPageData(step initializationServerStep) pageData {
-	data := pageData{
-		Title:               step.title(),
-		InitializationSteps: step.views(),
-	}
-	if step == initializationServerStepInstallServe {
-		notice, command := initializationInstallCommand(
-			w.wizard.cfg.InitializationOperatingSystem,
-			w.wizard.cfg.InitializationExecutablePath,
-		)
-		data.InitializationInstallNotice = notice
-		data.InitializationInstallCommand = command
-	}
-	return data
-}
-
-func initializationInstallCommand(operatingSystem, executablePath string) (string, string) {
+func initializationSetupCommand(operatingSystem, executablePath string) (string, string) {
 	if operatingSystem == "" {
 		operatingSystem = runtime.GOOS
 	}
@@ -539,15 +395,15 @@ func initializationInstallCommand(operatingSystem, executablePath string) (strin
 	}
 	if operatingSystem == "windows" {
 		quotedPath := strings.ReplaceAll(executablePath, `"`, `\"`)
-		return "在管理员 PowerShell 中运行", `& "` + quotedPath + `" serve install --addr 0.0.0.0:7878`
+		return "先打开管理员终端：右键开始菜单，选择「终端（管理员）」。然后粘贴这条命令", `& "` + quotedPath + `" serve setup`
 	}
 	quotedPath := "'" + strings.ReplaceAll(executablePath, "'", `'\''`) + "'"
-	return "需要管理员权限", "sudo " + quotedPath + " serve install --addr 0.0.0.0:7878"
+	return "在终端里粘贴这条命令并按回车。需要输入这台电脑的开机密码", "sudo " + quotedPath + " serve setup"
 }
 
 func (w *initializationWizard) handleServerProbe(response http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
-		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "serve 探测只接受 GET 请求。")
+		w.wizard.renderError(response, request, http.StatusMethodNotAllowed, "方法不允许", "安装检查只接受 GET 请求。")
 		return
 	}
 	probe, err := w.initializer.ProbeServeWebUI()
@@ -574,19 +430,22 @@ func (w *initializationWizard) handleServerFinish(response http.ResponseWriter, 
 	}
 	probe, err := w.initializer.ProbeServeWebUI()
 	if err != nil {
-		w.wizard.renderError(response, request, http.StatusServiceUnavailable, "探测 serve 失败", "探测 serve 的独立 Web UI 失败，请稍后重试。")
+		w.wizard.renderError(response, request, http.StatusServiceUnavailable, "安装检查失败", "检查中心机是否已经装好失败，请稍后重试。")
 		return
 	}
 	if !probe.Running {
-		http.Redirect(response, request, "/ui/init/server/install", http.StatusSeeOther)
+		http.Redirect(response, request, "/ui/init/server", http.StatusSeeOther)
 		return
 	}
 	addresses := orderedServeAddresses(probe.Addresses)
-	data := w.serverPageData(initializationServerStepComplete)
+	if len(addresses) == 0 {
+		addresses = []string{"127.0.0.1"}
+	}
+	data := pageData{Title: "中心机安装完成"}
 	for _, address := range addresses {
 		data.InitializationServeAddresses = append(data.InitializationServeAddresses, InitializationServeAddressView{
 			URL:       "https://" + net.JoinHostPort(address, strconv.Itoa(probe.Port)) + "/ui/",
-			LocalOnly: net.ParseIP(address).IsLoopback(),
+			LocalOnly: probe.AddressesKnown && net.ParseIP(address).IsLoopback(),
 		})
 	}
 	data.InitializationNeedsManualListen = probe.NeedsManualListen
@@ -602,7 +461,9 @@ func (w *initializationWizard) handleServerFinish(response http.ResponseWriter, 
 	w.scheduleShutdown(func() {
 		w.sleep(initializationServerShutdownDelay)
 		if complete := w.wizard.cfg.InitializationComplete; complete != nil {
-			complete(InitializationCompletion{Port: probe.Port, Addresses: addresses})
+			complete(InitializationCompletion{
+				Port: probe.Port, Addresses: addresses, AddressesKnown: probe.AddressesKnown,
+			})
 		}
 		if shutdown := w.wizard.cfg.RequestShutdown; shutdown != nil {
 			shutdown(ShutdownReasonServerFinish)
@@ -629,7 +490,7 @@ func (w *initializationWizard) sleep(duration time.Duration) {
 }
 
 func (w *initializationWizard) writeCompleteServerFinishPage(response http.ResponseWriter, request *http.Request, data pageData) bool {
-	data.Title = "权威端初始化完成"
+	data.Title = "中心机安装完成"
 	data.Assets = w.wizard.assets
 	data.Caps = w.wizard.caps
 	if session := w.wizard.currentSession(request); session != nil {

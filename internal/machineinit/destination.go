@@ -46,6 +46,9 @@ type UIDestination struct {
 // DecideUIDestination 是纯函数：只根据本机状态快照决定 `sshmgr ui` 走哪条
 // 路，不读文件、不探测端口、不改动状态。
 func DecideUIDestination(snapshot StateSnapshot) (UIDestination, error) {
+	if snapshot.Role != nil && snapshot.Role.Role == roles.RoleServer && snapshot.ServeWebUI.Running {
+		return UIDestination{Kind: UIDestinationAuthorityStatus}, nil
+	}
 	if snapshot.VaultExists && !snapshot.VaultOpenable {
 		return UIDestination{}, fmt.Errorf(
 			"本机 vault 存在但锁定或不可读：%w — 钥匙问题先运行 `sshmgr unlock`；权限或数据库打开失败则运行 `sshmgr doctor` 查 store 边车检查（不会降级为 client 模式）",

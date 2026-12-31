@@ -106,9 +106,16 @@ func oldVaultDir(from string) (string, error) {
 // runMigratePath relocates a file-type vault from the old location to the
 // program-fixed path with an N/N self-check. See spec §5.3.
 func runMigratePath(w io.Writer, opts migratePathOpts) error {
+	_, err := migrateVault(w, opts)
+	return err
+}
+
+// migrateVault 是迁移核心，返回成功搬入的服务器数量。命令行输出保持原有
+// 文案；`serve setup` 传入丢弃输出的写入器，只使用数量与错误。
+func migrateVault(w io.Writer, opts migratePathOpts) (int, error) {
 	oldDir, err := oldVaultDir(opts.From)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	oldStore := filepath.Join(oldDir, paths.StoreFilename)
 	oldMK := filepath.Join(oldDir, paths.MasterKeyFilename)
@@ -117,39 +124,39 @@ func runMigratePath(w io.Writer, opts migratePathOpts) error {
 	// SSHMGR_FILEKEY_PATH for test/migrate; defaults to the fixed path).
 	newStore, err := paths.StorePath()
 	if err != nil {
-		return fmt.Errorf("resolve new store path: %w", err)
+		return 0, fmt.Errorf("resolve new store path: %w", err)
 	}
 	newMK, err := paths.MasterKeyPath()
 	if err != nil {
-		return fmt.Errorf("resolve new master key path: %w", err)
+		return 0, fmt.Errorf("resolve new master key path: %w", err)
 	}
 
 	// Refuse same-location migration — nothing to do, and the delete step would
 	// destroy the very vault we just "migrated".
 	if samePath(oldStore, newStore) {
 		fmt.Fprintf(w, "old and new store paths are the same (%q); nothing to migrate\n", newStore)
-		return nil
+		return 0, nil
 	}
 
 	// --- detect: is there an old vault at all? ---
 	oldStoreExists, err := fileExists(oldStore)
 	if err != nil {
-		return fmt.Errorf("stat old store %q: %w", oldStore, err)
+		return 0, fmt.Errorf("stat old store %q: %w", oldStore, err)
 	}
 	oldMKExists, err := fileExists(oldMK)
 	if err != nil {
-		return fmt.Errorf("stat old master key %q: %w", oldMK, err)
+		return 0, fmt.Errorf("stat old master key %q: %w", oldMK, err)
 	}
 	if !oldStoreExists && !oldMKExists {
 		// No source vault — nothing to migrate. Idempotent no-op (re-running
 		// after a successful migrate lands here cleanly).
 		fmt.Fprintf(w, "no old vault found at %q; nothing to migrate\n", oldDir)
-		return nil
+		return 0, nil
 	}
 	if !oldStoreExists && oldMKExists {
 		// Orphan master key with no store — nothing meaningful to migrate.
 		// Tell the user rather than silently copying a useless key file.
-		return fmt.Errorf("found master.key.plain at %q but no store.db at %q; nothing to migrate (remove the orphan key by hand if stale)", oldMK, oldStore)
+		return 0, fmt.Errorf("found master.key.plain at %q but no store.db at %q; nothing to migrate (remove the orphan key by hand if stale)", oldMK, oldStore)
 	}
 
 	// --- read old master key as a FILE (no DPAPI / no keyring). ---
@@ -164,21 +171,21 @@ func runMigratePath(w io.Writer, opts migratePathOpts) error {
 		// for a directory standing in for a blob, EACCES, …) is the same "not a
 		// readable file backend" shape. Either way, guide the user to run
 		// export + import in a session where the old backend IS readable.
-		return errors.New(GuidanceUnreadableBackendMsg(oldMK))
+		return 0, errors.New(GuidanceUnreadableBackendMsg(oldMK))
 	}
 	if !store.ValidMasterKeyLen(mk) {
 		// Key file exists and is readable but is the wrong length (not a 32-byte
 		// FileKeyProvider key) — likely a DPAPI/keyring blob written to that path
 		// by a legacy build. Treat as unreadable backend: we can't use it as a
 		// FileKeyProvider key, and we MUST NOT feed a blob to store.Open.
-		return errors.New(GuidanceUnreadableBackendMsg(oldMK))
+		return 0, errors.New(GuidanceUnreadableBackendMsg(oldMK))
 	}
 
 	// --- guard the destination: never clobber a populated new vault. ---
 	if populated, err := storeHasServers(newStore, mk); err != nil {
-		return fmt.Errorf("probe new vault at %q: %w", newStore, err)
+		return 0, fmt.Errorf("probe new vault at %q: %w", newStore, err)
 	} else if populated {
-		return fmt.Errorf("new vault at %q already has servers; refusing to clobber (delete it first if you want to re-migrate)", newStore)
+		return 0, fmt.Errorf("new vault at %q already has servers; refusing to clobber (delete it first if you want to re-migrate)", newStore)
 	}
 
 	// --- N before: count servers in the old store. ---
@@ -190,7 +197,7 @@ func runMigratePath(w io.Writer, opts migratePathOpts) error {
 	if err != nil {
 		// store.db exists but won't open under the file key — same shape as the
 		// unreadable backend; the key is wrong / the blob isn't a file key.
-		return fmt.Errorf("%s (open old store: %v)", GuidanceUnreadableBackendMsg(oldMK), err)
+		return 0, fmt.Errorf("%s (open old store: %v)", GuidanceUnreadableBackendMsg(oldMK), err)
 	}
 
 	// --- relocate: copy master.key + store.db to the new location. ---
@@ -198,10 +205,10 @@ func runMigratePath(w io.Writer, opts migratePathOpts) error {
 	// (T6) is applied on Windows — a migrate is exactly the moment you want the
 	// new file's ACL hardened, not a stale inherited DACL.
 	if err := os.MkdirAll(filepath.Dir(newMK), 0o700); err != nil {
-		return fmt.Errorf("mkdir new master key dir: %w", err)
+		return 0, fmt.Errorf("mkdir new master key dir: %w", err)
 	}
 	if err := (store.FileKeyProvider{Path: newMK}).Set(mk); err != nil {
-		return fmt.Errorf("write new master key: %w", err)
+		return 0, fmt.Errorf("write new master key: %w", err)
 	}
 	// Clear any stale WAL/SHM sidecars at the destination BEFORE copying the
 	// main store file. A leftover -wal/-shm from a previous run could make the
@@ -211,7 +218,7 @@ func runMigratePath(w io.Writer, opts migratePathOpts) error {
 	_ = os.Remove(newStore + "-wal")
 	_ = os.Remove(newStore + "-shm")
 	if err := copyFile(oldStore, newStore, 0o600); err != nil {
-		return fmt.Errorf("copy store.db: %w", err)
+		return 0, fmt.Errorf("copy store.db: %w", err)
 	}
 	fmt.Fprintf(w, "copied vault: %s -> %s\n", oldDir, filepath.Dir(newStore))
 
@@ -228,7 +235,7 @@ func runMigratePath(w io.Writer, opts migratePathOpts) error {
 		_ = os.Remove(newStore + "-wal")
 		_ = os.Remove(newStore + "-shm")
 		_ = (store.FileKeyProvider{Path: newMK}).Delete()
-		return fmt.Errorf("N/N self-check FAILED (new vault rolled back; old vault untouched): %w", err)
+		return 0, fmt.Errorf("N/N self-check FAILED (new vault rolled back; old vault untouched): %w", err)
 	}
 	fmt.Fprintf(w, "self-check: %d/%d servers decrypt OK\n", oldCount, oldCount)
 
@@ -247,7 +254,7 @@ func runMigratePath(w io.Writer, opts migratePathOpts) error {
 	}
 
 	fmt.Fprintf(w, "migration complete: %d servers relocated to %s\n", oldCount, newStore)
-	return nil
+	return oldCount, nil
 }
 
 // GuidanceUnreadableBackendMsg returns the user-facing guidance string for an

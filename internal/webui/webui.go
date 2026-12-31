@@ -169,8 +169,8 @@ type Config struct {
 	TopologyProbe TopologyProbe
 	Access        AccessStore
 	Ops           OpsStore
-	// MachineInit 是单机升级为权威端时调用的初始化模块适配器。适配器内部
-	// 调用 machineinit.Initialize 并把权威端作为目标角色；本包不写 role.json。
+	// MachineInit 是单机页面探测中心机服务的适配器。页面不写角色文件，
+	// 也不创建数据；安装动作统一交给 `serve setup` 命令。
 	MachineInit MachineInitializer
 	// AssistantSetup 检测本机 AI 工具并代为调用这些工具自己的配置命令。
 	// 实现放在 assistantsetup 包；Web UI 包只依赖这个窄接口，不直接执行命令。
@@ -536,6 +536,8 @@ type handler struct {
 	sessions     map[string]*session
 	allowedHosts map[string]struct{}
 	mux          *http.ServeMux
+	// opsUpgradeShutdownOnce 确保共用服务器完成页最多触发一次进程退出。
+	opsUpgradeShutdownOnce sync.Once
 }
 
 const (

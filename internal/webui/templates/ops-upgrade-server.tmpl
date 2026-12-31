@@ -1,22 +1,24 @@
 {{define "content"}}
-<section class="ops-upgrade-server">
-<h1>升级为权威端</h1>
-{{if .OpsUpgradeServerError}}
-<div class="notice notice-error"><p>{{.OpsUpgradeServerError.Lead}}{{if .OpsUpgradeServerError.Command}} <code>{{.OpsUpgradeServerError.Command}}</code>{{end}}{{.OpsUpgradeServerError.Tail}}</p></div>
-{{end}}
-{{if .OpsUpgradeServerSuccess}}
-<div class="notice notice-success">
-<p>本机已升级为权威端。已有服务器、Profile、MCP 访问令牌与机密项保持不变。</p>
-<p><code>sshmgr ui</code> 即将退出，再次运行它进入权威端初始化向导。</p>
-</div>
-{{else}}
-<p>升级会把本机从单机改为权威端。已有服务器、Profile、MCP 访问令牌与机密项保持不变，vault 数据不迁移也不清空。</p>
-<p>升级后还需要设置管理员口令、提权安装 serve；正式 Web UI 改由 serve 提供。</p>
-<form class="confirm-form" method="post" action="/ui/ops/upgrade-server/confirm">
-<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<label class="confirm-choice"><input type="checkbox" name="confirm" value="1" required>我确认现在把本机升级为权威端</label>
-<button type="submit">确认升级为权威端</button>
-</form>
-{{end}}
+{{if .InitializationServeAddresses}}
+<section class="server-setup-page ops-upgrade-server">
+<h1>已经可以多台电脑共用</h1>
+<p>中心机已经装好，原有服务器都会保留。</p>
+<a class="primary-action" href="{{(index .InitializationServeAddresses 0).URL}}">打开管理页面</a>
+<p>第一次打开时，浏览器会提示「连接不是私密连接」。这是正常的：中心机用的是自己生成的证书。点「高级」，再点「继续前往」。</p>
+{{if .InitializationNeedsManualListen}}<p>没有找到可以给其他电脑访问的地址。现在只能在这台电脑上打开管理页面。</p>{{end}}
+<p>这个窗口稍后会自动关闭。以后从管理页面继续。</p>
 </section>
+{{else}}
+<section class="server-setup-page ops-upgrade-server">
+<h1>让多台电脑共用这份服务器</h1>
+<p class="server-setup-intro">这台电脑会成为中心机。它要一直开着，其他电脑才能共用这些服务器。</p>
+<p>{{.InitializationInstallNotice}}。</p>
+<p><code id="ops-upgrade-server-command">{{.InitializationInstallCommand}}</code></p>
+<button type="button" class="copy-button" data-copy-target="ops-upgrade-server-command">复制命令</button>
+<div id="ops-upgrade-server-probe" hx-get="/ui/ops/upgrade-server/probe" hx-trigger="every 2s" hx-swap="outerHTML">
+<p class="server-setup-waiting">正在等待安装完成…</p>
+<p class="server-setup-note">本页每 2 秒自动检查一次。命令运行完成后，这里会自动跳到下一步。</p>
+</div>
+</section>
+{{end}}
 {{end}}
