@@ -102,6 +102,8 @@ sshmgr serve --addr 0.0.0.0:7878
 
 > ⚠️ **客户端不带指纹 = 默认拒连（hard-fail）**：`cache pull` 在没拿到指纹（env / `--pin` / token 内嵌三处都没有）时，**默认拒绝拉取**（不再静默明文）——明文是 fail-open 隐患，已改为默认安全。pair 侧同理且更紧：`--url` 直连又不带 `--pin` 时**默认拒绝**（需显式 `--allow-tofu`，见 threat-model R12）。若确需明文（连旧明文 serve 调试），显式加 `--allow-plaintext` opt-in。详见下「离线只读缓存」节。
 
+> **新装推荐一条命令**：`sudo sshmgr serve setup`（Windows 在管理员终端里运行，不加 `sudo`）一次完成建 vault、设管理密码、决定管理页面开放范围、注册并启动系统服务，可以重复运行；图文步骤见 [quickstart-multi-machine.md](./quickstart-multi-machine.md)。下面的分步做法用于自定义证书、排查问题等场景。
+
 **让它常驻 + 开机自启**（serve 是个长驻进程，别在前台手跑就完事）：
 
 - **Windows / Linux / macOS**：跑 `sshmgr serve install`——程序用 [`github.com/kardianos/service`](https://github.com/kardianos/service) 自己注册系统服务（Win=Windows Service、Linux=systemd unit、macOS=launchd plist），三平台一条命令，无需手写 XML / unit / plist。详见下面「`serve install` 三平台一条龙」小节。进阶用户若偏好第三方包（NSSM / 手写 systemd / 手写 launchd），见 [getting-started 的第三方服务包小节](./getting-started.md#第三方服务包可选给不想用内置-install-的进阶用户)。
@@ -180,7 +182,7 @@ sshmgr pair --instance laptop
 # → 产物 pair.laptop.mcp.json（含真值 project token，0600）
 ```
 
-> 指引页面：工作机 `sshmgr ui` 初始化向导选「客户端」会显示 `sshmgr pair` 的命令写法与「到权威端 Web UI 的配对页批准」——页面只展示指引，配对仍在终端执行（见[配对入网节](#配对入网sshmgr-pairplan-42)）。
+> 不想用终端：工作机运行 `sshmgr ui`，选「加入已有的中心机」，搜索、申请、核对数字、写好 AI 工具配置都在页面里完成。
 
 把产物里的片段抄进该机的 `.mcp.json`（或 pair 时用 `--write-mcp <path>` 直接落位）：
 
