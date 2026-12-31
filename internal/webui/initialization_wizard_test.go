@@ -181,6 +181,9 @@ func TestInitializationWizardChoosesStandaloneAndSwitchesToFormalPage(t *testing
 	if strings.Contains(choice, `aria-label="一级导航"`) {
 		t.Fatalf("初始化向导未完成时不应显示一级导航：\n%s", choice)
 	}
+	if strings.Count(choice, `class="initialization-multi-form"`) != 2 {
+		t.Fatalf("「几台电脑一起用」的两个按钮表单应使用去边框的专用类：\n%s", choice)
+	}
 
 	selected := wizardPost(t, handler, cookie, "/ui/init/role", hiddenInputValue(t, choice, "csrf_token"), url.Values{"role": {"standalone"}})
 	selectedBody, _ := io.ReadAll(selected.Body)

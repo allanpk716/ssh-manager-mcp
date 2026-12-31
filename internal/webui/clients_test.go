@@ -25,7 +25,7 @@ func TestAuthorityClientListShowsInstancesAndPairingCard(t *testing.T) {
 	}
 	for _, want := range []string{
 		"<h1>电脑</h1>", "已经加入这台中心机的电脑。每台电脑只能用你勾选的服务器。",
-		"让一台电脑加入", "笔记本", "能用 2 台服务器", "上次更新", "版本 v0.22.0",
+		"让一台电脑加入", "笔记本", "能用 2 台服务器", "天前", "版本 v0.22.0",
 		"超过 1 天没更新", "有新版本", "3 台电脑想加入，等你批准", `href="/ui/clients/pairing"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -36,6 +36,28 @@ func TestAuthorityClientListShowsInstancesAndPairingCard(t *testing.T) {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("电脑列表不应出现 %q：\n%s", forbidden, body)
 		}
+	}
+	if strings.Contains(body, "上次更新 ") || strings.Contains(body, `class="assistant-kicker"`) {
+		t.Fatalf("电脑列表不应重复小标题或「上次更新」前缀：\n%s", body)
+	}
+}
+
+func TestAuthorityClientDetailSavedNoticeIsShort(t *testing.T) {
+	store := pairingTestStore()
+	store.client = &ClientDetail{
+		ClientSummary: ClientSummary{ID: "client-1", Name: "笔记本", ProfileName: "运维"},
+		ProfileID:     "profile-ops",
+	}
+	handler, _ := newAuthorityForPairingTest(t, store)
+	cookie := authoritySuccessfulLogin(t, handler, "192.0.2.50:7879", "correct-password")
+
+	page := authorityGet(t, handler, "192.0.2.50:7879", "/ui/clients/client-1?notice=servers", cookie)
+	body := readResponseBody(t, page)
+	if page.StatusCode != http.StatusOK || !strings.Contains(body, `<div class="operation-result">已保存。</div>`) {
+		t.Fatalf("保存后的提示应只有「已保存。」，状态码=%d 页面：\n%s", page.StatusCode, body)
+	}
+	if strings.Contains(body, "正在使用的 AI 会话默认每 5 分钟自动检查") {
+		t.Fatalf("保存提示不应重复生效时间说明：\n%s", body)
 	}
 }
 
@@ -213,6 +235,9 @@ func TestAuthorityClientRemoveRequiresConfirmAndRevokes(t *testing.T) {
 	if page.StatusCode != http.StatusOK || !strings.Contains(body, "移除电脑 笔记本") ||
 		!strings.Contains(body, "不能再用这台中心机") {
 		t.Fatalf("移除确认页状态码=%d 页面：\n%s", page.StatusCode, body)
+	}
+	if !strings.Contains(body, "我知道它将不能再用") || strings.Count(body, "确认移除") != 1 {
+		t.Fatalf("勾选框应写后果，按钮保持「确认移除」：\n%s", body)
 	}
 	csrfToken := hiddenInputValue(t, body, "csrf_token")
 	response := authorityPostForm(t, handler, "192.0.2.50:7879", "/ui/clients/client-1/remove", url.Values{

@@ -9,7 +9,7 @@
 <legend>找到的中心机</legend>
 {{range .JoinSearch.Centers}}
 <label class="join-center-option">
-<input type="radio" name="address" value="{{.Address}}"{{if eq .Address (index $.JoinSearch.Centers 0).Address}} checked{{end}}>
+<input type="radio" name="address" value="{{.Address}}"{{if .Selected}} checked{{end}}>
 <span><strong>{{.Name}}</strong><em>{{if .DisplayAddress}}{{.DisplayAddress}}{{else}}{{.Address}}{{end}}</em></span>
 </label>
 {{end}}
@@ -19,5 +19,5 @@
 <p>没找到中心机。请在中心机的管理页面打开「电脑 → 让一台电脑加入」，复制加入地址粘贴到这里。</p>
 </div>
 {{end}}
-<button type="button" class="join-search-again" hx-get="/ui/join/search" hx-target="#join-search-results" hx-swap="innerHTML">再找一次</button>
+<button type="button" class="secondary-button join-search-again" hx-get="/ui/join/search" hx-target="#join-search-results" hx-swap="innerHTML">再找一次</button>
 {{end}}

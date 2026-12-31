@@ -45,6 +45,7 @@ func TestClientHomeShowsConnectionServersAndAssistantStep(t *testing.T) {
 	for _, want := range []string{
 		"已加入中心机", "192.0.2.10:7878", "laptop", "5 分钟前", "立即同步",
 		"还差一步：连接 AI 助手", "能用的服务器", "web",
+		`<a href="/ui/servers/srv-1">web</a>`,
 		">AI 助手<", ">更多<",
 	} {
 		if !strings.Contains(page, want) {
@@ -54,6 +55,13 @@ func TestClientHomeShowsConnectionServersAndAssistantStep(t *testing.T) {
 	for _, banned := range []string{">客户端<", "实例", "权威端", "快照"} {
 		if strings.Contains(page, banned) {
 			t.Fatalf("客户端主页不应出现 %q：\n%s", banned, page)
+		}
+	}
+	// 只读说明只出现在服务器列表与详情页，主页与更多页不再挂黄色提示条。
+	for _, path := range []string{"/ui/", "/ui/more/"} {
+		body := getWithCookie(t, handler, cookie, path)
+		if strings.Contains(body, "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。") {
+			t.Fatalf("电脑 %s 不应显示只读提示条：\n%s", path, body)
 		}
 	}
 }
@@ -80,7 +88,7 @@ func TestClientHomeQuarantineShowsRejoinInsteadOfErrorPage(t *testing.T) {
 			t.Fatalf("隔离后的主页应包含 %q：\n%s", want, page)
 		}
 	}
-	for _, banned := range []string{"已加入中心机", "还差一步", "能用的服务器"} {
+	for _, banned := range []string{"<h2>已加入中心机</h2>", "还差一步", "能用的服务器"} {
 		if strings.Contains(page, banned) {
 			t.Fatalf("需要重新加入时主页不应显示 %q：\n%s", banned, page)
 		}

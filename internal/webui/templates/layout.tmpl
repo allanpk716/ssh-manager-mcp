@@ -31,7 +31,7 @@
 <p class="brand">sshmgr 管理界面</p>
 <p class="role">{{.Caps.RoleLabel}}{{if .Caps.ShowWritableRoleLabel}} · 全功能可写{{end}}</p>
 </div>
-{{if not .Caps.HidePrimaryNavigation}}<nav class="primary-nav" aria-label="一级导航">
+{{if and (not .Caps.HidePrimaryNavigation) .Authenticated}}<nav class="primary-nav" aria-label="一级导航">
 <a href="/ui/"{{if eq .NavCurrent "home"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-home"/></svg>主页</a>
 <a href="/ui/servers/"{{if eq .NavCurrent "servers"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-server"/></svg>服务器</a>
 {{if .Caps.ShowClientsTab}}<a href="{{.Caps.ClientsTabPath}}"{{if eq .NavCurrent "clients"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#nav-client"/></svg>电脑</a>{{end}}
@@ -42,7 +42,6 @@
 {{end}}
 </header>
 {{if .VersionHint}}<p class="version-hint">{{.VersionHint}}</p>{{end}}
-{{if .Caps.ReadOnlyNotice}}<p class="readonly-notice">{{.Caps.ReadOnlyNotice}}</p>{{end}}
 <main id="content">
 {{template "content" .}}
 </main>

@@ -189,7 +189,7 @@ func TestOpsAuditPageFiltersAndOlderLink(t *testing.T) {
 	target := "/ui/ops/audit?since=2027-01-02T03:04&action=exec&server=db-1&project=alpha&owner=1&status=ok&source=web_ui&source_ip=192.0.2.23&before=50"
 	response := doGetWithCookie(t, handler, cookie, target)
 	body := readResponseBody(t, response)
-	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>审计</h1>") {
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, "<h1>操作记录</h1>") {
 		t.Fatalf("单机应打开审计页，状态码=%d 页面：\n%s", response.StatusCode, body)
 	}
 	if !strings.Contains(body, `aria-label="一级导航"`) || !strings.Contains(body, `href="/ui/more/"`) {
@@ -248,8 +248,9 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 	}
 
 	auth := &fakeAuthorityAuth{passwordSet: true, password: "correct-password"}
+	auditTime := time.Date(2026, 12, 30, 9, 30, 0, 0, time.UTC)
 	opsRows := []OpsAuditRow{
-		{ID: 3, Action: "admin.login", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
+		{ID: 3, TS: auditTime, Action: "admin.login", Status: "ok", Source: "web_ui", SourceIP: "198.51.100.9"},
 		{ID: 2, Action: "admin.login_fail", Status: "error", Source: "web_ui", SourceIP: "198.51.100.9"},
 		{ID: 1, Action: "admin.lockout", Status: "blocked", Source: "web_ui", SourceIP: "198.51.100.9"},
 	}
@@ -263,8 +264,14 @@ func TestOpsAuditRoutesFollowRole(t *testing.T) {
 	authorityCookie := authoritySuccessfulLogin(t, authority, "127.0.0.1:7879", "correct-password")
 	authorityPage := authorityGet(t, authority, "127.0.0.1:7879", "/ui/ops/audit", authorityCookie)
 	authorityBody := readResponseBody(t, authorityPage)
-	if authorityPage.StatusCode != http.StatusOK || !strings.Contains(authorityBody, "<h1>审计</h1>") {
+	if authorityPage.StatusCode != http.StatusOK || !strings.Contains(authorityBody, "<h1>操作记录</h1>") {
 		t.Fatalf("中心机应打开审计页，状态码=%d 页面：\n%s", authorityPage.StatusCode, authorityBody)
+	}
+	if !strings.Contains(authorityBody, `class="audit-table-scroll"`) {
+		t.Fatalf("操作记录表格应有自己的横向滚动容器：\n%s", authorityBody)
+	}
+	if !strings.Contains(authorityBody, auditTime.Local().Format("2006-01-02 15:04:05")) {
+		t.Fatalf("操作记录时间应使用本机时区：\n%s", authorityBody)
 	}
 	if !strings.Contains(authorityBody, `aria-label="一级导航"`) || !strings.Contains(authorityBody, `>更多<`) {
 		t.Fatalf("中心机导航应显示更多标签：\n%s", authorityBody)

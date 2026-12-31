@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -27,8 +28,11 @@ type AccessPairingSummary struct {
 	ForeignTarget      bool
 	RemainingSeconds   int64
 	HasShortCode       bool
-	ClientID           string
-	ServerNames        []string
+	// DuplicateName 标记同一台电脑有多条未处理的申请；页面提醒按 6 位
+	// 数字辨认该批准哪一条。
+	DuplicateName bool
+	ClientID      string
+	ServerNames   []string
 }
 
 // AccessPairingForm 保存批准表单提交过的内容。批准失败重新渲染时用它保
@@ -68,12 +72,42 @@ func (s AccessPairingSummary) ServerSelected(serverID string, form AccessPairing
 	return false
 }
 
+// ServerChecked 在表单回填值之外处理初始默认：只有一台服务器时默认勾
+// 上它，多台时都不勾。
+func (s AccessPairingSummary) ServerChecked(serverID string, form AccessPairingForm, serverCount int) bool {
+	if s.ServerSelected(serverID, form) {
+		return true
+	}
+	return serverCount == 1 && form.PairingID != s.ID
+}
+
 func (s AccessPairingSummary) UseProfileChecked(form AccessPairingForm) bool {
 	return form.PairingID == s.ID && form.UseProfile
 }
 
 func (s AccessPairingSummary) HasSuggestedProfile() bool {
 	return s.SuggestedProfileID != ""
+}
+
+// preparePendingPairings 只保留待批准请求。同一台电脑申请多次时最新的
+// 一条排在最前（等待时限越长代表申请越新），并标记重复申请。
+func preparePendingPairings(pairings []AccessPairingSummary) []AccessPairingSummary {
+	pending := make([]AccessPairingSummary, 0, len(pairings))
+	counts := make(map[string]int)
+	for _, pairing := range pairings {
+		if pairing.State == "pending" {
+			pending = append(pending, pairing)
+			counts[pairing.Name]++
+		}
+	}
+	sort.SliceStable(pending, func(i, j int) bool {
+		return pending[i].Name == pending[j].Name &&
+			pending[i].RemainingSeconds > pending[j].RemainingSeconds
+	})
+	for index := range pending {
+		pending[index].DuplicateName = counts[pending[index].Name] > 1
+	}
+	return pending
 }
 
 func (s AccessPairingSummary) ShortCodeParts() (string, string) {

@@ -810,7 +810,7 @@ export async function openAuthorityUI(
   password: string,
 ): Promise<void> {
   await page.goto(ui.loginURL);
-  await page.getByLabel("管理员口令").fill(password);
+  await page.getByLabel("管理密码").fill(password);
   await page.getByRole("button", { name: "登录" }).click();
   await page.getByRole("heading", { name: "状态总览" }).waitFor();
 }

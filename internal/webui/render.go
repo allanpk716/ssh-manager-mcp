@@ -192,6 +192,7 @@ type pageData struct {
 	ErrorMessage                    string
 	AdminPasswordSet                bool
 	CertificateFingerprint          string
+	LoginAdminSetCommand            string
 	LoginError                      string
 	LockRemaining                   time.Duration
 	NextPath                        string

@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"html"
 	"io"
 	"math/big"
 	"net"
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -281,6 +283,35 @@ func readJoinEndToEndBody(t *testing.T, response *http.Response) string {
 	return string(body)
 }
 
+// joinFormValuesFromPage submits the join form exactly as a browser would:
+// every rendered input value, including the backfilled join address.
+func joinFormValuesFromPage(t *testing.T, page string) url.Values {
+	t.Helper()
+	values := url.Values{}
+	tagPattern := regexp.MustCompile(`<input[^>]*>`)
+	attributePattern := regexp.MustCompile(`(name|value)="([^"]*)"`)
+	for _, tag := range tagPattern.FindAllString(page, -1) {
+		var name, value string
+		for _, attribute := range attributePattern.FindAllStringSubmatch(tag, -1) {
+			switch attribute[1] {
+			case "name":
+				name = attribute[2]
+			case "value":
+				value = html.UnescapeString(attribute[2])
+			}
+		}
+		if name != "" && name != "csrf_token" {
+			values.Set(name, value)
+		}
+	}
+	for _, required := range []string{"name", "manual_address", "replace_old"} {
+		if values.Get(required) == "" {
+			t.Fatalf("替换确认页缺少表单字段 %s：\n%s", required, page)
+		}
+	}
+	return values
+}
+
 func prepareJoinEndToEndEnvironment(t *testing.T, setup *joinEndToEndAssistantSetup) {
 	t.Helper()
 	prepareUninitializedUIEnv(t)
@@ -471,9 +502,17 @@ func TestUIJoinEndToEndFromRoleChoiceToAssistantAndHome(t *testing.T) {
 	if replacement != http.StatusOK || !strings.Contains(replacementBody, "继续会替换这台电脑上同名电脑的旧授权") {
 		t.Fatalf("重名应先要求确认替换，状态码=%d 页面：\n%s", replacement, replacementBody)
 	}
-	replacedResponse := browser.post("/ui/join/start", hiddenInputValueForUITest(t, replacementBody), url.Values{
-		"name": {"office-laptop"}, "manual_address": {pairServer.joinAddress()}, "replace_old": {"1"},
-	})
+	// 走真实页面路径：用户看到替换确认后离开加入页，再从「加入中心机」
+	// 页面回来，直接提交页面表单。表单必须回填带证书指纹的完整加入地址，
+	// 否则手动地址会覆盖搜索结果并因缺少指纹被拒绝。
+	confirmStatus, confirmPage := browser.get("/ui/join/")
+	if confirmStatus != http.StatusOK || !strings.Contains(confirmPage, "继续会替换这台电脑上同名电脑的旧授权") {
+		t.Fatalf("重新打开的加入页应保留替换确认，状态码=%d 页面：\n%s", confirmStatus, confirmPage)
+	}
+	if !strings.Contains(confirmPage, `value="`+pairServer.joinAddress()+`"`) {
+		t.Fatalf("替换确认页应回填完整加入地址：\n%s", confirmPage)
+	}
+	replacedResponse := browser.post("/ui/join/start", hiddenInputValueForUITest(t, confirmPage), joinFormValuesFromPage(t, confirmPage))
 	replacedBody := readJoinEndToEndBody(t, replacedResponse)
 	replacedResponse.Body.Close()
 	if replacedResponse.StatusCode != http.StatusSeeOther || replacedResponse.Header.Get("Location") != "/ui/join/waiting" {

@@ -173,13 +173,13 @@ func formatConnectionTestCardTime(completedAt, now time.Time) string {
 	currentDate := time.Date(current.Year(), current.Month(), current.Day(), 0, 0, 0, 0, time.Local)
 	switch {
 	case completedDate.Equal(currentDate):
-		return "今天 " + completed.Format("15:04")
+		return "今天 " + completed.Local().Format("15:04")
 	case completedDate.AddDate(0, 0, 1).Equal(currentDate):
-		return "昨天 " + completed.Format("15:04")
+		return "昨天 " + completed.Local().Format("15:04")
 	case completed.Year() == current.Year():
-		return completed.Format("1月2日 15:04")
+		return completed.Local().Format("1月2日 15:04")
 	default:
-		return completed.Format("2006年1月2日")
+		return completed.Local().Format("2006年1月2日")
 	}
 }
 

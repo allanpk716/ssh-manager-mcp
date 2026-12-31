@@ -14,8 +14,12 @@
 </div>
 </div>
 {{else}}
+{{if eq .State "approved"}}
+<h2 class="pairing-approved-heading">正在等 {{.Name}} 完成…</h2>
+<p class="pairing-approved-next">请到那台电脑上点「数字一样，完成加入」。{{.RemainingTimeText}}。</p>
+{{else}}
 <div class="pairing-comparison">
-<h2 class="pairing-instance">{{if eq .State "pending"}}{{.Name}} 想加入{{else if eq .State "approved"}}正在等 {{.Name}} 完成…{{else}}{{.Name}} 已加入{{end}}</h2>
+<h2 class="pairing-instance">{{if eq .State "pending"}}{{.Name}} 想加入{{else}}{{.Name}} 已加入{{end}}</h2>
 {{if eq .State "pending"}}
 <div class="pairing-comparison-grid">
 <div><span>电脑名</span><strong>{{.Name}}</strong></div>
@@ -25,11 +29,10 @@
 <p class="section-note">和那台电脑屏幕上的一样才批准。</p>
 {{end}}
 </div>
+{{end}}
 
 {{if eq .State "pending"}}
 <p class="pairing-timing-note">{{.PendingDeadlineText}}</p>
-{{else if eq .State "approved"}}
-<p class="pairing-timing-note">请到那台电脑上点「数字一样，完成加入」。{{.RemainingTimeText}}。</p>
 {{end}}
 
 {{if and (eq .State "pending") .ForeignTarget}}
@@ -49,7 +52,7 @@
 {{if $.PairingServers}}
 <label class="choice pairing-select-all"><input type="checkbox" data-pairing-select-all><span>全选</span></label>
 {{range $server := $.PairingServers}}
-<label class="assistant-server-choice"><input type="checkbox" name="server" value="{{$server.ID}}" data-pairing-server{{if $pairing.ServerSelected $server.ID $.AccessPairingForm}} checked{{end}}><span>{{$server.Name}}</span></label>
+<label class="assistant-server-choice"><input type="checkbox" name="server" value="{{$server.ID}}" data-pairing-server{{if $pairing.ServerChecked $server.ID $.AccessPairingForm (len $.PairingServers)}} checked{{end}}><span>{{$server.Name}}</span></label>
 {{end}}
 {{else}}
 <p class="empty-inline">还没有服务器。可以先批准，以后再在电脑详情页勾选。</p>

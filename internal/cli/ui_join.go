@@ -10,10 +10,12 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"ssh-manager-mcp/internal/clientops"
 	"ssh-manager-mcp/internal/instname"
 	"ssh-manager-mcp/internal/joinaddress"
+	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
 )
 
@@ -82,6 +84,9 @@ func normalizeComputerName(raw string) string {
 // page. It is a test seam: end-to-end tests must not broadcast on the host's
 // real networks.
 var clientUIDiscoverCenters = func() ([]clientops.Discovered, error) {
+	if os.Getenv("SSHMGR_E2E_JOIN_DISCOVERY") == "off" {
+		return nil, nil
+	}
 	targets, err := clientops.NonLoopbackIPv4Broadcasts()
 	if err != nil {
 		return nil, err
@@ -134,7 +139,8 @@ func (j *clientUIJoiner) StartJoin(input webui.JoinStart) (webui.JoinStatus, err
 	if enrolled && !input.ReplaceOld {
 		j.state = webui.JoinStatus{
 			Phase: webui.JoinPhaseNeedsReplace, ComputerName: input.ComputerName,
-			CenterAddress: address.URL, NeedsReplace: true,
+			CenterAddress: address.URL, JoinAddress: joinaddress.Format(address.URL, address.Fingerprint),
+			AddressFromManual: input.AddressFromManual, NeedsReplace: true,
 		}
 		return j.state, nil
 	}
@@ -205,9 +211,14 @@ func (j *clientUIJoiner) setCurrentPhaseApproved(requestID uint64, computerName,
 	if j.request != requestID {
 		return false
 	}
+	// The pairing protocol does not return the finish deadline, so the page
+	// estimates it from the moment this computer saw the approval. The
+	// duration mirrors the center machine's approved-pairing window.
+	confirmDeadline := time.Now().Add(store.PairApprovedWindow())
 	j.state = webui.JoinStatus{
 		Phase: webui.JoinPhaseApproved, ComputerName: computerName,
 		CenterAddress: centerAddress, SAS: sas,
+		ExpiresAt: confirmDeadline, DeadlineEstimated: true,
 	}
 	return true
 }

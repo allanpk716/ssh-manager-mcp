@@ -2,8 +2,8 @@
 {{if .AccessPairings}}
 {{range .AccessPairings}}
 <a class="home-task priority client-join-request" href="{{.DetailPath}}">
-<span class="home-task-copy"><strong>{{.Name}} 想加入，等你批准</strong><small>{{.PendingDeadlineText}}</small></span>
-<span class="home-task-action">去批准<svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+<span class="home-task-copy"><strong>{{.Name}} 想加入，等你批准</strong><small>6 位数字 {{.ShortCodeText}}</small>{{if .DuplicateName}}<small>它申请了不止一次，请按 6 位数字认。</small>{{end}}<small>{{.PendingDeadlineText}}</small></span>
+<span class="home-task-action primary-button">去批准<svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
 </a>
 {{end}}
 {{else}}<p class="empty-list">正在等那台电脑发出请求…</p>{{end}}

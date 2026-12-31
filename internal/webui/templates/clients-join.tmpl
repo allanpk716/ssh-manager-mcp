@@ -6,6 +6,10 @@
 <p>按下面三步做。电脑发出请求后，这里会自动显示批准卡片。</p>
 </header>
 
+<div id="client-join-requests" hx-get="/ui/clients/join/requests" hx-trigger="every 2s" hx-swap="innerHTML">
+{{template "clientJoinRequests" .}}
+</div>
+
 <div class="standalone-steps client-join-steps">
 <article class="standalone-step current">
 <div class="standalone-step-heading"><span class="standalone-step-number">1</span><div><h3>下载 sshmgr</h3><p>在那台电脑上打开这个页面，下载对应系统的安装包，解压后运行 sshmgr。</p></div></div>
@@ -21,10 +25,6 @@
 <article class="standalone-step">
 <div class="standalone-step-heading"><span class="standalone-step-number">3</span><div><h3>回到这里批准</h3><p>看到电脑名、地址和 6 位数字都一样，再批准。</p></div></div>
 </article>
-</div>
-
-<div id="client-join-requests" hx-get="/ui/clients/join/requests" hx-trigger="every 2s" hx-swap="innerHTML">
-{{template "clientJoinRequests" .}}
 </div>
 
 <section class="shared-card join-address-card">

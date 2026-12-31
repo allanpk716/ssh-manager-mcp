@@ -91,7 +91,7 @@ func TestPairingApprovalChecksComparisonAndAddressThenChangesState(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows[0].State != "approved" || rows[0].ProfileName != "ops" || rows[0].RemainingSeconds != 120 {
+	if rows[0].State != "approved" || rows[0].ProfileName != "ops" || rows[0].RemainingSeconds != int64(store.PairApprovedWindow().Seconds()) {
 		t.Fatalf("批准后的列表形状不正确：%+v", rows[0])
 	}
 	var notPending *PairingNotPendingError

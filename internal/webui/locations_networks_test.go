@@ -109,7 +109,7 @@ func TestLocationsNetworksPageReadOnlyWithoutWriter(t *testing.T) {
 		&stubTopologySource{data: locationsNetworksFixture()}, nil)
 
 	body := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/")
-	for _, want := range []string{"公司 / 一厂区 / 3 号楼", "办公网", "只读"} {
+	for _, want := range []string{"公司 / 一厂区 / 3 号楼", "办公网", "已加入中心机"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("电脑地点与网络页应显示 %q：\n%s", want, body)
 		}

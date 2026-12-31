@@ -140,6 +140,73 @@
     });
   }
 
+  // 加入中心机页：搜索结果出来前「申请加入」保持不可点；手动填写了加入
+  // 地址时立即可提交。无脚本环境不输出 disabled 属性，原生表单仍可提交，
+  // 服务端对空地址另有明确提示。
+  function updateJoinSubmit(form) {
+    var submit = form.querySelector("[data-join-submit]");
+    var manualAddress = form.querySelector("[data-join-manual-address]");
+    var selectedCenter = form.querySelector('input[name="address"]:checked');
+    if (submit === null) {
+      return;
+    }
+    submit.disabled =
+      (manualAddress === null || manualAddress.value.trim() === "") &&
+      selectedCenter === null;
+  }
+
+  // 「再找一次」会重建搜索结果；把用户选中的中心机记在容器上，交换后
+  // 重新勾选同一台。
+  function rememberJoinCenterChoice(form, value) {
+    var results = form.querySelector("[data-join-search-results]");
+    if (results !== null) {
+      results.setAttribute("data-join-selected-address", value);
+    }
+  }
+
+  function restoreJoinCenterChoice(form) {
+    var results = form.querySelector("[data-join-search-results]");
+    if (results === null) {
+      return;
+    }
+    var remembered = results.getAttribute("data-join-selected-address") || "";
+    if (remembered === "") {
+      return;
+    }
+    var radios = results.querySelectorAll('input[name="address"]');
+    for (var index = 0; index < radios.length; index += 1) {
+      radios[index].checked = radios[index].value === remembered;
+    }
+  }
+
+  document.body.addEventListener("input", function (event) {
+    var form = event.target.closest("[data-join-form]");
+    if (form !== null && event.target.hasAttribute("data-join-manual-address")) {
+      updateJoinSubmit(form);
+    }
+  });
+  document.body.addEventListener("change", function (event) {
+    var form = event.target.closest("[data-join-form]");
+    if (form !== null && event.target.matches('input[name="address"]') && event.target.checked) {
+      rememberJoinCenterChoice(form, event.target.value);
+      updateJoinSubmit(form);
+    }
+  });
+  document.body.addEventListener("htmx:afterSwap", function (event) {
+    var form = event.target.closest("[data-join-form]");
+    if (form === null) {
+      return;
+    }
+    restoreJoinCenterChoice(form);
+    updateJoinSubmit(form);
+  });
+
+  function initJoinForms() {
+    document.querySelectorAll("[data-join-form]").forEach(function (form) {
+      updateJoinSubmit(form);
+    });
+  }
+
   // 改挂确认框：勾选「我已了解」后才允许提交；Escape 与遮罩只关闭，
   // 不发起写入，关闭后焦点回到高级操作里的原入口。
   function initServerMoveConfirm() {
@@ -1225,6 +1292,7 @@
   });
   updateAllShareScopeWarnings();
   initRequiredNoteForms();
+  initJoinForms();
   // 服务器详情分区编辑弹层：打开时聚焦第一个控件并限制焦点；Escape 与遮
   // 罩关闭；无弹层但带卡片锚点时把焦点还给对应卡片的编辑按钮。
   function initServerDetailDrawer() {

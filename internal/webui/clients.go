@@ -222,13 +222,7 @@ func (h *handler) handleClientJoin(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusInternalServerError, "读取待批准请求失败", "读取待批准请求失败，请稍后重试。")
 		return
 	}
-	pending := make([]AccessPairingSummary, 0, len(data.AccessPairings))
-	for _, pairing := range data.AccessPairings {
-		if pairing.State == "pending" {
-			pending = append(pending, pairing)
-		}
-	}
-	data.AccessPairings = pending
+	data.AccessPairings = preparePendingPairings(data.AccessPairings)
 	servers, err := h.pairingServerRows()
 	if err != nil {
 		h.renderError(w, r, http.StatusInternalServerError, "读取服务器失败", "读取服务器列表失败，请稍后重试。")
@@ -258,13 +252,7 @@ func (h *handler) handleClientJoinRequests(w http.ResponseWriter, r *http.Reques
 		h.renderError(w, r, http.StatusInternalServerError, "读取待批准请求失败", "读取待批准请求失败，请稍后重试。")
 		return
 	}
-	pending := make([]AccessPairingSummary, 0, len(data.AccessPairings))
-	for _, pairing := range data.AccessPairings {
-		if pairing.State == "pending" {
-			pending = append(pending, pairing)
-		}
-	}
-	data.AccessPairings = pending
+	data.AccessPairings = preparePendingPairings(data.AccessPairings)
 	servers, err := h.pairingServerRows()
 	if err != nil {
 		h.renderError(w, r, http.StatusInternalServerError, "读取服务器失败", "读取服务器列表失败，请稍后重试。")
@@ -299,7 +287,7 @@ func (h *handler) handleClientDetail(w http.ResponseWriter, r *http.Request, ide
 		return
 	}
 	if notice := r.URL.Query().Get("notice"); notice == "servers" {
-		view.Notice = "已保存。正在使用的 AI 会话默认每 5 分钟自动检查；没在运行时，下次使用前最多等 30 分钟。想马上生效，在那台电脑上点「立即同步」。"
+		view.Notice = "已保存。"
 	}
 	h.renderPage(w, r, http.StatusOK, "client-detail.tmpl", pageData{
 		Title: detail.Name + " · 电脑", Client: detail, ClientServers: view,

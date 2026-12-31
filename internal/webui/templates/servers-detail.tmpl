@@ -267,6 +267,7 @@
 
 {{define "content"}}
 <section class="server-detail-page">
+{{if .Caps.ReadOnlyNotice}}<p class="readonly-notice">{{.Caps.ReadOnlyNotice}}</p>{{end}}
 <a class="back-link" href="/ui/servers/" aria-label="返回服务器列表"><span aria-hidden="true">‹</span>服务器</a>
 <div class="subpage-header">
 <h1>{{.ServerDetail.Name}}</h1>

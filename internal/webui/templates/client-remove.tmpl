@@ -5,7 +5,7 @@
 <div class="operation-refusal">移除后 {{.Client.Name}} 将不能再用这台中心机，本地已有的副本会在下次更新时失效；它的接入凭据和加入时生成的访问身份会一并作废。</div>
 <form method="post" action="/ui/clients/{{.Client.ID}}/remove">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-<label><input type="checkbox" name="confirm" value="1" required>确认移除</label>
+<label><input type="checkbox" name="confirm" value="1" required>我知道它将不能再用</label>
 <button type="submit">确认移除</button>
 <a href="/ui/clients/{{.Client.ID}}">取消</a>
 </form>

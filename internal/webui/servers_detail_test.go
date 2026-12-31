@@ -334,6 +334,9 @@ func TestServerDetailAccountsCardAndNoteEditor(t *testing.T) {
 	if strings.Contains(clientPage, "?edit=accounts") || strings.Contains(clientPage, "?edit=connection") {
 		t.Fatalf("电脑详情页不应出现编辑入口：\n%s", clientPage)
 	}
+	if !strings.Contains(clientPage, "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。") {
+		t.Fatalf("电脑服务器详情页应显示只读说明：\n%s", clientPage)
+	}
 }
 
 // TestServerDetailAccountNotesRejectsBadRevisionsBeforeWrite 校验整份同机

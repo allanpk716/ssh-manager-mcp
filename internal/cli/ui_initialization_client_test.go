@@ -185,10 +185,24 @@ func TestUICommandClientCacheOpensReadOnlyInterface(t *testing.T) {
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("客户端正式首页状态码=%d，页面：\n%s", response.StatusCode, body)
 	}
-	for _, want := range []string{"电脑 · 只读", "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。"} {
+	for _, want := range []string{"已加入中心机"} {
 		if !strings.Contains(string(body), want) {
 			t.Fatalf("完成配对后应进入客户端只读界面，缺少 %q：\n%s", want, body)
 		}
+	}
+	serversRequest, err := http.NewRequest(http.MethodGet, "http://"+startupURL.Host+"/ui/servers/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serversRequest.AddCookie(start.Cookies()[0])
+	serversResponse, err := client.Do(serversRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serversBody, _ := io.ReadAll(serversResponse.Body)
+	serversResponse.Body.Close()
+	if !strings.Contains(string(serversBody), "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。") {
+		t.Fatalf("客户端服务器列表应显示只读指引：\n%s", serversBody)
 	}
 	if strings.Contains(string(body), "选择本机角色") {
 		t.Fatalf("已有客户端缓存时不应再进入初始化向导：\n%s", body)

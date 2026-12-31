@@ -197,8 +197,9 @@ type Config struct {
 	// 给浏览器后触发，由 `sshmgr ui` 的服务循环注入，用于优雅关闭本次回环
 	// Web UI 进程。参数说明触发关闭的页面，命令行适配器按它决定终端输出。
 	RequestShutdown func(ShutdownReason)
-	// InitializationOperatingSystem 与 InitializationExecutablePath 只用于
-	// 中心机向导的安装页；命令行适配器注入当前操作系统与可执行文件绝对路径。
+	// InitializationOperatingSystem 与 InitializationExecutablePath 描述运行
+	// 当前程序的系统与绝对路径；中心机向导的安装页与未设管理密码的登录页
+	// 用它们拼出可复制的完整命令。
 	InitializationOperatingSystem string
 	InitializationExecutablePath  string
 	// InitializationComplete 在中心机初始化完成页完整写给浏览器后触发；
@@ -339,7 +340,8 @@ type capabilities struct {
 	RoleLabel string
 	// CanWrite 表示本机角色是否可写 vault；电脑恒为 false。
 	CanWrite bool
-	// ReadOnlyNotice 非空时在页头下方显示只读指引；单机角色为空串。
+	// ReadOnlyNotice 非空时在服务器列表与详情页显示只读指引；单机角色
+	// 为空串。
 	ReadOnlyNotice string
 	// ShowAuthorityActions 控制中心机页头的会话与口令入口。
 	ShowAuthorityActions bool
@@ -501,7 +503,7 @@ func capabilitiesForRole(role Role) capabilities {
 	if role == RoleClient {
 		return capabilities{
 			IsClient:          true,
-			RoleLabel:         "电脑 · 只读",
+			RoleLabel:         "已加入中心机",
 			CanWrite:          false,
 			ReadOnlyNotice:    "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。",
 			ShowAccessArea:    true,

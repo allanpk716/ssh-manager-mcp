@@ -153,7 +153,7 @@ func (h *handler) buildClientHomeView(r *http.Request) (*ClientHomeView, error) 
 	if h.cfg.Ops != nil && h.caps.CanQueryClientAudit {
 		rows, auditErr := h.cfg.Ops.QueryClientAudit(instance, 20)
 		if auditErr == nil {
-			view.RecentChanges = homeRecentChangesForRole(h.cfg.Role, rows[:min(len(rows), 5)])
+			view.RecentChanges = homeRecentChangesForRole(h.cfg.Role, rows)
 			if title, detail, found := recentClientAuthorizationFailure(rows); found {
 				view.NeedsRejoin = true
 				view.RejoinTitle, view.RejoinDetail = title, detail
@@ -262,11 +262,7 @@ func (h *handler) handleHomePairings(w http.ResponseWriter, r *http.Request) {
 			h.renderError(w, r, http.StatusInternalServerError, "读取待批准请求失败", "读取待批准请求失败，请稍后重试。")
 			return
 		}
-		for _, pairing := range pairings {
-			if pairing.State == "pending" {
-				view.PendingPairings = append(view.PendingPairings, pairing)
-			}
-		}
+		view.PendingPairings = preparePendingPairings(pairings)
 	}
 	h.renderPage(w, r, http.StatusOK, "home-pairings.tmpl", pageData{Title: "待批准请求", Home: view})
 }
@@ -315,17 +311,11 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 			return nil, err
 		}
 		pendingNames := make([]string, 0, len(pairings))
-		for _, pairing := range pairings {
-			if pairing.State == "pending" {
-				pendingNames = append(pendingNames, pairing.Name)
-			}
+		view.PendingPairings = preparePendingPairings(pairings)
+		for _, pairing := range view.PendingPairings {
+			pendingNames = append(pendingNames, pairing.Name)
 		}
 		if len(pendingNames) > 0 {
-			for _, pairing := range pairings {
-				if pairing.State == "pending" {
-					view.PendingPairings = append(view.PendingPairings, pairing)
-				}
-			}
 			view.Tasks = append([]HomeTask{{
 				Title:    homeCountText(len(pendingNames), "台电脑等你批准"),
 				Detail:   pendingNames[0] + " 想加入，等你批准",
@@ -397,7 +387,7 @@ func (h *handler) buildHomeView(r *http.Request) (*homeView, error) {
 		return view, nil
 	}
 	if h.cfg.Ops != nil && h.caps.CanQueryClientAudit {
-		rows, err := h.cfg.Ops.QueryClientAudit(h.requestClientInstance(r), 5)
+		rows, err := h.cfg.Ops.QueryClientAudit(h.requestClientInstance(r), 20)
 		if err != nil {
 			return nil, err
 		}
@@ -669,6 +659,9 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 	changes := make([]HomeRecentChange, 0, len(rows))
 	for _, row := range rows {
 		summary := row.Command
+		if row.Action == "cache.pull" {
+			summary = clientSyncAuditSummary(row)
+		}
 		if summary == "" {
 			summary = homeAuditActionName(row.Action)
 			if server := row.ServerDisplay(); server != "无" {
@@ -686,6 +679,41 @@ func homeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 	return changes
 }
 
+// clientSyncAuditSummary 把立即同步写下的结果摘要换成普通话；原始 JSON
+// 只为程序消费，页面上不直接展示。
+func clientSyncAuditSummary(row OpsAuditRow) string {
+	var summary struct {
+		Result      string `json:"result"`
+		ServerCount int    `json:"server_count"`
+	}
+	if err := json.Unmarshal([]byte(row.Command), &summary); err != nil {
+		return "更新了本机数据"
+	}
+	if summary.Result != "" && summary.Result != "ok" {
+		return "更新本机数据失败"
+	}
+	if summary.ServerCount > 0 {
+		return "更新了本机数据，能用 " + strconv.Itoa(summary.ServerCount) + " 台服务器"
+	}
+	return "更新了本机数据"
+}
+
+// clientHomeRecentChanges 先把同一动作连续出现的多行合并成最新一条，再
+// 取前 5 条；自动同步每几分钟写一条，不去重会把主页时间线填满。
+func clientHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
+	deduplicated := make([]OpsAuditRow, 0, len(rows))
+	for index, row := range rows {
+		if index > 0 && row.Action == rows[index-1].Action {
+			continue
+		}
+		deduplicated = append(deduplicated, row)
+		if len(deduplicated) == 5 {
+			break
+		}
+	}
+	return homeRecentChanges(deduplicated)
+}
+
 // homeAuditLimit 单机与中心机多取一些；过滤或合并后仍能凑满 5 条。
 func (h *handler) homeAuditLimit() int {
 	if h.cfg.Role == RoleStandalone || h.cfg.Role == RoleServer {
@@ -701,7 +729,7 @@ func homeRecentChangesForRole(role Role, rows []OpsAuditRow) []HomeRecentChange 
 	if role == RoleStandalone {
 		return standaloneHomeRecentChanges(rows)
 	}
-	return homeRecentChanges(rows)
+	return clientHomeRecentChanges(rows)
 }
 
 func serverHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
@@ -718,6 +746,11 @@ func serverHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 		}
 		if homeJoinAuditAction(row.Action) {
 			name := auditSummaryName(row.Command)
+			// 加入时自动生成的令牌名带 pair- 前缀；同一台电脑的加入审计行
+			// 应并成一条，不要出现「alex-laptop」和「pair-alex-laptop」两条。
+			if row.Action == "pair.project-create" || row.Action == "pair.project-rotate" {
+				name = strings.TrimPrefix(name, "pair-")
+			}
 			if name != "" {
 				if group := groupsByName[name]; group != nil &&
 					group.newest.Sub(row.TS) <= homeJoinAuditGroupWindow {
@@ -741,7 +774,7 @@ func serverHomeRecentChanges(rows []OpsAuditRow) []HomeRecentChange {
 			summary += "（失败）"
 		}
 		drafts = append(drafts, homeRecentDraft{change: HomeRecentChange{
-			TimeText: row.TS.Format("2006-01-02 15:04:05"),
+			TimeText: row.TS.Local().Format("2006-01-02 15:04:05"),
 			Summary:  summary,
 		}})
 	}
@@ -811,7 +844,7 @@ func (g homeJoinAuditGroup) change() HomeRecentChange {
 	case g.actions["pair.enroll"]:
 		summary = g.name + " 想加入"
 	}
-	return HomeRecentChange{TimeText: g.newest.Format("2006-01-02 15:04:05"), Summary: summary}
+	return HomeRecentChange{TimeText: g.newest.Local().Format("2006-01-02 15:04:05"), Summary: summary}
 }
 
 // serverAuditSummary 复用单机的详细摘要；新增动作退回中心机专用映射，

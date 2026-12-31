@@ -34,6 +34,13 @@
   margin: 0;
 }
 
+.initialization-multi-actions form.initialization-multi-form {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
 .initialization-multi-actions button {
   width: 100%;
 }
@@ -66,7 +73,13 @@
 .join-manual-address input {
   width: 100%;
   min-height: 44px;
+  padding: 8px 10px;
   box-sizing: border-box;
+  color: var(--color-text, #111827);
+  background: var(--color-background, #f5f6f8);
+  border: 1px solid var(--color-panel-border, #e5e7eb);
+  border-radius: 8px;
+  font: inherit;
 }
 
 .join-field-note {
@@ -104,12 +117,8 @@
   overflow-wrap: anywhere;
 }
 
-.join-search-again,
-.secondary-button {
-  min-height: 44px;
-  border: 1px solid #98a2b3;
-  border-radius: 8px;
-  background: #fff;
+.join-search-again {
+  margin-top: 1rem;
 }
 
 .join-submit,
@@ -122,6 +131,27 @@
   border-radius: 12px;
   background: #f9fafb;
   padding: 0.75rem;
+}
+
+.join-manual-address summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.join-manual-address summary::after {
+  content: "›";
+  transition: transform 0.15s ease;
+}
+
+.join-manual-address[open] summary::after {
+  transform: rotate(90deg);
+}
+
+.join-failure-action {
+  margin-top: 1rem;
 }
 
 .join-sas-panel {
@@ -181,13 +211,6 @@
   margin-top: 1rem;
 }
 
-.client-home-page,
-.client-more-page {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 1.5rem 1rem 3rem;
-}
-
 .client-rejoin-card,
 .client-connection-card,
 .assistant-next-card,
@@ -229,13 +252,31 @@
   margin: 0;
 }
 
-.client-server-list li,
 .home-recent-list li {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
   padding: 0.65rem 0.75rem;
   border-radius: 8px;
+}
+
+.client-server-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+}
+
+.client-server-list a {
+  color: var(--color-accent, #2563eb);
+  font-weight: 650;
+}
+
+.client-server-list span {
+  color: #475467;
+  overflow-wrap: anywhere;
 }
 
 .client-server-list li + li,

@@ -19,7 +19,7 @@ async function submitAfterReverify(
   await page.waitForTimeout(1100);
   await page.getByRole("button", { name: buttonName }).click();
   await expect(page).toHaveURL(/\/ui\/reverify/);
-  await page.getByLabel("管理员口令").fill(password);
+  await page.getByLabel("管理密码").fill(password);
   await page.getByRole("button", { name: "验证并继续" }).click();
   await expect(page).not.toHaveURL(/\/ui\/reverify/);
   await prepare?.();
@@ -77,11 +77,11 @@ test("390 视口确认移除客户端", async ({ page }) => {
     await page.locator(".client-card", { hasText: "laptop-client" }).click();
     await page.getByRole("link", { name: "移除客户端" }).click();
     await expect(page.getByRole("heading", { name: "移除客户端 laptop-client" })).toBeVisible();
-    await page.getByRole("checkbox", { name: "确认移除" }).check();
+    await page.getByRole("checkbox", { name: "我知道它将不能再用" }).check();
     await mkdir(screenshotDirectory, { recursive: true });
     await page.screenshot({ path: path.join(screenshotDirectory, "client-remove-390x844.png"), fullPage: true });
     await submitAfterReverify(page, "确认移除", ui.password, async () => {
-      await page.getByRole("checkbox", { name: "确认移除" }).check();
+      await page.getByRole("checkbox", { name: "我知道它将不能再用" }).check();
     });
     await expect(page).toHaveURL(/\/ui\/clients\/\?notice=removed$/);
     await expect(page.locator(".client-card", { hasText: "laptop-client" })).toHaveCount(0);

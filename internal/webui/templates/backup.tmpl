@@ -32,7 +32,7 @@
 {{end}}{{end}}
 <dl class="backup-facts">
 <div><dt>备份总数</dt><dd>{{.OpsBackupStatus.TotalBackups}}</dd></div>
-<div><dt>最新备份</dt><dd>{{if .OpsBackupStatus.HasLatest}}{{.OpsBackupStatus.LatestBackup}}（生成时间 {{.OpsBackupStatus.LatestTime.Format "2006-01-02 15:04"}}）{{else}}尚无备份{{end}}</dd></div>
+<div><dt>最新备份</dt><dd>{{if .OpsBackupStatus.HasLatest}}{{.OpsBackupStatus.LatestBackup}}（生成时间 {{.OpsBackupStatus.LatestTime.Local.Format "2006-01-02 15:04"}}）{{else}}尚无备份{{end}}</dd></div>
 </dl>
 {{if .OpsBackupStatus.HasLatest}}
 {{if .OpsBackupStatus.Stale}}
@@ -41,7 +41,7 @@
 {{end}}
 {{if .OpsBackupStatus.Verify}}
 {{if .OpsBackupStatus.Verify.OK}}
-<p class="backup-ok backup-verify-state">已校验：{{.OpsBackupStatus.Verify.File}}（{{.OpsBackupStatus.Verify.At.Format "2006-01-02 15:04"}}）</p>
+<p class="backup-ok backup-verify-state">已校验：{{.OpsBackupStatus.Verify.File}}（{{.OpsBackupStatus.Verify.At.Local.Format "2006-01-02 15:04"}}）</p>
 {{else}}
 <p class="backup-alert backup-verify-state">最新备份无法解密或已损坏：{{.OpsBackupStatus.Verify.FailureKindText}}。</p>
 <p class="backup-hint">处理建议：口令不符时先核对口令文件；仍失败时请重新备份，并检查备份目录所在的存储。</p>

@@ -497,3 +497,40 @@ func TestServerListClientRoleShowsPreferredNetworkAddress(t *testing.T) {
 		t.Fatalf("电脑列表主机为空的条目不得显示空主机地址：\n%s", page)
 	}
 }
+
+// TestServerListClientRoleWithoutTopologyHidesEmptyMetadata 校验电脑端没有
+// 登记地点或网络时不显示空地点、空筛选与只对中心机有意义的提示。
+func TestServerListClientRoleWithoutTopologyHidesEmptyMetadata(t *testing.T) {
+	store := newStubServerStore()
+	store.rows = []ServerListEntry{{
+		ID: "srv-bare", Name: "bare", User: "root", Host: "192.0.2.11", Port: 22,
+		AttentionReasons: []string{models.ReasonNoCredential, models.ReasonNoRole},
+	}}
+	handler, startup, err := New(Config{
+		Role: RoleClient, Servers: store,
+		Topology: &stubTopologySource{data: &TopologyData{}},
+		Access:   &stubAccessStore{}, VersionHint: func() string { return "" }, Port: 18080,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := exchangeStartupTokenForCookie(t, handler, startup)
+	page := serversGet(t, handler, cookie, "/ui/servers/")
+	for _, want := range []string{
+		"已加入中心机",
+		"这台电脑只能使用服务器；添加、修改请到中心机的管理页面。",
+		"未挂凭据",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("电脑服务器列表应包含 %q：\n%s", want, page)
+		}
+	}
+	for _, banned := range []string{
+		"未设角色", "地点未登记", "能看见", "全部地点", "全部网络",
+		"只看需要注意", "需要注意的排在最前",
+	} {
+		if strings.Contains(page, banned) {
+			t.Fatalf("电脑服务器列表不应显示 %q：\n%s", banned, page)
+		}
+	}
+}

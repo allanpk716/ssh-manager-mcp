@@ -13,7 +13,7 @@ func TestAuthorityHomePageShowsTwoStepsAndFourTabs(t *testing.T) {
 	access := &stubAccessStore{
 		profiles: []AccessProfileSummary{{ID: "profile-1", Name: "全部"}, {ID: "profile-2", Name: "训练机"}},
 		pairings: []AccessPairingSummary{
-			{ID: "pair-1", Name: "macbook-air", State: "pending"},
+			{ID: "pair-1", Name: "macbook-air", ShortCode: "314159", HasShortCode: true, State: "pending"},
 			{ID: "pair-2", Name: "old-request", State: "completed"},
 		},
 	}
@@ -61,6 +61,7 @@ func TestAuthorityHomePageShowsTwoStepsAndFourTabs(t *testing.T) {
 		"主页", "服务器", "电脑", "更多",
 		"两步开始用", "添加服务器", "让一台电脑加入",
 		"macbook-air 想加入，等你批准",
+		"6 位数字 314 159",
 		`href="/ui/clients/pairing/pair-1"`,
 		`hx-get="/ui/home/pairings"`, `hx-trigger="every 3s"`,
 	} {
@@ -216,6 +217,8 @@ func TestServerHomeRecentChangesGroupJoinAuditRows(t *testing.T) {
 	rows := []OpsAuditRow{
 		{TS: newer, Action: "pair.finish", Command: `{"name":"alex-laptop"}`},
 		{TS: newer.Add(-time.Second), Action: "pair.mint", Command: `{"name":"alex-laptop"}`},
+		{TS: newer.Add(-2 * time.Second), Action: "pair.project-create", Command: `{"name":"pair-alex-laptop"}`},
+		{TS: newer.Add(-3 * time.Second), Action: "pair.project-rotate", Command: `{"name":"pair-alex-laptop"}`},
 		{TS: older, Action: "profile.grant", Command: `{"profile":"alex-laptop"}`},
 		{TS: older.Add(-time.Second), Action: "pair.enroll", Command: `{"name":"alex-laptop"}`},
 	}
@@ -223,6 +226,46 @@ func TestServerHomeRecentChangesGroupJoinAuditRows(t *testing.T) {
 	changes := serverHomeRecentChanges(rows)
 	if len(changes) != 1 || changes[0].Summary != "alex-laptop 加入了" {
 		t.Fatalf("同一次加入的审计行应合并成一条，实际 %#v", changes)
+	}
+	if changes[0].TimeText != newer.Local().Format("2006-01-02 15:04:05") {
+		t.Fatalf("中心机最近变化应使用本机时区：%q", changes[0].TimeText)
+	}
+}
+
+func TestClientHomeRecentChangesTranslateSyncAuditAndCollapseRepeats(t *testing.T) {
+	newest := time.Date(2026, 12, 30, 17, 30, 10, 0, time.UTC)
+	rows := []OpsAuditRow{
+		{TS: newest, Action: "cache.pull", Status: "ok",
+			Command: `{"result":"ok","snapshot_revision":7,"server_count":2}`},
+		{TS: newest.Add(-time.Minute), Action: "cache.pull", Status: "ok",
+			Command: `{"result":"ok","snapshot_revision":6,"server_count":2}`},
+		{TS: newest.Add(-2 * time.Minute), ProjectName: "Claude Code", ServerName: "web-1",
+			Action: "exec", Command: "df -h", Status: "ok"},
+		{TS: newest.Add(-3 * time.Minute), Action: "cache.pull", Status: "error",
+			Command: `{"detail":"connect refused","result":"error","server_count":0,"snapshot_revision":0}`},
+	}
+
+	changes := clientHomeRecentChanges(rows)
+	want := []string{
+		"更新了本机数据，能用 2 台服务器",
+		"df -h",
+		"更新本机数据失败",
+	}
+	if len(changes) != len(want) {
+		t.Fatalf("连续同步只保留最新一条，实际 %#v", changes)
+	}
+	for index, expected := range want {
+		if changes[index].Summary != expected {
+			t.Fatalf("最近活动第 %d 行=%q，应为 %q；全部=%#v", index, changes[index].Summary, expected, changes)
+		}
+	}
+	for _, row := range changes {
+		if strings.HasPrefix(row.Summary, "{") || strings.Contains(row.Summary, "server_count") {
+			t.Fatalf("电脑最近活动不得显示原始 JSON：%#v", changes)
+		}
+	}
+	if changes[0].TimeText != newest.Local().Format("2006-01-02 15:04:05") {
+		t.Fatalf("电脑最近活动应使用本机时区：%q", changes[0].TimeText)
 	}
 }
 

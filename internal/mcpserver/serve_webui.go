@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -228,6 +230,10 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 		ServeAddresses:    serveAddresses,
 		ServeLoopbackOnly: serveListenLoopbackOnly(addr),
 		ReverifyWindow:    endToEndReverifyWindow(),
+		// 登录页在未设置管理密码时给出可复制的完整命令，需要当前程序
+		// 的绝对路径与操作系统。
+		InitializationOperatingSystem: runtime.GOOS,
+		InitializationExecutablePath:  serveWebUIExecutablePath(),
 	})
 	if err != nil {
 		return nil, err
@@ -266,6 +272,19 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 		}
 	}()
 	return manager, nil
+}
+
+// serveWebUIExecutablePath 返回当前 sshmgr 的绝对路径；读不到时返回空串，
+// 登录页会退回短命令。
+func serveWebUIExecutablePath() string {
+	executablePath, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if absolute, absErr := filepath.Abs(executablePath); absErr == nil {
+		return absolute
+	}
+	return executablePath
 }
 
 func appendListenerAddressOnce(addresses []string, address string) []string {

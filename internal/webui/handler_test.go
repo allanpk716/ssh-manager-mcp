@@ -598,11 +598,11 @@ func TestStandaloneRoleShowsPlainUseLabelWithoutReadOnlyNotice(t *testing.T) {
 
 func TestClientRoleShowsReadOnlyNoticeWithoutWriteEntries(t *testing.T) {
 	page := loginAndGetList(t, RoleClient, []ServerRow{{Name: "web-1"}}, "")
-	if !strings.Contains(page, "电脑 · 只读") {
+	if !strings.Contains(page, "已加入中心机") {
 		t.Fatalf("客户端角色应显示只读角色标记：\n%s", page)
 	}
 	if !strings.Contains(page, "这台电脑只能使用服务器；添加、修改请到中心机的管理页面。") {
-		t.Fatalf("客户端角色应显示中心机指引：\n%s", page)
+		t.Fatalf("客户端服务器列表应显示中心机指引：\n%s", page)
 	}
 	for _, path := range []string{`href="/ui/servers/new"`, `href="/ui/access/"`} {
 		if strings.Contains(page, path) {

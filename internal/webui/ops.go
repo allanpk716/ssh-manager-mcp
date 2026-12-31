@@ -328,7 +328,7 @@ func (h *handler) handleOpsAudit(w http.ResponseWriter, r *http.Request) {
 		olderPath = opsAuditPath + "?" + values.Encode()
 	}
 	data := pageData{
-		Title: "审计", OpsAuditRows: rows, OpsAuditFilter: view,
+		Title: "操作记录", OpsAuditRows: rows, OpsAuditFilter: view,
 		OpsAuditHasMore: hasMore, OpsAuditOlderPath: olderPath,
 	}
 	page := "audit.tmpl"

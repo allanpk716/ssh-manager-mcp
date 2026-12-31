@@ -4,13 +4,14 @@
 </header>
 {{if eq .JoinStatus.Phase "approved"}}
 <div class="join-sas-panel">
-<p class="join-sas-label">中心机页面上的数字</p>
+<p class="join-sas-label">这台电脑的数字</p>
 <p class="join-sas-value"><strong>{{.JoinStatus.SASDisplay}}</strong></p>
 <dl class="join-sas-details">
 <div><dt>这台电脑</dt><dd>{{.JoinStatus.ComputerName}}</dd></div>
 <div><dt>中心机地址</dt><dd>{{.JoinStatus.CenterAddress}}</dd></div>
 </dl>
 <p class="join-instruction">中心机已经批准。中心机页面上的数字也是 {{.JoinStatus.SASDisplay}} 吗？</p>
+<p class="join-countdown">{{.JoinStatus.RemainingText}}</p>
 <form method="post" action="/ui/join/confirm" class="join-actions">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <button class="primary-button" type="submit">数字一样，完成加入</button>
@@ -22,7 +23,7 @@
 </div>
 {{else if eq .JoinStatus.Phase "failed"}}
 {{if .JoinStatus.ErrorText}}<div class="operation-refusal"><p>{{.JoinStatus.ErrorText}}</p></div>{{end}}
-{{if .JoinStatus.NextActionText}}<a class="primary-button" href="{{.JoinStatus.NextActionHref}}">{{.JoinStatus.NextActionText}}</a>{{end}}
+{{if .JoinStatus.NextActionText}}<a class="primary-button join-failure-action" href="{{.JoinStatus.NextActionHref}}">{{.JoinStatus.NextActionText}}</a>{{end}}
 {{if .JoinStatus.TechnicalDetail}}
 <details class="tech-details"><summary>技术细节</summary><pre>{{.JoinStatus.TechnicalDetail}}</pre></details>
 {{end}}

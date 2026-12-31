@@ -145,6 +145,9 @@ type ServerListFilterView struct {
 	// ShowSearch 控制搜索框是否显示；单机在服务器少于 6 台且没有搜索
 	// 词时隐藏。
 	ShowSearch bool
+	// ShowAttentionFilter 控制「只看需要注意」是否显示：单机要有多于一
+	// 台服务器，电脑要登记过地点或网络，中心机始终显示。
+	ShowAttentionFilter bool
 }
 
 // ServerListOption 是服务器列表一个筛选选项；Note 说明地点层级或网络类
@@ -798,6 +801,16 @@ func (h *handler) handleServerList(w http.ResponseWriter, r *http.Request) {
 			)
 		}
 		rows = serverRows
+	} else if h.cfg.Role == RoleClient {
+		// 电脑端看不到「未设角色」这类只在中心机补全时有意义的提示。
+		clientRows := make([]ServerListEntry, len(rows))
+		copy(clientRows, rows)
+		for index := range clientRows {
+			clientRows[index].AttentionReasons = serverEditionListEntryAttentionReasons(
+				clientRows[index].AttentionReasons, clientRows[index].ConnectionTest, false,
+			)
+		}
+		rows = clientRows
 	}
 	nextSteps, err := h.standaloneNextSteps(r)
 	if err != nil {
@@ -846,10 +859,9 @@ func (h *handler) serverListViews(
 			return nil, nil, nil, err
 		}
 		filter.HasTopology = true
-		if h.cfg.Role == RoleStandalone {
-			// 单机只有登记过地点或网络才显示这两个筛选。
-			filter.HasTopology = topologyHasFilterOptions(topology)
-		}
+		// 只有登记过地点或网络才显示这两个筛选；没有登记过时空筛选只会
+		// 制造噪音。
+		filter.HasTopology = topologyHasFilterOptions(topology)
 	}
 	plainSuccessSummary := h.standaloneUsesPlainConnectionSummary(r, topology)
 	if plainSuccessSummary {
@@ -917,10 +929,14 @@ func (h *handler) serverListViews(
 	filter.Pills = serverListFilterPills(filter)
 	filter.ClearAllHref = serverListFilterHref(filter, "all")
 	filter.ShowSearch = true
-	if filter.Standalone && len(rows) < 6 && filter.Query == "" {
-		// 服务器太少时搜索框帮不上忙，先把屏幕留给内容；带搜索词时照常
-		// 显示，便于清除筛选。
+	if len(rows) < 6 && filter.Query == "" {
+		// 服务器不超过 5 台时搜索框帮不上忙，先把屏幕留给内容；带搜索词
+		// 时照常显示，便于清除筛选。
 		filter.ShowSearch = false
+	}
+	filter.ShowAttentionFilter = h.cfg.Role != RoleClient || filter.HasTopology
+	if filter.Standalone {
+		filter.ShowAttentionFilter = len(rows) > 1
 	}
 	return cards, filter, h.serverBatchView(profiles, secrets, shares), nil
 }

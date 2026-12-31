@@ -41,14 +41,16 @@ type JoinCenter struct {
 	Name           string
 	Address        string
 	DisplayAddress string
+	Selected       bool
 }
 
 // JoinStart describes one join request. Address is the complete join address
 // with a certificate fingerprint.
 type JoinStart struct {
-	ComputerName string
-	Address      string
-	ReplaceOld   bool
+	ComputerName      string
+	Address           string
+	AddressFromManual bool
+	ReplaceOld        bool
 }
 
 // JoinFailureKind maps an underlying failure to plain-language advice.
@@ -76,14 +78,28 @@ type JoinFailure struct {
 // JoinStatus is the safe view of an in-flight join request. It never carries a
 // project token, a device code, or a pairing request identifier.
 type JoinStatus struct {
-	Phase         JoinPhase
-	ComputerName  string
+	Phase        JoinPhase
+	ComputerName string
+	// CenterAddress is the normalized URL for display; it deliberately has
+	// no certificate fingerprint.
 	CenterAddress string
-	SAS           string
-	ExpiresAt     time.Time
-	NeedsReplace  bool
-	Failure       *JoinFailure
-	Finished      bool
+	// JoinAddress is the complete address including the #sha256:
+	// certificate fingerprint. The replace confirmation resubmits exactly
+	// this address because the fingerprint is mandatory.
+	JoinAddress string
+	// AddressFromManual reports that the user typed the join address by
+	// hand rather than choosing a center machine from the search results.
+	AddressFromManual bool
+	SAS               string
+	// ExpiresAt is the current phase deadline: while waiting for approval
+	// it is the enroll deadline; after approval it is the finish deadline.
+	ExpiresAt time.Time
+	// DeadlineEstimated reports that the finish deadline was estimated
+	// locally because the pairing protocol does not return it.
+	DeadlineEstimated bool
+	NeedsReplace      bool
+	Failure           *JoinFailure
+	Finished          bool
 }
 
 // Joiner is the page-level interface for joining a center machine.
@@ -167,12 +183,16 @@ func (h *handler) handleJoinPage(w http.ResponseWriter, r *http.Request) {
 	}
 	status := h.cfg.Joiner.JoinStatus()
 	if status.Phase == JoinPhaseNeedsReplace {
+		address := status.JoinAddress
+		if address == "" {
+			address = status.CenterAddress
+		}
 		h.renderJoinFind(w, r, &JoinFindView{
 			DefaultComputerName: h.cfg.Joiner.DefaultComputerName(),
 			ComputerName:        status.ComputerName,
-			Address:             status.CenterAddress,
-			ManualAddress:       status.CenterAddress,
-			ManualAddressOpen:   true,
+			Address:             address,
+			ManualAddress:       joinReplaceManualAddress(status),
+			ManualAddressOpen:   status.AddressFromManual,
 			ReplaceOld:          true,
 			Warning:             joinReplaceWarning,
 		})
@@ -192,7 +212,11 @@ func (h *handler) handleJoinPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) renderJoinFind(w http.ResponseWriter, r *http.Request, view *JoinFindView) {
-	h.renderPage(w, r, http.StatusOK, "join-find.tmpl", pageData{
+	h.renderJoinFindWithStatus(w, r, http.StatusOK, view)
+}
+
+func (h *handler) renderJoinFindWithStatus(w http.ResponseWriter, r *http.Request, status int, view *JoinFindView) {
+	h.renderPage(w, r, status, "join-find.tmpl", pageData{
 		Title: "加入中心机", JoinFind: view,
 	})
 }
@@ -213,6 +237,17 @@ func (h *handler) handleJoinSearch(w http.ResponseWriter, r *http.Request) {
 		view.TechnicalDetail = joinTechnicalDetail(err)
 	} else {
 		view.Centers = centers
+		selectedAddress := strings.TrimSpace(r.URL.Query().Get("address"))
+		selectedFound := false
+		for index := range view.Centers {
+			if selectedAddress != "" && view.Centers[index].Address == selectedAddress {
+				view.Centers[index].Selected = true
+				selectedFound = true
+			}
+		}
+		if !selectedFound && len(view.Centers) > 0 {
+			view.Centers[0].Selected = true
+		}
 	}
 	h.renderPage(w, r, http.StatusOK, "join-search.tmpl", pageData{
 		Title: "找中心机", JoinSearch: view,
@@ -232,28 +267,39 @@ func (h *handler) handleJoinStart(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusBadRequest, "申请加入失败", "表单无法解析，请刷新页面后重试。")
 		return
 	}
+	manualAddress := strings.TrimSpace(r.PostFormValue("manual_address"))
 	view := &JoinFindView{
 		DefaultComputerName: h.cfg.Joiner.DefaultComputerName(),
 		ComputerName:        strings.TrimSpace(r.PostFormValue("name")),
 	}
 	view.Address = strings.TrimSpace(r.PostFormValue("address"))
-	view.ManualAddress = strings.TrimSpace(r.PostFormValue("manual_address"))
-	view.ManualAddressOpen = view.ManualAddress != "" ||
-		r.PostFormValue("manual_address_open") == "1"
-	if manualAddress := strings.TrimSpace(r.PostFormValue("manual_address")); manualAddress != "" {
+	view.ManualAddress = manualAddress
+	view.ManualAddressOpen = view.ManualAddress != ""
+	if manualAddress != "" {
 		view.Address = manualAddress
 	}
 	if view.ComputerName == "" {
 		view.ComputerName = view.DefaultComputerName
 	}
+	if view.Address == "" {
+		view.Error = "请先选一台中心机，或者填写加入地址。"
+		h.renderJoinFindWithStatus(w, r, http.StatusBadRequest, view)
+		return
+	}
 	status, err := h.cfg.Joiner.StartJoin(JoinStart{
-		ComputerName: view.ComputerName,
-		Address:      view.Address,
-		ReplaceOld:   r.PostFormValue("replace_old") == "1",
+		ComputerName:      view.ComputerName,
+		Address:           view.Address,
+		AddressFromManual: manualAddress != "",
+		ReplaceOld:        r.PostFormValue("replace_old") == "1",
 	})
 	if status.NeedsReplace {
 		view.Warning = joinReplaceWarning
 		view.ReplaceOld = view.ComputerName == status.ComputerName
+		if status.JoinAddress != "" {
+			view.Address = status.JoinAddress
+		}
+		view.ManualAddress = joinReplaceManualAddress(status)
+		view.ManualAddressOpen = view.ManualAddress != ""
 		h.renderJoinFind(w, r, view)
 		return
 	}
@@ -375,7 +421,11 @@ func joinStatusView(status JoinStatus, now time.Time) *JoinStatusView {
 		SAS:           status.SAS,
 		SASDisplay:    formatSAS(status.SAS),
 	}
-	if !status.ExpiresAt.IsZero() && status.ExpiresAt.After(now) {
+	if status.Phase == JoinPhaseApproved && status.DeadlineEstimated {
+		// 与中心机的批准后完成时限一致（300 秒）；协议没有返回确切
+		// 截止时间，只能给出整句时限提示。
+		view.RemainingText = "请在 5 分钟内完成"
+	} else if !status.ExpiresAt.IsZero() && status.ExpiresAt.After(now) {
 		view.RemainingText = "剩余 " + joinDurationText(status.ExpiresAt.Sub(now))
 	} else if status.Phase == JoinPhaseWaiting || status.Phase == JoinPhaseStarting {
 		view.RemainingText = "剩余 0 秒"
@@ -392,6 +442,17 @@ func joinStatusView(status JoinStatus, now time.Time) *JoinStatusView {
 }
 
 const joinReplaceWarning = "继续会替换这台电脑上同名电脑的旧授权：加入成功后，旧授权立即失效，中心机只承认这次加入的授权；加入失败时旧授权不会被删除。"
+
+// joinReplaceManualAddress returns what the manual address box shows on a
+// replace confirmation: the complete join address only when the user typed it
+// by hand. An address chosen from the search results stays in the search list
+// instead, and the refreshed search reselects the same center machine.
+func joinReplaceManualAddress(status JoinStatus) string {
+	if status.AddressFromManual {
+		return status.JoinAddress
+	}
+	return ""
+}
 
 func joinFailureAction(kind JoinFailureKind) (string, string) {
 	switch kind {

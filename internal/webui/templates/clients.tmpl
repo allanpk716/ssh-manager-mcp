@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="client-page">
 <header class="assistant-header">
-<div><p class="assistant-kicker">电脑</p><h1>电脑</h1><p>已经加入这台中心机的电脑。每台电脑只能用你勾选的服务器。</p></div>
+<div><h1>电脑</h1><p>已经加入这台中心机的电脑。每台电脑只能用你勾选的服务器。</p></div>
 <a class="primary-button" href="/ui/clients/join">让一台电脑加入</a>
 </header>
 {{if .ClientPendingPairingCount}}
@@ -19,7 +19,7 @@
 {{if .UpgradeAvailable}}<span class="warning">有新版本</span>{{end}}
 {{if eq .ServerCount 0}}<span class="warning">还没有能用的服务器</span>{{end}}
 <small>能用 {{.ServerCount}} 台服务器</small>
-<small>上次更新 {{.RelativeUpdateText}}{{if .ClientVersion}} · 版本 {{.ClientVersion}}{{end}}</small>
+<small>{{.RelativeUpdateText}}{{if .ClientVersion}} · 版本 {{.ClientVersion}}{{end}}</small>
 </span>
 <span class="home-task-action">详情</span>
 </a>

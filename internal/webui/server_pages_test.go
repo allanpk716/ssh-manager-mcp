@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -84,9 +85,60 @@ func TestClientJoinPageShowsStepsAddressAndPollingRequests(t *testing.T) {
 		!strings.Contains(fragment, `href="/ui/clients/pairing/pair-1"`) {
 		t.Fatalf("加入页待批准请求片段状态码=%d 片段：\n%s", fragmentRecorder.Code, fragment)
 	}
+	if !strings.Contains(fragment, "6 位数字 314 159") ||
+		!strings.Contains(fragment, `class="home-task-action primary-button"`) {
+		t.Fatalf("待批准请求卡应显示 6 位数字并用主按钮去批准：\n%s", fragment)
+	}
 	if strings.Contains(fragment, `<form`) || strings.Contains(fragment, `name="server"`) ||
 		strings.Contains(fragment, `name="compared"`) {
 		t.Fatalf("加入页待批准请求片段只能是提示卡，不能包含会被轮询清空的表单：\n%s", fragment)
+	}
+	if strings.Index(body, `id="client-join-requests"`) > strings.Index(body, `class="standalone-steps client-join-steps"`) {
+		t.Fatalf("待批准请求卡应在三个步骤上方：\n%s", body)
+	}
+}
+
+func TestClientJoinRequestsPutNewestSameNameFirstAndWarnDuplicates(t *testing.T) {
+	store := pairingTestStore()
+	store.pairings = []AccessPairingSummary{
+		{ID: "pair-old", Name: "alex-laptop", TargetURL: "https://192.0.2.50:7878",
+			ShortCode: "111111", State: "pending", RemainingSeconds: 120, HasShortCode: true},
+		{ID: "pair-new", Name: "alex-laptop", TargetURL: "https://192.0.2.50:7878",
+			ShortCode: "222222", State: "pending", RemainingSeconds: 480, HasShortCode: true},
+		{ID: "pair-other", Name: "other-laptop", TargetURL: "https://192.0.2.50:7878",
+			ShortCode: "333333", State: "pending", RemainingSeconds: 300, HasShortCode: true},
+	}
+	handler, _, err := NewAuthority(Config{
+		Role: RoleServer, Servers: &stubServerSource{rows: []ServerRow{{ID: "srv-web", Name: "web-1"}}},
+		Access: store, Auth: &fakeAuthorityAuth{passwordSet: true, password: "correct-password"},
+		AllowedHosts: []string{"192.0.2.50"}, Port: 7879,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := authoritySuccessfulLogin(t, handler, "192.0.2.50:7879", "correct-password")
+
+	request := httptest.NewRequest(http.MethodGet, "/ui/clients/join/requests", nil)
+	request.Host = "192.0.2.50:7879"
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(cookie)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	fragment := recorder.Body.String()
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("待批准请求片段状态码=%d 片段：\n%s", recorder.Code, fragment)
+	}
+	if newAt := strings.Index(fragment, `href="/ui/clients/pairing/pair-new"`); newAt < 0 ||
+		newAt > strings.Index(fragment, `href="/ui/clients/pairing/pair-old"`) {
+		t.Fatalf("同名请求中最新的一条应排在最前：\n%s", fragment)
+	}
+	if strings.Count(fragment, "它申请了不止一次，请按 6 位数字认。") != 2 {
+		t.Fatalf("同名两条请求都应提示按 6 位数字认：\n%s", fragment)
+	}
+	for _, want := range []string{"6 位数字 222 222", "6 位数字 111 111", "6 位数字 333 333"} {
+		if !strings.Contains(fragment, want) {
+			t.Fatalf("待批准请求卡应显示 %q：\n%s", want, fragment)
+		}
 	}
 }
 
@@ -145,6 +197,27 @@ func TestPairingApprovedDetailFragmentReturnsCardOnly(t *testing.T) {
 	}
 	if !strings.Contains(fragment, "请到那台电脑上点「数字一样，完成加入」。还剩 2 分钟。") {
 		t.Fatalf("批准详情片段应显示下一步与剩余时间：\n%s", fragment)
+	}
+	if !strings.Contains(fragment, `class="pairing-approved-heading"`) ||
+		!strings.Contains(fragment, `class="pairing-approved-next"`) ||
+		strings.Contains(fragment, `class="pairing-comparison"><h2 class="pairing-instance">正在等`) {
+		t.Fatalf("批准后的等待标题不应放在比对框里，下一步应是主要说明：\n%s", fragment)
+	}
+}
+
+func TestPairingApprovalChecksSingleServerByDefault(t *testing.T) {
+	store := pairingTestStore()
+	servers := &stubServerSource{rows: []ServerRow{{ID: "srv-web", Name: "web-1"}}}
+	handler, _ := newServerPagesAuthority(t, servers, store)
+	cookie := authoritySuccessfulLogin(t, handler, "192.0.2.50:7879", "correct-password")
+
+	page := authorityGet(t, handler, "192.0.2.50:7879", "/ui/clients/pairing/pair-1", cookie)
+	body := readResponseBody(t, page)
+	if !strings.Contains(body, `value="srv-web" data-pairing-server checked`) {
+		t.Fatalf("只有一台服务器时应默认勾上它：\n%s", body)
+	}
+	if !strings.Contains(body, `class="pairing-server-fieldset"`) {
+		t.Fatalf("批准卡片应保留服务器勾选区：\n%s", body)
 	}
 }
 
@@ -212,6 +285,20 @@ func TestServerEditionWithoutTopologyDoesNotCountMissingRoleAsAttention(t *testi
 			t.Fatalf("没有登记地点或网络时，只缺用途不应算作需要注意：\n%s", body)
 		}
 	}
+	for _, banned := range []string{
+		"地点未登记", "全部地点", "全部网络", "逐台补全需要注意的服务器",
+		`aria-label="搜索服务器"`, "新增服务器",
+	} {
+		if strings.Contains(listBody, banned) {
+			t.Fatalf("没有登记地点或网络时的服务器列表不应显示 %q：\n%s", banned, listBody)
+		}
+	}
+	if !strings.Contains(listBody, "添加服务器") {
+		t.Fatalf("服务器列表按钮应与主页一致叫「添加服务器」：\n%s", listBody)
+	}
+	if !strings.Contains(listBody, `href="/ui/clients/">还没有电脑能用它`) {
+		t.Fatalf("零台电脑可用时应给出电脑页链接：\n%s", listBody)
+	}
 
 	handlerWithTopology, _, err := NewAuthority(Config{
 		Role: RoleServer, Servers: store, ServerWriter: &stubServerWriter{},
@@ -226,6 +313,42 @@ func TestServerEditionWithoutTopologyDoesNotCountMissingRoleAsAttention(t *testi
 	bodyWithTopology := readResponseBody(t, listWithTopology)
 	if !strings.Contains(bodyWithTopology, "未设角色") || !strings.Contains(bodyWithTopology, "needs-attention") {
 		t.Fatalf("登记过地点或网络后，缺用途仍应照旧提示：\n%s", bodyWithTopology)
+	}
+	if !strings.Contains(bodyWithTopology, "全部地点") || !strings.Contains(bodyWithTopology, "全部网络") {
+		t.Fatalf("登记过地点或网络后应显示地点与网络筛选：\n%s", bodyWithTopology)
+	}
+}
+
+func TestServerEditionServerListShowsSearchAndCompleteQueueWhenUseful(t *testing.T) {
+	rows := make([]ServerListEntry, 0, 6)
+	for index := 0; index < 6; index++ {
+		rows = append(rows, ServerListEntry{
+			ID: "srv-" + strconv.Itoa(index), Name: "web-" + strconv.Itoa(index),
+			User: "root", Host: "192.0.2." + strconv.Itoa(10+index), Port: 22,
+		})
+	}
+	rows[5].AttentionReasons = []string{models.ReasonNoCredential}
+	store := &stubServerStore{rows: rows}
+	auth := &fakeAuthorityAuth{passwordSet: true, password: "correct-password"}
+	handler, _, err := NewAuthority(Config{
+		Role: RoleServer, Servers: store, ServerWriter: &stubServerWriter{},
+		Access: &stubAccessStore{}, Auth: auth, Topology: emptyServerPagesTopologySource{},
+		AllowedHosts: []string{"127.0.0.1"}, Port: 7879,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := authoritySuccessfulLogin(t, handler, "127.0.0.1:7879", "correct-password")
+	list := authorityGet(t, handler, "127.0.0.1:7879", "/ui/servers/", cookie)
+	body := readResponseBody(t, list)
+	if !strings.Contains(body, `aria-label="搜索服务器"`) {
+		t.Fatalf("服务器超过 5 台时应显示搜索框：\n%s", body)
+	}
+	if !strings.Contains(body, "逐台补全需要注意的服务器") {
+		t.Fatalf("确实有需要注意的服务器时应显示补全入口：\n%s", body)
+	}
+	if strings.Contains(body, "全部地点") || strings.Contains(body, "全部网络") {
+		t.Fatalf("没有登记地点或网络时不应显示这两个筛选：\n%s", body)
 	}
 }
 

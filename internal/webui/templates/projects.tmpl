@@ -23,7 +23,7 @@
 <td>{{.TokenPrefix}}</td>
 <td>{{.StatusText}}</td>
 <td>{{.ProfileDisplay}}</td>
-<td>{{.CreatedAt.Format "2006-01-02 15:04"}}</td>
+<td>{{.CreatedAt.Local.Format "2006-01-02 15:04"}}</td>
 <td>
 {{if .CanRotate}}<form method="post" action="/ui/ops/access-tokens/rotate" class="inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="project_id" value="{{.ID}}"><button type="submit">轮换</button></form>{{end}}
 {{if .CanDisable}}<form method="post" action="/ui/ops/access-tokens/disable" class="inline-form"><input type="hidden" name="csrf_token" value="{{$.CSRFToken}}"><input type="hidden" name="project_id" value="{{.ID}}"><button type="submit">停用</button></form>{{end}}

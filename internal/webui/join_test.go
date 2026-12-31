@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ssh-manager-mcp/internal/joinaddress"
 )
 
 type stubJoiner struct {
@@ -40,9 +42,14 @@ func (s *stubJoiner) StartJoin(request JoinStart) (JoinStatus, error) {
 		return JoinStatus{}, errors.New("join address has no certificate fingerprint")
 	}
 	if s.needsReplace && !request.ReplaceOld {
+		address, err := joinaddress.Parse(request.Address)
+		if err != nil {
+			return JoinStatus{}, err
+		}
 		s.status = JoinStatus{
 			Phase: JoinPhaseNeedsReplace, ComputerName: request.ComputerName,
-			CenterAddress: request.Address, NeedsReplace: true,
+			CenterAddress: address.URL, JoinAddress: joinaddress.Format(address.URL, address.Fingerprint),
+			AddressFromManual: request.AddressFromManual, NeedsReplace: true,
 		}
 		return s.status, nil
 	}
@@ -350,6 +357,159 @@ func TestJoinWizardExistingComputerNameRequiresReplacementConfirmation(t *testin
 	}
 	if !joiner.start.ReplaceOld {
 		t.Fatalf("确认替换后应带替换标记：%#v", joiner.start)
+	}
+}
+
+func TestJoinReplaceConfirmationBackfillsCompleteAddressWhenReturningToPage(t *testing.T) {
+	joiner := &stubJoiner{needsReplace: true}
+	handler, startup := newInitializationWizardForTestWithConfig(t, &stubInitializer{}, func(config *Config) {
+		config.Joiner = joiner
+		config.InitializationClientConfig = &Config{
+			Role: RoleClient, Port: 18080, Servers: &stubServerSource{}, Ops: &stubOpsStore{},
+		}
+	})
+	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := start.Cookies()[0]
+	start.Body.Close()
+	page := wizardPage(t, handler, cookie, joinPath)
+	joinAddress := "https://192.0.2.10:7878#sha256:" + strings.Repeat("a", 64)
+
+	first := wizardPost(t, handler, cookie, joinStartPath, hiddenInputValue(t, page, "csrf_token"), url.Values{
+		"name": {"laptop"}, "manual_address": {joinAddress},
+	})
+	body := readBody(t, first)
+	if !strings.Contains(body, "继续会替换这台电脑上同名电脑的旧授权") {
+		t.Fatalf("重名应先要求确认替换：\n%s", body)
+	}
+
+	// 用户离开确认页后再从导航回到加入页：表单必须仍带完整加入地址，
+	// 不能退化为没有证书指纹的纯地址。
+	returned := wizardPage(t, handler, cookie, joinPath)
+	for _, want := range []string{
+		`name="manual_address" value="` + joinAddress + `"`,
+		`class="join-manual-address" open`,
+	} {
+		if !strings.Contains(returned, want) {
+			t.Fatalf("回到加入页后应保留 %q：\n%s", want, returned)
+		}
+	}
+
+	confirmed := wizardPost(t, handler, cookie, joinStartPath, hiddenInputValue(t, returned, "csrf_token"), url.Values{
+		"name": {"laptop"}, "manual_address": {joinAddress}, "replace_old": {"1"},
+	})
+	confirmed.Body.Close()
+	if confirmed.StatusCode != http.StatusSeeOther || confirmed.Header.Get("Location") != joinWaitingPath {
+		t.Fatalf("用回填地址确认替换应成功，状态码=%d 跳转=%q", confirmed.StatusCode, confirmed.Header.Get("Location"))
+	}
+}
+
+func TestJoinReplaceConfirmationFromSearchKeepsManualEmptyAndReselectsCenter(t *testing.T) {
+	firstAddress := "https://192.0.2.10:7878#sha256:" + strings.Repeat("a", 64)
+	secondAddress := "https://192.0.2.11:7878#sha256:" + strings.Repeat("b", 64)
+	joiner := &stubJoiner{needsReplace: true, centers: []JoinCenter{
+		{Name: "第一台中心机", Address: firstAddress, DisplayAddress: "192.0.2.10:7878"},
+		{Name: "第二台中心机", Address: secondAddress, DisplayAddress: "192.0.2.11:7878"},
+	}}
+	handler, startup := newInitializationWizardForTestWithConfig(t, &stubInitializer{}, func(config *Config) {
+		config.Joiner = joiner
+		config.InitializationClientConfig = &Config{
+			Role: RoleClient, Port: 18080, Servers: &stubServerSource{}, Ops: &stubOpsStore{},
+		}
+	})
+	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := start.Cookies()[0]
+	start.Body.Close()
+	page := wizardPage(t, handler, cookie, joinPath)
+
+	first := wizardPost(t, handler, cookie, joinStartPath, hiddenInputValue(t, page, "csrf_token"), url.Values{
+		"name": {"laptop"}, "address": {secondAddress},
+	})
+	body := readBody(t, first)
+	if !strings.Contains(body, "继续会替换这台电脑上同名电脑的旧授权") {
+		t.Fatalf("搜索结果路径同样应先要求确认替换：\n%s", body)
+	}
+	if strings.Contains(body, `value="`+secondAddress+`"`) && strings.Contains(body, `name="manual_address" value="`+secondAddress+`"`) {
+		t.Fatalf("搜索结果选择的地址不应回填到手动地址框：\n%s", body)
+	}
+	if !strings.Contains(body, `name="manual_address" value=""`) || strings.Contains(body, `class="join-manual-address" open`) {
+		t.Fatalf("手动地址框应保持收起且为空：\n%s", body)
+	}
+	searchWithSelection := "/ui/join/search?address=" + url.QueryEscape(secondAddress)
+	if !strings.Contains(body, `hx-get="`+searchWithSelection+`"`) {
+		t.Fatalf("搜索刷新应携带已选中的中心机：\n%s", body)
+	}
+
+	refreshed := wizardPage(t, handler, cookie, searchWithSelection)
+	if !strings.Contains(refreshed, `value="`+secondAddress+`" checked`) ||
+		strings.Contains(refreshed, `value="`+firstAddress+`" checked`) {
+		t.Fatalf("搜索刷新后仍应选中同一台中心机：\n%s", refreshed)
+	}
+
+	confirmed := wizardPost(t, handler, cookie, joinStartPath, hiddenInputValue(t, body, "csrf_token"), url.Values{
+		"name": {"laptop"}, "address": {secondAddress}, "replace_old": {"1"},
+	})
+	confirmed.Body.Close()
+	if confirmed.StatusCode != http.StatusSeeOther || confirmed.Header.Get("Location") != joinWaitingPath {
+		t.Fatalf("确认替换应成功，状态码=%d 跳转=%q", confirmed.StatusCode, confirmed.Header.Get("Location"))
+	}
+}
+
+func TestJoinStartWithoutAddressGivesPlainAdviceAndSkipsJoiner(t *testing.T) {
+	joiner := &stubJoiner{}
+	handler, startup := newInitializationWizardForTestWithConfig(t, &stubInitializer{}, func(config *Config) {
+		config.Joiner = joiner
+		config.InitializationClientConfig = &Config{
+			Role: RoleClient, Port: 18080, Servers: &stubServerSource{}, Ops: &stubOpsStore{},
+		}
+	})
+	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := start.Cookies()[0]
+	start.Body.Close()
+	page := wizardPage(t, handler, cookie, joinPath)
+	for _, want := range []string{
+		`data-join-form`, `data-join-search-results`, `data-join-manual-address`, `data-join-submit`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("加入页应包含供脚本使用的 %q：\n%s", want, page)
+		}
+	}
+
+	response := wizardPost(t, handler, cookie, joinStartPath, hiddenInputValue(t, page, "csrf_token"), url.Values{
+		"name": {"laptop"},
+	})
+	body := readBody(t, response)
+	if response.StatusCode != http.StatusBadRequest || !strings.Contains(body, "请先选一台中心机，或者填写加入地址。") {
+		t.Fatalf("空地址应给出明确提示，状态码=%d 页面：\n%s", response.StatusCode, body)
+	}
+	if joiner.start.Address != "" {
+		t.Fatalf("空地址不应发起加入申请：%#v", joiner.start)
+	}
+}
+
+func TestJoinApprovedPageShowsComputerDigitAndConfirmWindow(t *testing.T) {
+	joiner := &stubJoiner{}
+	joiner.status = JoinStatus{
+		Phase: JoinPhaseApproved, ComputerName: "laptop", SAS: "482913",
+		CenterAddress: "https://192.0.2.10:7878", ExpiresAt: time.Now().Add(5 * time.Minute),
+		DeadlineEstimated: true,
+	}
+	handler, startup := newInitializationWizardForTestWithConfig(t, &stubInitializer{}, func(config *Config) {
+		config.Joiner = joiner
+		config.InitializationClientConfig = &Config{
+			Role: RoleClient, Port: 18080, Servers: &stubServerSource{}, Ops: &stubOpsStore{},
+		}
+	})
+	start := exchangeStartupToken(t, handler, startup.URL("127.0.0.1:18080"))
+	cookie := start.Cookies()[0]
+	start.Body.Close()
+	page := wizardPage(t, handler, cookie, joinWaitingPath)
+	for _, want := range []string{"核对数字", "这台电脑的数字", "请在 5 分钟内完成"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("核对数字页应包含 %q：\n%s", want, page)
+		}
+	}
+	if strings.Contains(page, `class="join-sas-label">中心机页面上的数字`) {
+		t.Fatalf("小标题应说明显示的是这台电脑的数字：\n%s", page)
 	}
 }
 

@@ -10,7 +10,7 @@
 <tbody>
 {{range .OpsClientAuditRows}}
 <tr class="audit-row">
-<td>{{.TS.Format "2006-01-02 15:04:05"}}</td>
+<td>{{formatTime .TS}}</td>
 <td>{{.ProjectDisplay}}</td>
 <td>{{.ServerDisplay}}</td>
 <td>{{.Action}}</td>

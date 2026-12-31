@@ -13,7 +13,7 @@
 <div><dt>主机密钥指纹</dt><dd>{{if .OpsClientStatus.CertificateFingerprint}}{{.OpsClientStatus.CertificateFingerprint}}{{else}}—{{end}}</dd></div>
 <div><dt>可用范围</dt><dd>{{if .OpsClientStatus.Profile}}{{.OpsClientStatus.Profile}}{{else}}—{{end}}</dd></div>
 <div><dt>服务器数</dt><dd>{{.OpsClientStatus.ServerCount}}</dd></div>
-<div><dt>上次更新时间</dt><dd>{{if .OpsClientStatus.PulledAt.IsZero}}—{{else}}{{.OpsClientStatus.PulledAt.Format "2006-01-02 15:04:05"}}{{end}}</dd></div>
+<div><dt>上次更新时间</dt><dd>{{if .OpsClientStatus.PulledAt.IsZero}}—{{else}}{{formatTime .OpsClientStatus.PulledAt}}{{end}}</dd></div>
 <div><dt>资料版本</dt><dd>{{.OpsClientStatus.SnapshotRevision}}</dd></div>
 <div><dt>推荐版本</dt><dd>{{if .OpsClientStatus.RecommendedVersion}}{{.OpsClientStatus.RecommendedVersion}}{{else}}—{{end}}</dd></div>
 </dl>

@@ -102,14 +102,16 @@ func (s *fakeAuthorityAuth) WriteAudit(event AuditEvent) error {
 
 func TestAuthorityWithoutPasswordShowsOnlySetupGuidance(t *testing.T) {
 	handler, _, err := NewAuthority(Config{
-		Role:                   RoleServer,
-		Servers:                &stubServerSource{},
-		Access:                 &stubAccessStore{},
-		Auth:                   &fakeAuthorityAuth{},
-		CertificateFingerprint: "sha256:0123456789abcdef",
-		AllowedHosts:           []string{"127.0.0.1"},
-		Port:                   7879,
-		Now:                    func() time.Time { return time.Unix(1800000000, 0) },
+		Role:                          RoleServer,
+		Servers:                       &stubServerSource{},
+		Access:                        &stubAccessStore{},
+		Auth:                          &fakeAuthorityAuth{},
+		CertificateFingerprint:        "sha256:0123456789abcdef",
+		AllowedHosts:                  []string{"127.0.0.1"},
+		Port:                          7879,
+		InitializationOperatingSystem: "linux",
+		InitializationExecutablePath:  "/opt/sshmgr",
+		Now:                           func() time.Time { return time.Unix(1800000000, 0) },
 	})
 	if err != nil {
 		t.Fatalf("构造中心机 Web UI 失败：%v", err)
@@ -128,11 +130,17 @@ func TestAuthorityWithoutPasswordShowsOnlySetupGuidance(t *testing.T) {
 		t.Fatalf("未设口令的登录页状态码 = %d，应为 200，页面：\n%s", resp.StatusCode, page)
 	}
 	for _, want := range []string{
-		"登录中心机", "在这台中心机上运行", "sshmgr serve admin set", "设置管理密码", "sha256:0123456789abcdef", "技术细节",
+		"登录中心机", "复制下面这条命令运行", `sudo &#34;/opt/sshmgr&#34; serve admin set`, "sha256:0123456789abcdef", "技术细节",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("未设口令页面应包含 %q：\n%s", want, page)
 		}
+	}
+	if !strings.Contains(page, `class="copy-button" data-copy-target="admin-set-command"`) {
+		t.Fatalf("完整命令应带复制按钮：\n%s", page)
+	}
+	if strings.Contains(page, `aria-label="一级导航"`) {
+		t.Fatalf("未登录时不应显示一级导航：\n%s", page)
 	}
 	if strings.Contains(page, "sshmgr ui") {
 		t.Fatalf("serve 已运行时未设口令页面不应提示运行 `sshmgr ui`：\n%s", page)
@@ -145,6 +153,24 @@ func TestAuthorityWithoutPasswordShowsOnlySetupGuidance(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != loginPath {
 			t.Fatalf("未设口令时 %s 应跳转登录页，状态码=%d 跳转=%q", target, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+}
+
+func TestAuthorityLoginAdminSetCommandFollowsOperatingSystem(t *testing.T) {
+	tests := []struct {
+		operatingSystem string
+		executablePath  string
+		want            string
+	}{
+		{"linux", "/opt/sshmgr", `sudo "/opt/sshmgr" serve admin set`},
+		{"darwin", "/usr/local/bin/sshmgr", `sudo "/usr/local/bin/sshmgr" serve admin set`},
+		{"windows", `C:\Program Files\sshmgr\sshmgr.exe`, `& "C:\Program Files\sshmgr\sshmgr.exe" serve admin set`},
+		{"linux", "", "sshmgr serve admin set"},
+	}
+	for _, test := range tests {
+		if got := loginAdminSetCommand(test.operatingSystem, test.executablePath); got != test.want {
+			t.Fatalf("loginAdminSetCommand(%q, %q) = %q，应为 %q", test.operatingSystem, test.executablePath, got, test.want)
 		}
 	}
 }

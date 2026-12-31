@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"ssh-manager-mcp/internal/models"
 )
@@ -19,8 +20,9 @@ import (
 
 // Frozen window/TTL constants (spec §3.3-2/-6, rev4 — 一字不差).
 const (
-	// pairApprovedWindowSec: 批准 → finish 窗口 = 120 秒。
-	pairApprovedWindowSec int64 = 120
+	// pairApprovedWindowSec: 批准 → finish 窗口 = 300 秒。批准后可能要走到
+	// 另一台电脑上点确认，120 秒不够用。
+	pairApprovedWindowSec int64 = 300
 	// pairDeliveredTTLSec: delivered 行保留 5 分钟供幂等重放,过后懒清理。
 	// Stamped into approved_deadline AT DELIVERY TIME — the frozen schema has no
 	// delivered_at column, so approved_deadline doubles as the delivered clock
@@ -29,6 +31,12 @@ const (
 	// pairReplayLimit: delivered 密文重放上限;超出置 expired 并拒绝。
 	pairReplayLimit = 10
 )
+
+// PairApprovedWindow 返回批准后电脑完成加入的时限。网页加入流程在协议没有
+// 返回确切截止时间时用它估算剩余时间。
+func PairApprovedWindow() time.Duration {
+	return time.Duration(pairApprovedWindowSec) * time.Second
+}
 
 // Sentinel pairing errors — errors.Is-discriminable. T5 maps them onto HTTP
 // codes (quota/pending-dup → 409/429-class, window → 410, replay limit → 410,
@@ -305,7 +313,7 @@ func (s *Store) PairingByID(id []byte) (*PendingPairing, error) {
 // §3.3-3): `UPDATE ... SET state='approved' WHERE id=? AND state='pending' AND
 // enroll_deadline > now` — a stale (expired) or already-adjudicated row loses the
 // CAS and returns (false, nil) (the caller maps that to 409). On success the finish
-// window is stamped (approved_deadline = now+120s) and the pair.approve audit row
+// window is stamped (approved_deadline = now+300s) and the pair.approve audit row
 // commits IN THE SAME transaction (§3.3-8). Approving never touches key material —
 // the approval surface is key-state-free by design.
 func (s *Store) ApprovePairing(id []byte, profile string) (bool, error) {

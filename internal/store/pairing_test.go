@@ -71,7 +71,7 @@ func TestPairingStateMachine(t *testing.T) {
 		t.Fatalf("expired row must not approve: ok=%v err=%v", ok, err)
 	}
 
-	// 正常 CAS:批准成功,窗口盖章(approved_deadline = now+120)。
+	// 正常 CAS:批准成功,窗口盖章(approved_deadline = now+300)。
 	if ok, err := s.ApprovePairing(p.ID, "prof"); !ok || err != nil {
 		t.Fatalf("approve: ok=%v err=%v", ok, err)
 	}
@@ -92,8 +92,8 @@ func TestPairingStateMachine(t *testing.T) {
 	if approved == nil || approved.State != "approved" || approved.Profile != "prof" {
 		t.Fatalf("approved row missing/mismatch: %+v", list)
 	}
-	if approved.ApprovedDeadline <= time.Now().Unix() || approved.ApprovedDeadline > time.Now().Unix()+121 {
-		t.Fatalf("approved_deadline not stamped ~now+120: %d", approved.ApprovedDeadline)
+	if approved.ApprovedDeadline <= time.Now().Unix() || approved.ApprovedDeadline > time.Now().Unix()+int64(PairApprovedWindow().Seconds())+1 {
+		t.Fatalf("approved_deadline not stamped ~now+%d: %d", int64(PairApprovedWindow().Seconds()), approved.ApprovedDeadline)
 	}
 	// approve 落同事务 audit(pair.approve)。
 	if got := countAuditAction(t, s, "pair.approve"); got != 1 {
@@ -101,7 +101,7 @@ func TestPairingStateMachine(t *testing.T) {
 	}
 
 	// finish 时间谓词:approved_deadline 过期 → ErrPairingWindow(无 mint 副作用)。
-	s.NowFn = func() time.Time { return time.Now().Add(3 * time.Minute) }
+	s.NowFn = func() time.Time { return time.Now().Add(PairApprovedWindow() + time.Minute) }
 	sealed, err := s.FinishPairing(p.ID, func() bool { return true },
 		func(tx *sql.Tx) ([]byte, error) { return []byte("sealed"), nil })
 	if !errors.Is(err, ErrPairingWindow) {

@@ -18,12 +18,12 @@
 <h2 class="initialization-multi-heading">几台电脑一起用</h2>
 <p>密码和私钥只存在一台中心机上，其他电脑加入后就能用。</p>
 <div class="initialization-multi-actions">
-<form method="post" action="/ui/init/role">
+<form class="initialization-multi-form" method="post" action="/ui/init/role">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="role" value="client">
 <button class="initialization-advanced-button" type="submit">加入已有的中心机</button>
 </form>
-<form method="post" action="/ui/init/role">
+<form class="initialization-multi-form" method="post" action="/ui/init/role">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="role" value="server">
 <button class="initialization-advanced-button" type="submit">把这台设为中心机</button>
