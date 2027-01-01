@@ -12,28 +12,30 @@ flowchart LR
   B -->|"结果"| A
 ```
 
-- **能做什么**：执行命令、查日志、排查故障、上传下载文件、部署程序、转发端口。
-- **你来控制**：每个 AI 助手能用哪些服务器由你勾选，随时可以取消；它执行过什么都有记录。
-- **很轻**：只有一个程序文件，支持 Windows、macOS、Linux，不需要管理员权限，也不需要大模型的 API key。
+## 可以用来做什么
+
+- **查看状态**：磁盘还剩多少、服务有没有在运行。
+- **排查问题**：网站为什么报错，让 AI 去翻日志找原因。
+- **部署和改配置**：上传文件、更新程序、重启服务。
+- **连上服务器里的数据库或网页**：转发到你自己的电脑上使用。
+
+每个 AI 助手能用哪些服务器由你勾选，随时可以取消；它执行过什么都有记录。支持 Windows、macOS、Linux，只有一个程序文件，不需要大模型的 API key。
 
 > **如果你是 AI agent**：来安装的，读 [docs/agent-install.md](docs/agent-install.md) 并照做；已经能看到 `list_servers` 工具、要操作服务器的，读 [docs/agent-quickstart.md](docs/agent-quickstart.md)。不用先读其他文档。
 
 ## 视频教程
 
-第一次用，先看这个。6 分 24 秒，在一台电脑上从下载、启动到让 AI 真正查一次服务器：
+第一次用，看这一部就够了。6 分 24 秒，从下载、启动到让 AI 真正查一次服务器：
 
 https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 
-看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.26.0/sshmgr-tutorial.mp4)（19 MB）。
+看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.26.0/sshmgr-tutorial.mp4)（19 MB），或者看[图文版](docs/quickstart-single-machine.md)。
 
-一共四部，按你的情况选。点开后，视频在页面开头，下面是图文步骤：
+其他教程都有视频和图文，需要时再看：
 
-| 你的情况 | 先看入门 | 用顺了再看高级功能 |
-|---|---|---|
-| 只有一台电脑 | [单机版入门](docs/quickstart-single-machine.md)（6 分 24 秒，就是上面这部） | [单机版高级功能](docs/advanced-single-machine.md)（5 分 8 秒） |
-| 几台电脑共用一份服务器清单 | [多台电脑共用入门](docs/quickstart-multi-machine.md)（6 分 18 秒） | [多台电脑共用高级功能](docs/advanced-multi-machine.md)（4 分 34 秒） |
-
-几台电脑共用，就是选一台当**中心机**保存服务器清单和密码，其他电脑经你批准后加入，不用每台都添加一遍。安装步骤不同，直接照着[多台电脑共用入门](docs/quickstart-multi-machine.md)做；只有一台电脑，继续往下看。
+- [多台电脑共用入门](docs/quickstart-multi-machine.md)：几台电脑共用一份服务器清单，不用每台都添加一遍。安装步骤和下面不同，直接照那篇做。
+- [单机版高级功能](docs/advanced-single-machine.md)：让 AI 做危险操作前先问你、保管程序密钥、备份等。
+- [多台电脑共用高级功能](docs/advanced-multi-machine.md)：给不同电脑不同的权限、统一设置规则等。
 
 ## 安装
 
@@ -88,21 +90,6 @@ https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 
 能回答就成功了。管理页面可以关掉，AI 照样能用。中间哪一步没成功，看[新手教程的「遇到问题」](docs/quickstart-single-machine.md#遇到问题)。
 
-## 高级功能
-
-装好、用顺了以后再看。每个功能解决一个具体问题，不设置也不影响使用：
-
-| 你遇到的问题 | 用这个功能 |
-|---|---|
-| 怕 AI 误操作，想让它先问你 | 危险命令保护 |
-| 程序要用密钥，又不想让 AI 看到 | 密码与密钥 |
-| 服务器要用网络硬盘里的文件 | 共享存储 |
-| 记不住哪台服务器装了什么 | 软件清单 |
-| 几台电脑要给不同的权限 | 权限分组 |
-| 怕电脑坏了、东西丢了 | 备份 |
-
-做法和视频在这里：[单机版高级功能](docs/advanced-single-machine.md)、[多台电脑共用高级功能](docs/advanced-multi-machine.md)。
-
 ## 使用前要知道的三件事
 
 1. **AI 看不到密码，但真的能在服务器上执行命令。** 重要的服务器可以先不勾选，或者给它一个权限比较小的账号。
@@ -111,13 +98,6 @@ https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 
 ## 更多文档
 
-| 想做什么 | 看这里 |
-|---|---|
-| 看 AI 还能帮你做哪些事 | [应用场景](docs/scenarios.md) |
-| 了解管理页面的每个功能 | [管理页面说明](docs/web-ui-single-machine.md) |
-| 备份，或者搬到另一台电脑 | [备份与恢复](docs/backup-restore.md) |
-| 用命令行操作 | [命令行教程](docs/getting-started.md) |
-| 几台电脑共用一份服务器清单 | [多台电脑共用新手教程](docs/quickstart-multi-machine.md)、[管理页面说明](docs/web-ui-multi-machine.md) |
-| 让 AI agent 学会正确使用 | [给 agent 的使用教程](docs/agent-quickstart.md)、[完整工具手册](docs/agent-tools.md) |
-| 查全部工具、命令、安全模型、环境变量 | [详细参考](docs/reference.md) |
-| 浏览所有文档 | [文档目录](docs/README.md) |
+- [应用场景](docs/scenarios.md)：AI 还能帮你做哪些事
+- [备份与恢复](docs/backup-restore.md)：备份，或者搬到另一台电脑
+- [文档目录](docs/README.md)：管理页面说明、命令行教程、详细参考等全部文档
