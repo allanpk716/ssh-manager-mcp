@@ -20,25 +20,20 @@ flowchart LR
 
 ## 视频教程
 
-只有一台电脑，看这个。6 分 24 秒，从下载、启动到让 AI 真正查一次服务器：
+第一次用，先看这个。6 分 24 秒，在一台电脑上从下载、启动到让 AI 真正查一次服务器：
 
 https://github.com/user-attachments/assets/7f6a1724-4293-452f-b663-9922d6ca3a99
 
-看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.26.0/sshmgr-tutorial.mp4)（19 MB）。喜欢看图文，看[单机版新手教程](docs/quickstart-single-machine.md)，内容一样。
+看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.26.0/sshmgr-tutorial.mp4)（19 MB）。
 
-## 几台电脑一起用
+一共四部，按你的情况选。点开后，视频在页面开头，下面是图文步骤：
 
-有好几台电脑？选一台当**中心机**保存服务器清单和密码，其他电脑经你批准后加入，上面的 AI 就能直接用，不用每台都添加一遍：
+| 你的情况 | 先看入门 | 用顺了再看高级功能 |
+|---|---|---|
+| 只有一台电脑 | [单机版入门](docs/quickstart-single-machine.md)（6 分 24 秒，就是上面这部） | [单机版高级功能](docs/advanced-single-machine.md)（5 分 8 秒） |
+| 几台电脑共用一份服务器清单 | [多台电脑共用入门](docs/quickstart-multi-machine.md)（6 分 18 秒） | [多台电脑共用高级功能](docs/advanced-multi-machine.md)（4 分 34 秒） |
 
-```bash
-sudo ./sshmgr serve setup     # 在中心机上运行一次，其余都在网页里点
-```
-
-照着[多台电脑共用新手教程](docs/quickstart-multi-machine.md)做，大约 15 分钟。也可以看视频，6 分 18 秒：
-
-https://github.com/user-attachments/assets/080730b9-ffdd-4b04-a5dc-a71f4e05d2b7
-
-看不清或打不开，可以[下载 1080p 版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.27.0/sshmgr-server-tutorial.mp4)（17 MB）。只有一台电脑，继续往下看。
+几台电脑共用，就是选一台当**中心机**保存服务器清单和密码，其他电脑经你批准后加入，不用每台都添加一遍。安装步骤不同，直接照着[多台电脑共用入门](docs/quickstart-multi-machine.md)做；只有一台电脑，继续往下看。
 
 ## 安装
 
@@ -106,15 +101,7 @@ https://github.com/user-attachments/assets/080730b9-ffdd-4b04-a5dc-a71f4e05d2b7
 | 几台电脑要给不同的权限 | 权限分组 |
 | 怕电脑坏了、东西丢了 | 备份 |
 
-**只有一台电脑**，看[单机版高级教程](docs/advanced-single-machine.md)，或者看视频，5 分 8 秒：
-
-https://github.com/user-attachments/assets/437f7b97-f650-40c5-941e-ff950abbb32a
-
-**几台电脑共用中心机**，看[多台电脑共用高级教程](docs/advanced-multi-machine.md)，或者看视频，4 分 34 秒：
-
-https://github.com/user-attachments/assets/6975b073-422d-40c1-b955-8babb0302bea
-
-看不清或打不开，可以下载 1080p 版：[单机版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-tutorial.mp4)（16 MB）、[多台电脑共用版](https://github.com/allanpk716/ssh-manager-mcp/releases/download/v0.28.0/sshmgr-advanced-server-tutorial.mp4)（15 MB）。
+做法和视频在这里：[单机版高级功能](docs/advanced-single-machine.md)、[多台电脑共用高级功能](docs/advanced-multi-machine.md)。
 
 ## 使用前要知道的三件事
 
