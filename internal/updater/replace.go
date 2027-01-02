@@ -43,11 +43,12 @@ var (
 	currentGOOS  = runtime.GOOS // ReplaceBinary's branch dispatch, seam for cross-branch tests
 )
 
-// Staged-version self-check guardrails (spec §4.3): 10s budget for the
+// Staged-version self-check guardrails (spec §4.3): 30s budget for the
 // staged binary to answer `version`, output capped at 4KiB. Package vars
 // solely so tests can shrink them; production code must never mutate them.
 var (
-	stagedCheckTimeout = 10 * time.Second
+	// Windows 首次运行刚下载的程序时会先做安全扫描,流水线上实测偶尔超过 10 秒。
+	stagedCheckTimeout = 30 * time.Second
 	stagedOutputLimit  = int64(4 << 10)
 )
 
