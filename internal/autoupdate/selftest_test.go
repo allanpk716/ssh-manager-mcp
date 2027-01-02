@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -78,8 +79,13 @@ func TestRunSelfTestHonoursParentContext(t *testing.T) {
 	cfg := baseConfig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
+	// 用真实存在的程序:Windows 会先报「找不到文件」,盖住取消。
+	program, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now()
-	err := runSelfTest(ctx, cfg, "/does-not-exist-sshmgr", "0.2.0")
+	err = runSelfTest(ctx, cfg, program, "0.2.0")
 	if err == nil {
 		t.Fatal("a cancelled self test must fail")
 	}

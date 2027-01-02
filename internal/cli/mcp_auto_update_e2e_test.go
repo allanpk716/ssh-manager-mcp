@@ -796,11 +796,17 @@ func (r *autoUpdateE2ERun) waitForDiskReplacement(t *testing.T) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		onDisk, err := os.ReadFile(r.clientBinary)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if bytes.Equal(onDisk, r.e2e.newBinaryRaw) {
+		// 先等替换完成后才写的代际信号,再读一次程序文件。Windows 替换时要先
+		// 改名旧文件再放入新文件,中间有一瞬文件不存在;反复读取程序文件还会
+		// 占用它,反过来挡住替换。
+		if _, ok := updater.ReadGenerationSignal(r.clientBinary); ok {
+			onDisk, err := os.ReadFile(r.clientBinary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(onDisk, r.e2e.newBinaryRaw) {
+				t.Fatal("已写代际信号，但程序文件不是 0.30.0")
+			}
 			return
 		}
 		if time.Now().After(deadline) {
