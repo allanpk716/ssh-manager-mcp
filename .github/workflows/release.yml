@@ -44,3 +44,6 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 同一提交可能同时有预发布标签和正式标签；明确使用触发本次构建的标签，
+          # 否则 GoReleaser 会选中预发布标签，向已有的版本重复上传而失败。
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
