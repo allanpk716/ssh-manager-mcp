@@ -229,7 +229,7 @@ download 方向相反（download 封顶防的是大文件全文灌进上下文�
 
 ### 更新面（`sshmgr update`）收窄声明（Plan 44）
 
-自更新是新增的网络取包 + 本地执行面，按窄口径收口：①**vault 数据零触碰**（master.key / store.db 不读不写）；②**权限面**——update 对**文件**只需 exe 目录写权，对**服务**重启需提权、失败路径只打印手工命令由 owner 执行，**update 自身永不自动提权**；③**无后台自动检查/自动更新**（升级次序铁律：先迁 client 后升 serve，时点由 owner 手动拍板——见 [deployment-modes.md](./deployment-modes.md) 置顶 v0.13.0 runbook）；④**降级无防**（有意：`--version` 即回滚通道，但有显式警告）；⑤传输面强制 https（仅环回字面量 `{127.0.0.1, ::1}` 例外）+ 每一跳宿主白名单 + 同 release checksums，自定义 `SSHMGR_UPDATE_BASE` 时证据行醒目显示。残余风险见 §3.8（R13）。
+自更新是新增的网络取包 + 本地执行面，按窄口径收口：①**vault 数据零触碰**（master.key / store.db 不读不写）；②**权限面**——update 对**文件**只需 exe 目录写权，对**服务**重启需提权、失败路径只打印手工命令由 owner 执行，**update 自身永不自动提权**；③v0.30.0 起客户端有受中心机开关控制的自动升级，但仍只在成功核对快照后行动，且权威端只能下发版本号（见 [ADR 0027](./adr/0027-client-auto-update.md)）；④**自动升级不降级**（手动 `--version` 仍是回滚通道，但有显式警告）；⑤传输面强制 https（仅环回字面量 `{127.0.0.1, ::1}` 例外）+ 每一跳宿主白名单 + 同 release checksums，自定义 `SSHMGR_UPDATE_BASE` 时证据行醒目显示。残余风险见 §3.8（R13）。
 
 ### relay_file 大文件中继的边界（Plan 47；发版批次 owner 拍板）
 

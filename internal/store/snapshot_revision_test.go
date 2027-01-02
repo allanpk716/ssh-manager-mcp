@@ -1380,7 +1380,7 @@ func TestSnapshotRevision_AuditOnlyWritesDoNotAdvance(t *testing.T) {
 		{"普通远程命令审计", func() error {
 			return s.WriteAudit(AuditRow{Action: "exec", ServerID: seed.serverID, Command: "uptime", Status: "ok"})
 		}},
-		{"记录设备码最后拉取时间", func() error { return s.TouchCacheToken(tokenID, "1.2.3") }},
+		{"记录设备码最后拉取时间", func() error { return s.TouchCacheToken(tokenID, "1.2.3", "") }},
 		{"吊销设备码", func() error { return s.RevokeCacheToken("laptop") }},
 	}
 	for _, w := range writes {

@@ -15,6 +15,14 @@ var Version = "dev"
 // HTTP 请求头。
 const ClientVersionHeader = "X-Sshmgr-Client-Version"
 
+// UpdateStatusHeader 是客户端向权威端报告自动升级结果状态的请求头。新客户端
+// 在带设备码的权威端请求里始终携带它；值只允许 internal/autoupdate 里的
+// 固定枚举，没有失败时值为 UpdateStatusNone。旧客户端不发送这个请求头。
+const UpdateStatusHeader = "X-Sshmgr-Update-Status"
+
+// UpdateStatusNone 表示客户端自动升级没有失败。权威端把它存为空串。
+const UpdateStatusNone = "none"
+
 // Owner is the GitHub owner of the release repository — used by the
 // self-update flow to build the releases API URL (spec §4.1:
 // repos/allanpk716/ssh-manager-mcp/releases/...).

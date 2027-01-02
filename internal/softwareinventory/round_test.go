@@ -259,7 +259,7 @@ func TestRoundManagerClientDeviceWaitsThenSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	touchBefore := time.Now()
-	if err := st.TouchCacheToken(tokenID, ""); err != nil {
+	if err := st.TouchCacheToken(tokenID, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	touchAfter := time.Now()
@@ -556,7 +556,7 @@ func TestRoundManagerSingleDeviceClientRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	touchBefore := time.Now()
-	if err := st.TouchCacheToken(tokenID, ""); err != nil {
+	if err := st.TouchCacheToken(tokenID, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	touchAfter := time.Now()

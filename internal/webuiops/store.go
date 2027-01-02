@@ -9,6 +9,7 @@ import (
 
 	"ssh-manager-mcp/internal/ops"
 	"ssh-manager-mcp/internal/store"
+	"ssh-manager-mcp/internal/updater"
 	"ssh-manager-mcp/internal/webui"
 )
 
@@ -603,6 +604,9 @@ func webuiUpdateStatus(status ops.UpdateStatus) webui.OpsUpdateStatus {
 func webuiUpdateError(err error) error {
 	if errors.Is(err, ops.ErrUpdateInProgress) {
 		return &webui.OpsUpdateError{Step: webui.OpsUpdateStepInProgress, Message: "升级正在进行，请等待当前升级完成后重试。"}
+	}
+	if errors.Is(err, updater.ErrProgramUpdateBusy) {
+		return &webui.OpsUpdateError{Step: webui.OpsUpdateStepInProgress, Message: "另一个升级正在替换同一个 sshmgr 程序文件；请等它结束后再试。"}
 	}
 	var updateErr *ops.UpdateError
 	if errors.As(err, &updateErr) {

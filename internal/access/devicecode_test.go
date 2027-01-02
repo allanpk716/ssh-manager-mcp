@@ -150,7 +150,7 @@ func TestListDeviceCodesIncludesRevokedAndClientVersion(t *testing.T) {
 	if _, _, err := st.AddCacheToken("desk", opsID); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.TouchCacheToken(laptopID, "v1.2.3"); err != nil {
+	if err := st.TouchCacheToken(laptopID, "v1.2.3", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.RevokeCacheToken("desk"); err != nil {

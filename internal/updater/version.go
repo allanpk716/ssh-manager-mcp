@@ -144,6 +144,13 @@ func CompareVersions(a, b Version) int {
 // 空，不能单凭推荐版本为空推出权威端过旧；同时 updater 不能依赖
 // clientfeatures，否则会形成依赖环（clientfeatures 已经依赖 updater）。
 func VersionMismatchHint(clientVersion, recommendedVersion string, authorityTooOld bool) string {
+	return VersionMismatchHintDetailed(clientVersion, recommendedVersion, authorityTooOld, false, "")
+}
+
+// VersionMismatchHintDetailed 在原有版本提示上叠加客户端自动升级状态。
+// autoUpdateEnabled 为 true 且 failureText 为空时，提示无需人工处理；有失败
+// 说明或开关关闭时保留可执行的手动命令。failureText 应由固定枚举换算而来。
+func VersionMismatchHintDetailed(clientVersion, recommendedVersion string, authorityTooOld, autoUpdateEnabled bool, failureText string) string {
 	client, err := ParseVersion(clientVersion)
 	if err != nil {
 		return ""
@@ -157,9 +164,36 @@ func VersionMismatchHint(clientVersion, recommendedVersion string, authorityTooO
 	}
 	switch CompareVersions(client, recommended) {
 	case -1:
+		if autoUpdateEnabled && failureText == "" {
+			return fmt.Sprintf("客户端 %s 落后于权威端 %s，正在自动升级，无需手动处理", clientVersion, recommendedVersion)
+		}
+		if autoUpdateEnabled && failureText != "" {
+			// 失败说明本身已经给出人能执行的出路（只有没有写入权限要求
+			// 手动运行命令），这里不再重复命令。
+			return fmt.Sprintf("客户端 %s 落后于权威端 %s，自动升级失败：%s", clientVersion, recommendedVersion, failureText)
+		}
 		return fmt.Sprintf("客户端 %s 落后于权威端 %s，运行 `sshmgr update` 升级", clientVersion, recommendedVersion)
 	case 1:
 		return fmt.Sprintf("客户端 %s 比权威端 %s 新，建议先升级权威端", clientVersion, recommendedVersion)
+	default:
+		return ""
+	}
+}
+
+// ClientAutoUpdateStatusText 把客户端自动升级的固定枚举换成所有界面共用的
+// 中文说明；未知值返回空串。
+func ClientAutoUpdateStatusText(status string) string {
+	switch status {
+	case "no_permission":
+		return "没有写入程序目录的权限，请在那台电脑用管理员身份运行 sshmgr update"
+	case "download_failed":
+		return "下载或读取发布信息失败，已继续使用旧版本，稍后会自动重试"
+	case "verify_failed":
+		return "校验发布包失败，已继续使用旧版本，稍后会自动重试"
+	case "selftest_failed":
+		return "新版本试启动没有通过，已继续使用旧版本，稍后会自动重试"
+	case "replace_failed":
+		return "替换程序失败，已继续使用旧版本，稍后会自动重试"
 	default:
 		return ""
 	}

@@ -2,9 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -101,12 +104,43 @@ func waitCLIProbeResults(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		if _, err := os.Stat(path); err == nil {
+			waitDirectorySettled(t, filepath.Dir(path))
 			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("等待后台建连测速写入 %s 超时", path)
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// waitDirectorySettled 等后台测速把目录写完:结果文件出现之后,同一批写入还会
+// 创建、改名临时文件;这时结束测试,清理临时目录会因目录非空而失败。
+func waitDirectorySettled(t *testing.T, dir string) {
+	t.Helper()
+	describe := func() string {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err.Error()
+		}
+		var b strings.Builder
+		for _, entry := range entries {
+			if info, err := entry.Info(); err == nil {
+				fmt.Fprintf(&b, "%s|%d|%d\n", entry.Name(), info.Size(), info.ModTime().UnixNano())
+			}
+		}
+		return b.String()
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	last, since := describe(), time.Now()
+	for time.Since(since) < 250*time.Millisecond {
+		if time.Now().After(deadline) {
+			t.Fatalf("后台建连测速一直在写 %s", dir)
+		}
+		time.Sleep(10 * time.Millisecond)
+		if current := describe(); current != last {
+			last, since = current, time.Now()
+		}
 	}
 }
 

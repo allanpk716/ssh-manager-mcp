@@ -85,6 +85,7 @@ var settingDefinitions = []settingDefinition{
 	{key: "serve.pairing", settingType: SettingTypeSwitch, defaultValue: "true", effect: "约 5 秒内生效", overridable: true},
 	{key: "serve.discovery", settingType: SettingTypeSwitch, defaultValue: "true", effect: "约 5 秒内生效", overridable: true},
 	{key: "serve.metadata_edit", settingType: SettingTypeSwitch, defaultValue: "true", effect: "约 5 秒内生效", overridable: true},
+	{key: store.ClientAutoUpdateSettingKey, settingType: SettingTypeSwitch, defaultValue: "true", effect: "约 5 分钟内生效", overridable: false},
 	{key: "serve.ui_listen", settingType: SettingTypeListenAddresses, defaultValue: "", effect: "约 5 秒内生效"},
 	{key: "serve.ui_port", settingType: SettingTypePort, defaultValue: "7879", effect: "重启服务后生效"},
 	{key: "serve.discovery_name", settingType: SettingTypeDiscoveryName, defaultValue: "", effect: "重启服务后生效"},
@@ -252,6 +253,12 @@ func (m *Manager) SetSetting(key, value string, src Source) error {
 	if !stored {
 		oldValue = definition.defaultValue
 	}
+	if key == store.ClientAutoUpdateSettingKey && oldValue != normalized {
+		if err := m.st.SetSettingAndBumpSnapshotRevision(key, normalized); err != nil {
+			return err
+		}
+		return m.writeSettingAudit("setting.set", key, oldValue, normalized, src)
+	}
 	if err := m.st.SetSetting(key, normalized); err != nil {
 		return err
 	}
@@ -281,6 +288,12 @@ func (m *Manager) UnsetSetting(key string, src Source) error {
 	}
 	if !stored {
 		return nil
+	}
+	if key == store.ClientAutoUpdateSettingKey && oldValue != definition.defaultValue {
+		if err := m.st.SetSettingAndBumpSnapshotRevision(key, ""); err != nil {
+			return err
+		}
+		return m.writeSettingAudit("setting.unset", key, oldValue, definition.defaultValue, src)
 	}
 	if err := m.st.SetSetting(key, ""); err != nil {
 		return err

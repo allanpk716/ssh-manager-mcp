@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,7 +22,7 @@ func resolveMaxOffline(dir string) (time.Duration, error) {
 	if strings.TrimSpace(os.Getenv("SSHMGR_CACHE_MAX_OFFLINE")) != "" {
 		return cacheMaxOffline()
 	}
-	blob, err := os.ReadFile(filepath.Join(dir, "cache.config.json"))
+	blob, err := readAtomicallyReplacedFile(filepath.Join(dir, "cache.config.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
@@ -40,6 +41,10 @@ func resolveMaxOffline(dir string) (time.Duration, error) {
 // envSnapshotPollInterval 是快照修订号轮询间隔的环境变量覆盖入口,
 // 写法与 SSHMGR_CACHE_MAX_OFFLINE 相同:进程在场时压过实例配置文件。
 const envSnapshotPollInterval = "SSHMGR_CACHE_SNAPSHOT_POLL_INTERVAL"
+
+// testAutoUpdateIntervalEnv 缩短自动升级端到端测试里的快照轮询间隔。生产
+// 不设置；正值以毫秒生效。
+const testAutoUpdateIntervalEnv = "SSHMGR_TEST_AUTO_UPDATE_INTERVAL_MS"
 
 // DefaultSnapshotPollInterval 是快照修订号轮询的默认间隔(5 分钟)。
 const DefaultSnapshotPollInterval = 5 * time.Minute
@@ -71,7 +76,7 @@ func parseSnapshotPollInterval(v, source string) (time.Duration, error) {
 // readCacheConfigFile 读取实例的 cache.config.json;文件不存在时返回零值结构。
 // 损坏或不可读一律报错(fail-closed,与离线上限的读法一致)。
 func readCacheConfigFile(dir string) (cacheConfigFile, error) {
-	blob, err := os.ReadFile(filepath.Join(dir, "cache.config.json"))
+	blob, err := readAtomicallyReplacedFile(filepath.Join(dir, "cache.config.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return cacheConfigFile{}, nil
 	}
@@ -89,6 +94,13 @@ func readCacheConfigFile(dir string) (cacheConfigFile, error) {
 // 来源标签("default" / "file" / "env"),供 `cache config` 显示与桥启动读取。
 // 环境变量在场时压过文件;两者都未设置时用默认值 5 分钟。
 func EffectiveSnapshotPollInterval(dir string) (time.Duration, string, error) {
+	if raw := strings.TrimSpace(os.Getenv(testAutoUpdateIntervalEnv)); raw != "" {
+		milliseconds, err := strconv.Atoi(raw)
+		if err != nil || milliseconds <= 0 {
+			return 0, "test", fmt.Errorf("invalid %s %q: must be positive milliseconds", testAutoUpdateIntervalEnv, raw)
+		}
+		return time.Duration(milliseconds) * time.Millisecond, "test", nil
+	}
 	envValue := strings.TrimSpace(os.Getenv(envSnapshotPollInterval))
 	if envValue != "" {
 		d, err := parseSnapshotPollInterval(envValue, envSnapshotPollInterval)
@@ -175,7 +187,7 @@ func ValidateMaxOffline(v string) (time.Duration, error) {
 // pull writes what an env-less loader will later refuse ("pulls but won't
 // load"). The LOAD side keeps env-wins (batch-1 semantics, §13.14).
 func validateCapFileIndependent(dir string) error {
-	blob, err := os.ReadFile(filepath.Join(dir, "cache.config.json"))
+	blob, err := readAtomicallyReplacedFile(filepath.Join(dir, "cache.config.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
@@ -200,7 +212,7 @@ func EffectiveMaxOffline(dir string) (time.Duration, string, error) {
 		d, err := cacheMaxOffline()
 		return d, "env", err
 	}
-	blob, err := os.ReadFile(filepath.Join(dir, "cache.config.json"))
+	blob, err := readAtomicallyReplacedFile(filepath.Join(dir, "cache.config.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, "off", nil
 	}

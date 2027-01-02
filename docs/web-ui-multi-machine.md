@@ -48,6 +48,7 @@ sudo ./sshmgr serve setup          # Linux / macOS；Windows 在「终端（管�
 列出已加入的电脑。点开一台，可以：
 
 - **勾选它能用哪些服务器**。保存后，正在用的 AI 下次查询时就会更新，最迟 5 分钟；想马上更新，在那台电脑的主页点「立即同步」。几台电脑共用同一个权限分组时，页面会先说明会影响哪几台。
+- **查看版本与自动升级状态**。客户端落后时会显示是否有新版本；自动升级失败时，会显示可以直接照着处理的原因。
 - **移除这台电脑**。它下次同步时就会失去授权，本机的副本随之作废。一直不联网的电脑收不到这个通知，所以电脑丢失时还要改服务器密码，见 [threat-model.md](./threat-model.md)。
 
 命令行：`sshmgr cache-tokens ls`、`sshmgr cache-tokens revoke <电脑名>`。
@@ -65,6 +66,12 @@ sudo ./sshmgr serve setup          # Linux / macOS；Windows 在「终端（管�
 申请 10 分钟内有效，批准后要在 5 分钟内到那台电脑上点完成。它连接的地址不是中心机已知的地址时，页面只允许拒绝；如果确实是你自己做的端口转发，先登记这个地址：`sshmgr settings set serve.public_addresses <地址>`。
 
 命令行：`sshmgr serve pair ls`、`sshmgr serve pair approve <电脑名> --profile <权限分组>`、`sshmgr serve pair reject <电脑名>`。
+
+### 设置
+
+「更多」→「设置」里有一项「客户端自动升级」，默认开启。开启时，中心机升级并重启后，正在使用的电脑会在约 5 分钟内自动下载并安装同一个版本（同一台电脑开着多个 AI 会话时只下载一次）；正在进行的 AI 会话由热升级继续，不需要重新连接。交出会话的旧进程会停止快照轮询与自动升级，不再访问中心机。关闭后，电脑只显示手动升级提示。
+
+电脑列表和电脑详情会显示自动升级失败的原因，来源是设备码记录的固定枚举状态，不是电脑上传的自由文本。例如程序目录没有写入权限时，会提示到那台电脑用管理员身份运行 `sshmgr update`；其他失败会说明已继续使用旧版本、稍后自动重试。客户端回来核对且没有失败后，旧的失败提示消失；版本已经达到推荐版本时也不再显示。
 
 ### 更多
 
@@ -118,7 +125,7 @@ sshmgr pair --instance my-laptop --url '<加入地址>'      # 直接用加入�
 | `pair --url` 被拒「refusing TOFU」 | 直指又不带 `--pin` 是**默认拒绝**（默认安全）。带上权威端指纹 `--pin sha256:...`；`--allow-tofu` 只留给受控环境的无锚通道 |
 | 同步失败但页面还有数据 | 失败保留旧缓存——这是特性不是 bug。修好网络/serve 后再「立即同步」（命令行 `cache pull`） |
 | 缓存多久算旧 / 怎么自动保鲜 | TTL 由 `.mcp.json` 的 `--cache-max-age` 控制（默认 30m；0=关闭自动拉取）。`mcp --cache` 进程内 spawn 惰性拉取 + 会话内懒检查 + 热加载，无需操作系统定时器；细节见 [multi-machine.md](./multi-machine.md#离线只读缓存plan-12) |
-| 吊销了 token/设备码，agent 还在跑 | 三路径：设备码吊销 → 该机下次 pull 即隔离销毁（在线 ≤30min）；project token 吊销 → 下次保鲜的新快照已无该 project；永离线设备 → `max_offline` 到期拒载。已建立的隧道 revoke/disable 后 ~15s 内级联拆除（`tunnels kill` 可急停）——完整语义见 [agent-access.md](./agent-access.md#project-生命周期轮换--暂停--恢复--吊销) |
+| 吊销了 token/设备码，agent 还在跑 | 三路径：设备码吊销 → 该机下次 pull 即隔离销毁（桥正在运行时约 5 分钟，未运行时等下次启动或使用）；project token 吊销 → 下次保鲜的新快照已无该 project；永离线设备 → `max_offline` 到期拒载。已建立的隧道 revoke/disable 后 ~15s 内级联拆除（`tunnels kill` 可急停）——完整语义见 [agent-access.md](./agent-access.md#project-生命周期轮换--暂停--恢复--吊销) |
 
 ## 相关文档
 

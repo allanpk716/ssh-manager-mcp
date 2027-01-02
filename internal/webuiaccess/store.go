@@ -443,7 +443,8 @@ func (s managerStore) ListClients() ([]webui.ClientSummary, error) {
 			ServerCount: row.ServerCount,
 			LastPullAt:  row.LastPullAt, ClientVersion: row.ClientVersion,
 			RecommendedVersion: row.RecommendedVersion, MachineName: row.MachineName,
-			Paired: row.Paired, Revoked: row.Revoked,
+			UpdateStatus: row.UpdateStatus,
+			Paired:       row.Paired, Revoked: row.Revoked,
 		})
 	}
 	return out, nil
@@ -460,7 +461,8 @@ func (s managerStore) ClientDetail(id string) (*webui.ClientDetail, error) {
 			ProfileName: detail.ProfileName,
 			ServerCount: detail.ServerCount, LastPullAt: detail.LastPullAt,
 			ClientVersion: detail.ClientVersion, MachineName: detail.MachineName,
-			Paired: detail.Paired, Revoked: detail.Revoked,
+			UpdateStatus: detail.UpdateStatus,
+			Paired:       detail.Paired, Revoked: detail.Revoked,
 		},
 		ProfileID: detail.ProfileID, RecommendedVersion: detail.RecommendedVersion,
 		TokenPrefix: detail.TokenPrefix,

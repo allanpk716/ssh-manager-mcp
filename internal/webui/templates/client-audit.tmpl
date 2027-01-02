@@ -43,7 +43,7 @@
 <div><label for="audit-since">开始时间</label><input type="datetime-local" id="audit-since" name="since" value="{{.OpsAuditFilter.Since}}"></div>
 <div><label for="audit-action">动作代码</label><input type="text" id="audit-action" name="action" value="{{.OpsAuditFilter.Action}}"></div>
 <div><label for="audit-status">状态代码</label><input type="text" id="audit-status" name="status" value="{{.OpsAuditFilter.Status}}"></div>
-<div><label for="audit-source">来源</label><select id="audit-source" name="source"><option value="">全部</option><option value="cli"{{if eq .OpsAuditFilter.Source "cli"}} selected{{end}}>命令行</option><option value="web_ui"{{if eq .OpsAuditFilter.Source "web_ui"}} selected{{end}}>你在网页</option><option value="agent"{{if eq .OpsAuditFilter.Source "agent"}} selected{{end}}>AI 助手</option></select></div>
+<div><label for="audit-source">来源</label><select id="audit-source" name="source"><option value="">全部</option><option value="cli"{{if eq .OpsAuditFilter.Source "cli"}} selected{{end}}>命令行</option><option value="web_ui"{{if eq .OpsAuditFilter.Source "web_ui"}} selected{{end}}>你在网页</option><option value="agent"{{if eq .OpsAuditFilter.Source "agent"}} selected{{end}}>AI 助手</option><option value="auto_update"{{if eq .OpsAuditFilter.Source "auto_update"}} selected{{end}}>客户端自动升级</option></select></div>
 <div><label for="audit-source-ip">来源地址</label><input type="text" id="audit-source-ip" name="source_ip" value="{{.OpsAuditFilter.SourceIP}}"></div>
 <label class="audit-owner-choice"><input type="checkbox" name="owner" value="1"{{if .OpsAuditFilter.OwnerOnly}} checked{{end}}>只看管理页面里的操作</label>
 </details>

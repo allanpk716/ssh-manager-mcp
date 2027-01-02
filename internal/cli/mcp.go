@@ -4,15 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"ssh-manager-mcp/internal/autoupdate"
 	"ssh-manager-mcp/internal/clientops"
 	"ssh-manager-mcp/internal/mcpserver"
 	"ssh-manager-mcp/internal/mcpserver/hotswap"
+	"ssh-manager-mcp/internal/ops"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/vault"
 )
@@ -117,6 +121,22 @@ func cacheSoftwareInventoryForwarderFor(instance string) (*clientops.SoftwareInv
 	return clientops.NewSoftwareInventoryForwarder(*cred)
 }
 
+// stopCacheBackgroundTasksOnce 把后台任务的停止动作包成可重复调用的停止
+// 函数：热换手成立时（OnHandover）与进程退出时都会调用它，sync.Once 保证
+// 轮询、软件清单采集、自动升级和状态提供函数只停一次。
+func stopCacheBackgroundTasksOnce(stopPoller func(), manager *autoupdate.Manager) func() {
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			stopPoller()
+			if manager != nil {
+				manager.Stop()
+			}
+			clientops.SetUpdateStatusProvider(nil)
+		})
+	}
+}
+
 func newMCPCmd() *cobra.Command {
 	var token string
 	var useCache bool
@@ -143,6 +163,7 @@ func newMCPCmd() *cobra.Command {
 				if err := checkInstanceFlag(instance); err != nil {
 					return err
 				}
+				selfTestMode := os.Getenv("SSHMGR_UPDATE_SELFTEST") == "1"
 				if instance == "" {
 					// §2.5: reading an instance is ALWAYS explicit — never guess.
 					if _, bin, _, _, perr := clientops.CachePaths(); perr == nil {
@@ -154,18 +175,22 @@ func newMCPCmd() *cobra.Command {
 					}
 				}
 				// ① spawn-time freshness (failure degrades to the existing cache)
-				if err := clientops.MaybeLazyPullFor(instance, cacheMaxAge); err != nil {
-					// Plan 34 final review (Minor 3): a quarantine already logged
-					// two lines (QuarantineCache's step verdict + MaybeLazyPull's
-					// session-disable notice) — skip a redundant third here.
-					if !errors.Is(err, clientops.ErrCacheQuarantined) {
-						// "serving stale cache" is only true when a cache EXISTS — with no
-						// cache.bin the upcoming LoadCacheSnapshot hard-fails instead, so
-						// don't promise a degradation that isn't happening.
-						if cachePresentFor(instance) {
-							fmt.Fprintf(os.Stderr, "lazy cache pull failed (serving stale cache): %v\n", err)
-						} else {
-							fmt.Fprintf(os.Stderr, "lazy cache pull failed: %v\n", err)
+				if selfTestMode {
+					cacheMaxAge = 0
+				} else {
+					if err := clientops.MaybeLazyPullFor(instance, cacheMaxAge); err != nil {
+						// Plan 34 final review (Minor 3): a quarantine already logged
+						// two lines (QuarantineCache's step verdict + MaybeLazyPull's
+						// session-disable notice) — skip a redundant third here.
+						if !errors.Is(err, clientops.ErrCacheQuarantined) {
+							// "serving stale cache" is only true when a cache EXISTS — with no
+							// cache.bin the upcoming LoadCacheSnapshot hard-fails instead, so
+							// don't promise a degradation that isn't happening.
+							if cachePresentFor(instance) {
+								fmt.Fprintf(os.Stderr, "lazy cache pull failed (serving stale cache): %v\n", err)
+							} else {
+								fmt.Fprintf(os.Stderr, "lazy cache pull failed: %v\n", err)
+							}
 						}
 					}
 				}
@@ -221,7 +246,7 @@ func newMCPCmd() *cobra.Command {
 				// 串行执行，两个入口不会重复下载同一份快照。--cache-max-age=0
 				// 表示禁止读工具调用前的自动拉取；后台轮询仍按自身配置运行。
 				readSnapshotSyncer := clientops.NewSnapshotRevisionSyncerFor(
-					instance, cacheMaxAge > 0 && pollInterval > 0)
+					instance, !selfTestMode && cacheMaxAge > 0 && pollInterval > 0)
 				// Plan 48 §2.1: the pin forwarder is constructed HERE — the
 				// --instance resolver owns the CacheCred read; RunStdioCache never
 				// guesses an instance. A missing/unreadable cache.auth.json builds
@@ -259,15 +284,42 @@ func newMCPCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				err = mcpserver.RunStdioCacheWithReadSyncerAndDeliveryRecorder(token, snap, auditPath, rel.Check,
+				var autoManager *autoupdate.Manager
+				if !selfTestMode {
+					updateService := ops.NewUpdateService(ops.UpdateDependencies{
+						ClientState: func(requestedInstance string) (ops.UpdateClientState, error) {
+							state, readErr := readClientVersionState(requestedInstance, io.Discard)
+							recommended := ""
+							if state.Snapshot != nil {
+								recommended = state.Snapshot.RecommendedVersion
+							}
+							return ops.UpdateClientState{IsClient: state.IsClient, RecommendedVersion: recommended}, readErr
+						},
+						Audit: writeClientUpdateAudit(instance),
+					})
+					autoManager = autoupdate.New(autoupdate.Config{
+						Instance:      instance,
+						Token:         token,
+						CacheDir:      cacheDir,
+						UpdateService: updateService,
+						LogOutput:     os.Stderr,
+					})
+					clientops.SetUpdateStatusProvider(autoManager.Status)
+				}
+				err = mcpserver.RunStdioCacheWithReadSyncerDeliveryRecorderAndAutoUpdate(token, snap, auditPath, rel.Check,
 					clientops.ForwardingHostKeys(fwd), cacheForwardDeviceFor(instance), mfwd, mountSnapshotSyncer,
 					readSnapshotSyncer,
 					func(refresher mcpserver.CacheRefresher) func() {
-						return clientops.StartSnapshotPoller(clientops.SnapshotPollerConfig{
+						if selfTestMode {
+							return func() {}
+						}
+						manager := autoManager
+						stop := clientops.StartSnapshotPoller(clientops.SnapshotPollerConfig{
 							Instance:       instance,
 							Interval:       pollInterval,
 							Refresher:      refresher,
 							RevisionSyncer: readSnapshotSyncer,
+							AutoUpdate:     manager.Trigger,
 							SoftwareInventoryCollect: func() {
 								_, err := clientops.CollectSoftwareInventoryForInstance(context.Background(), instance)
 								if err != nil && !errors.Is(err, clientops.ErrSoftwareInventoryCollectionBusy) {
@@ -275,7 +327,8 @@ func newMCPCmd() *cobra.Command {
 								}
 							},
 						})
-					}, deliveryForwarder, inventoryForwarder)
+						return stopCacheBackgroundTasksOnce(stop, manager)
+					}, deliveryForwarder, autoManager, inventoryForwarder)
 				// Release the pinned transports' idle connections on shutdown
 				// (the forwarders have served their last call by now).
 				fwd.Close()

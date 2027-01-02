@@ -208,7 +208,10 @@ type CacheToken struct {
 	// ClientVersion 是该设备码最近一次拉取快照时声明的客户端版本；空值
 	// 表示这次拉取没有声明版本，或设备码从未拉取过。
 	ClientVersion string
-	LastPullAt    time.Time // zero value if last_pull_at was NULL (never pulled)
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// UpdateStatus 是客户端自动升级的固定枚举状态。空值表示没有失败，或
+	// 客户端还没有上报状态；绝不保存客户端自由文本。
+	UpdateStatus string
+	LastPullAt   time.Time // zero value if last_pull_at was NULL (never pulled)
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }

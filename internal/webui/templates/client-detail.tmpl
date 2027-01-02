@@ -11,6 +11,7 @@
 <div class="client-status-row"><dt>上次更新</dt><dd>{{.Client.LastPullText}}</dd></div>
 <div class="client-status-row"><dt>版本</dt><dd>{{.Client.VersionDisplay}}</dd></div>
 </dl>
+{{if .Client.AutoUpdateStatusText}}<p class="operation-warning">{{.Client.AutoUpdateStatusText}}</p>{{end}}
 </section>
 
 <section class="shared-card client-servers-card">

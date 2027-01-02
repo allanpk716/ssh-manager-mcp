@@ -114,6 +114,9 @@ func NewServeRunner(st *store.Store) (*ServeRunner, error) {
 	} else if len(anomalies) > 0 {
 		return nil, formatNameAnomalies(anomalies)
 	}
+	if _, err := st.EnsureServedProgramVersion(buildinfo.Version); err != nil {
+		return nil, fmt.Errorf("serve startup: record program version: %w", err)
+	}
 	r := &ServeRunner{
 		st: st, cache: make(map[string]*scopedServer), pairKeys: make(map[[32]byte]pairKeyEntry),
 		uploadContentCap:           uploadContentCap,
@@ -288,6 +291,8 @@ func (r *ServeRunner) HTTPHandler() http.Handler {
 // tokens are NEVER in the Snapshot (server-side only — ExportSnapshot does not
 // read the cache_tokens table). 响应体写完后用 TouchCacheToken 记录最后拉取
 // 时间和这次请求声明的客户端版本;记录失败只写日志,不影响已经成功的拉取。
+// 状态请求头为 none、未知值或缺失时,设备码的自动升级状态一律清为空串:
+// 客户端已经回来核对,旧失败不再成立。
 //
 // An UNBOUND device code (pre-Plan-39 legacy migration state) is refused with
 // 403 — deliberately NOT 401: a pinned 401 is the Plan-34 quarantine trigger
@@ -329,6 +334,7 @@ func (r *ServeRunner) handleSnapshot(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	clientVersion := req.Header.Get(buildinfo.ClientVersionHeader)
+	updateStatus := snapshotUpdateStatus(req.Header.Get(buildinfo.UpdateStatusHeader))
 	snap, err := r.st.ExportSnapshotForProfile(ct.ProfileID, clientVersion != "", ct.ID)
 	if err != nil {
 		http.Error(w, "snapshot unavailable", http.StatusInternalServerError)
@@ -356,15 +362,17 @@ func (r *ServeRunner) handleSnapshot(w http.ResponseWriter, req *http.Request) {
 	if err := json.NewEncoder(w).Encode(snap); err != nil {
 		return // client gone; nothing more to do
 	}
-	if err := r.st.TouchCacheToken(ti.UserID, normalizedClientVersion(clientVersion)); err != nil {
+	if err := r.st.TouchCacheToken(ti.UserID, normalizedClientVersion(clientVersion), updateStatus); err != nil {
 		fmt.Fprintf(os.Stderr, "sshmgr serve: cache-tokens touch %s: %v\n", ti.UserID, err)
 	}
 }
 
 // handleSnapshotVersion 只返回当前的全库快照修订号。
 // 它与 /snapshot 复用同一个设备码认证;未绑定 profile 的设备码同样返回
-// 403。这个查询是轻量探针:既不导出快照,也不更新设备码的最后拉取时间
-// 和最近声明的客户端版本,所以 `cache-tokens ls` 不因轮询而变化。
+// 403。这个查询是轻量探针:不导出快照,不更新设备码的最后拉取时间;只在
+// 客户端版本或固定枚举的自动升级状态变化时写库,所以重复轮询不会刷表。
+// 只有状态请求头存在且为合法值(含 none)时才写库;没有该头(旧客户端)或
+// 未知值时完全不写。none 存为空串。
 func (r *ServeRunner) handleSnapshotVersion(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -397,9 +405,49 @@ func (r *ServeRunner) handleSnapshotVersion(w http.ResponseWriter, req *http.Req
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store, no-cache")
+	clientVersion := req.Header.Get(buildinfo.ClientVersionHeader)
+	updateStatus, record := snapshotVersionUpdateStatus(req.Header.Get(buildinfo.UpdateStatusHeader))
+	if record {
+		if err := r.st.RecordCacheTokenProbe(ti.UserID, normalizedClientVersion(clientVersion), updateStatus); err != nil {
+			fmt.Fprintf(os.Stderr, "sshmgr serve: cache token probe %s: %v\n", ti.UserID, err)
+		}
+	}
 	_ = json.NewEncoder(w).Encode(struct {
 		SnapshotRevision int64 `json:"snapshot_revision"`
 	}{revision})
+}
+
+// validClientUpdateStatus 只承认客户端自动升级状态的固定枚举，防止客户端
+// 自由文本进入数据库或页面。
+func validClientUpdateStatus(status string) bool {
+	switch status {
+	case "no_permission", "download_failed", "verify_failed", "selftest_failed", "replace_failed":
+		return true
+	default:
+		return false
+	}
+}
+
+// snapshotUpdateStatus 校验 /snapshot 拉取携带的状态请求头。none、未知值
+// 与缺失都返回空串，把设备码的旧失败清掉。
+func snapshotUpdateStatus(status string) string {
+	if validClientUpdateStatus(status) {
+		return status
+	}
+	return ""
+}
+
+// snapshotVersionUpdateStatus 校验修订号探针携带的状态请求头。只有存在且
+// 合法（含 none）才允许写库；none 归一化为空串，其余原样返回。
+func snapshotVersionUpdateStatus(status string) (string, bool) {
+	switch {
+	case status == buildinfo.UpdateStatusNone:
+		return "", true
+	case validClientUpdateStatus(status):
+		return status, true
+	default:
+		return "", false
+	}
 }
 
 // normalizedClientVersion 清洗设备码表要保存的客户端版本：先去掉不可

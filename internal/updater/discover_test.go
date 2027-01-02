@@ -181,6 +181,35 @@ func TestReleaseByTag(t *testing.T) {
 	}
 }
 
+// TestReleaseByTagAddsVForBareRecommendedVersion pins the production mismatch:
+// the authority's recommended version comes from goreleaser's Version and has
+// no leading "v", while the release endpoint stores tags with it.
+func TestReleaseByTagAddsVForBareRecommendedVersion(t *testing.T) {
+	releaseTag := "v0.28.0"
+	asset := wantAssetFor(t, releaseTag)
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Write(releaseJSONBlob(t, releaseTag, map[string]string{
+			asset: "https://github.com/x/y/releases/download/" + releaseTag + "/" + asset,
+		}))
+	}))
+	defer srv.Close()
+	t.Setenv(updateBaseEnv, srv.URL)
+
+	rel, err := ReleaseByTag(context.Background(), "0.28.0")
+	if err != nil {
+		t.Fatalf("ReleaseByTag without leading v: %v", err)
+	}
+	wantPath := "/repos/" + buildinfo.Owner + "/" + buildinfo.Repo + "/releases/tags/v0.28.0"
+	if gotPath != wantPath {
+		t.Fatalf("request path = %q, want %q", gotPath, wantPath)
+	}
+	if rel.Tag != releaseTag {
+		t.Fatalf("Tag = %q, want %q", rel.Tag, releaseTag)
+	}
+}
+
 func TestLatestReleaseErrorPaths(t *testing.T) {
 	tag := "v0.13.2"
 	asset := wantAssetFor(t, tag)

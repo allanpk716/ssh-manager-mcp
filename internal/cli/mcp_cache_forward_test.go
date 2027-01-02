@@ -763,7 +763,7 @@ func TestCacheVersionE2E_ToolHintComparesVersions(t *testing.T) {
 			name:      "落后",
 			client:    "1.0.0",
 			recommend: "1.1.0",
-			wantHint:  "客户端 1.0.0 落后于权威端 1.1.0，运行 `sshmgr update` 升级",
+			wantHint:  "客户端 1.0.0 落后于权威端 1.1.0，正在自动升级，无需手动处理",
 		},
 		{
 			name:      "较新",
@@ -1006,7 +1006,7 @@ func TestCacheVersionE2E_ToolHintSessionLifecycle(t *testing.T) {
 		return changed, true, nil
 	}
 	sess := fx.newBroker(t, reload, fx.cred)
-	hint := "客户端 1.0.0 落后于权威端 1.1.0，运行 `sshmgr update` 升级"
+	hint := "客户端 1.0.0 落后于权威端 1.1.0，正在自动升级，无需手动处理"
 
 	first := callToolTexts(t, sess, "list_servers", map[string]any{})
 	if len(first) != 2 || first[0] != hint || !strings.HasPrefix(first[1], `{"servers":`) {

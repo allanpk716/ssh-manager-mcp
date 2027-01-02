@@ -143,9 +143,9 @@ func (s *Store) GetCacheToken(id string) (*models.CacheToken, error) {
 		updated  int64
 	)
 	err := s.db.QueryRow(
-		`SELECT id,name,token_prefix,status,COALESCE(profile_id,''),COALESCE(client_version,''),last_pull_at,created_at,updated_at
+		`SELECT id,name,token_prefix,status,COALESCE(profile_id,''),COALESCE(client_version,''),COALESCE(client_update_status,''),last_pull_at,created_at,updated_at
 		 FROM cache_tokens WHERE id=?`, id,
-	).Scan(&ct.ID, &ct.Name, &ct.TokenPrefix, &status, &ct.ProfileID, &ct.ClientVersion, &lastPull, &created, &updated)
+	).Scan(&ct.ID, &ct.Name, &ct.TokenPrefix, &status, &ct.ProfileID, &ct.ClientVersion, &ct.UpdateStatus, &lastPull, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -189,7 +189,7 @@ func (s *Store) DeviceIDForCacheToken(id string) (string, error) {
 func (s *Store) VerifyCacheToken(token string) (*models.CacheToken, error) {
 	prefix := tokenPrefix(token)
 	rows, err := s.db.Query(
-		`SELECT id,name,token_hash,token_salt,token_prefix,status,COALESCE(profile_id,''),COALESCE(client_version,''),last_pull_at FROM cache_tokens WHERE token_prefix=? AND status='active'`,
+		`SELECT id,name,token_hash,token_salt,token_prefix,status,COALESCE(profile_id,''),COALESCE(client_version,''),COALESCE(client_update_status,''),last_pull_at FROM cache_tokens WHERE token_prefix=? AND status='active'`,
 		prefix,
 	)
 	if err != nil {
@@ -204,7 +204,7 @@ func (s *Store) VerifyCacheToken(token string) (*models.CacheToken, error) {
 			status   string
 			lastPull sql.NullInt64
 		)
-		if err := rows.Scan(&ct.ID, &ct.Name, &hash, &salt, &ct.TokenPrefix, &status, &ct.ProfileID, &ct.ClientVersion, &lastPull); err != nil {
+		if err := rows.Scan(&ct.ID, &ct.Name, &hash, &salt, &ct.TokenPrefix, &status, &ct.ProfileID, &ct.ClientVersion, &ct.UpdateStatus, &lastPull); err != nil {
 			return nil, err
 		}
 		if verifyTokenHash([]byte(token), salt, hash) {
@@ -220,7 +220,7 @@ func (s *Store) VerifyCacheToken(token string) (*models.CacheToken, error) {
 
 // ListCacheTokens returns every device code (owner-facing fields only — never the hash).
 func (s *Store) ListCacheTokens() ([]*models.CacheToken, error) {
-	rows, err := s.db.Query(`SELECT id,name,token_prefix,status,COALESCE(profile_id,''),COALESCE(client_version,''),last_pull_at,created_at,updated_at FROM cache_tokens ORDER BY name`)
+	rows, err := s.db.Query(`SELECT id,name,token_prefix,status,COALESCE(profile_id,''),COALESCE(client_version,''),COALESCE(client_update_status,''),last_pull_at,created_at,updated_at FROM cache_tokens ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +234,7 @@ func (s *Store) ListCacheTokens() ([]*models.CacheToken, error) {
 			created  int64
 			updated  int64
 		)
-		if err := rows.Scan(&ct.ID, &ct.Name, &ct.TokenPrefix, &status, &ct.ProfileID, &ct.ClientVersion, &lastPull, &created, &updated); err != nil {
+		if err := rows.Scan(&ct.ID, &ct.Name, &ct.TokenPrefix, &status, &ct.ProfileID, &ct.ClientVersion, &ct.UpdateStatus, &lastPull, &created, &updated); err != nil {
 			return nil, err
 		}
 		ct.Status = models.CacheTokenStatus(status)
@@ -278,14 +278,21 @@ func revokeCacheTokenTx(tx *sql.Tx, name string) error {
 	return nil
 }
 
-// TouchCacheToken 记录一次成功拉取:更新 last_pull_at,并把 client_version
-// 设置为这次声明的客户端版本;未声明时传入空值,因此降级后的下一次拉取会覆盖旧值。
-// 设备码不存在时返回错误。
-func (s *Store) TouchCacheToken(id, clientVersion string) error {
+// TouchCacheToken 记录一次成功拉取:更新 last_pull_at,把 client_version
+// 设置为这次声明的客户端版本,并记录固定枚举的自动升级状态;未声明时传入空值,
+// 因此降级后的下一次拉取会覆盖旧值。updateStatus 非空时必须是合法枚举。
+// updated_at 表示登记本身被修改的时间,拉取不修改它。设备码不存在时返回错误。
+func (s *Store) TouchCacheToken(id, clientVersion, updateStatus string) error {
 	if s.readOnly {
 		return ErrReadOnly
 	}
-	res, err := s.db.Exec(`UPDATE cache_tokens SET last_pull_at=?, client_version=? WHERE id=?`, now(), clientVersion, id)
+	if updateStatus != "" && !validCacheTokenUpdateStatus(updateStatus) {
+		return fmt.Errorf("invalid client update status %q", updateStatus)
+	}
+	res, err := s.db.Exec(
+		`UPDATE cache_tokens SET last_pull_at=?, client_version=?, client_update_status=? WHERE id=?`,
+		now(), clientVersion, updateStatus, id,
+	)
 	if err != nil {
 		return err
 	}
@@ -293,6 +300,46 @@ func (s *Store) TouchCacheToken(id, clientVersion string) error {
 		return fmt.Errorf("cache token id %q not found", id)
 	}
 	return nil
+}
+
+// RecordCacheTokenProbe 记录修订号接口返回的客户端版本与自动升级状态。
+// 它不更新 last_pull_at，也不更新 updated_at（拉取与探测都不是修改登记）；
+// 只有客户端版本或合法状态变化时才写库。客户端版本为空表示旧客户端，
+// 此时保持旧值，维持旧客户端行为不变。
+func (s *Store) RecordCacheTokenProbe(id, clientVersion, updateStatus string) error {
+	if s.readOnly {
+		return ErrReadOnly
+	}
+	var oldVersion, oldStatus string
+	err := s.db.QueryRow(
+		`SELECT COALESCE(client_version,''),COALESCE(client_update_status,'') FROM cache_tokens WHERE id=?`, id,
+	).Scan(&oldVersion, &oldStatus)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("cache token id %q not found", id)
+	}
+	if err != nil {
+		return err
+	}
+	if updateStatus != "" && !validCacheTokenUpdateStatus(updateStatus) {
+		updateStatus = oldStatus
+	}
+	if clientVersion == "" || (clientVersion == oldVersion && updateStatus == oldStatus) {
+		return nil
+	}
+	_, err = s.db.Exec(
+		`UPDATE cache_tokens SET client_version=?, client_update_status=? WHERE id=?`,
+		clientVersion, updateStatus, id,
+	)
+	return err
+}
+
+func validCacheTokenUpdateStatus(status string) bool {
+	switch status {
+	case "no_permission", "download_failed", "verify_failed", "selftest_failed", "replace_failed":
+		return true
+	default:
+		return false
+	}
 }
 
 // RevokedCacheTokenNameByPrefix reports the name of the most-recently-updated

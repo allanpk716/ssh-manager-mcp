@@ -252,6 +252,24 @@ func TestBuildShellProbeCommandPOSIXSequentialRemeasure(t *testing.T) {
 // TestBuildShellProbeCommandPOSIXKeepsFirstPhaseOnRemeasureFailure: 第一段
 // 连通、第二段复测失败时，保留第一段的连通结论与耗时。
 func TestBuildShellProbeCommandPOSIXKeepsFirstPhaseOnRemeasureFailure(t *testing.T) {
+	// 命令用系统时钟计时:测试机恰好校时、时钟往回跳时会得到负的耗时,
+	// 解析结果是「耗时未知」。这不是要验证的内容,遇到就重测,最多 3 次。
+	for attempt := 1; ; attempt++ {
+		output, result := runPOSIXRemeasureFailure(t)
+		if !result.OK {
+			t.Fatalf("第二段失败时应保留第一段的连通结论：%q result=%+v", output, result)
+		}
+		if result.Duration >= 0 {
+			return
+		}
+		if attempt == 3 || !strings.Contains(output, " ok -") {
+			t.Fatalf("第二段失败时应保留第一段的耗时：%q result=%+v", output, result)
+		}
+	}
+}
+
+func runPOSIXRemeasureFailure(t *testing.T) (string, ShellProbeResult) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX 命令只在非 Windows 本机执行")
 	}
@@ -284,12 +302,7 @@ func TestBuildShellProbeCommandPOSIXKeepsFirstPhaseOnRemeasureFailure(t *testing
 		t.Fatalf("运行 POSIX 探测命令失败：%v\n%s", err, output)
 	}
 	results := ParseShellProbeOutput(string(output), len(items))
-	if !results[0].OK {
-		t.Fatalf("第二段失败时应保留第一段的连通结论：%q results=%+v", output, results)
-	}
-	if results[0].Duration < 0 {
-		t.Fatalf("第二段失败时应保留第一段的耗时：%q results=%+v", output, results)
-	}
+	return string(output), results[0]
 }
 
 // TestBuildShellProbeCommandPowerShellTimingScope: 本机没有 PowerShell 时用

@@ -658,7 +658,7 @@ func TestCacheChangeHintE2E_OrderAndFailure(t *testing.T) {
 	env.pullNow()
 
 	wantChange := fmt.Sprintf("权威端配置已更新（修订号 %d → %d）：新增服务器 new-box", before, after)
-	wantVersion := "客户端 1.0.0 落后于权威端 1.1.0，运行 `sshmgr update` 升级"
+	wantVersion := "客户端 1.0.0 落后于权威端 1.1.0，正在自动升级，无需手动处理"
 	texts, isError, _ := callToolResultTexts(t, env.sess, "exec_command", map[string]any{
 		"server_id": "missing", "command": "true",
 	})

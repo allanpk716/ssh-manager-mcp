@@ -69,7 +69,7 @@ func parseMaxOffline(v, source string) (time.Duration, error) {
 // error — the load-side gates treat "no usable anchor" as refuse-not-destroy.
 func readCacheMeta(path string) (cacheMeta, error) {
 	var m cacheMeta
-	blob, err := os.ReadFile(path)
+	blob, err := readAtomicallyReplacedFile(path)
 	if err != nil {
 		return m, err
 	}

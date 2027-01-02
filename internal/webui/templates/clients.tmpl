@@ -17,6 +17,7 @@
 <strong>{{.Name}}</strong>
 {{if .Stale}}<span class="warning">超过 1 天没更新</span>{{end}}
 {{if .UpgradeAvailable}}<span class="warning">有新版本</span>{{end}}
+{{if .AutoUpdateStatusText}}<span class="warning">{{.AutoUpdateStatusText}}</span>{{end}}
 {{if eq .ServerCount 0}}<span class="warning">还没有能用的服务器</span>{{end}}
 <small>能用 {{.ServerCount}} 台服务器</small>
 <small>{{.RelativeUpdateText}}{{if .ClientVersion}} · 版本 {{.ClientVersion}}{{end}}</small>

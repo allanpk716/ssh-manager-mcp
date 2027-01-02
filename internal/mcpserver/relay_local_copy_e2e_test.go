@@ -1020,7 +1020,13 @@ func TestRelayFileWindowsLocalCopyStopAndRerun(t *testing.T) {
 	relayE2EWaitLine(t, session, first.TaskID, "robocopy ", 30*time.Second)
 	partialDirectory := environment.hostPath(targetRemote + relayPartialSuffix)
 	partialFile := filepath.Join(partialDirectory, "first-source.bin")
-	if content, err := os.ReadFile(partialFile); err != nil || string(content) != "first run" {
+	// 日志行先于文件内容出现:文件可能刚建好、还没写入,等它写完再核对。
+	content, err := os.ReadFile(partialFile)
+	for deadline := time.Now().Add(5 * time.Second); string(content) != "first run" && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+		content, err = os.ReadFile(partialFile)
+	}
+	if err != nil || string(content) != "first run" {
 		t.Fatalf("停止前 Windows 半成品 = %q err=%v", content, err)
 	}
 	if _, err := os.Stat(environment.hostPath(targetRemote)); !errors.Is(err, os.ErrNotExist) {

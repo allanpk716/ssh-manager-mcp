@@ -15,6 +15,7 @@ import (
 	"ssh-manager-mcp/internal/models"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/termdetect"
+	"ssh-manager-mcp/internal/updater"
 )
 
 // cacheTokensStdinIsInteractive 判断标准输入是不是交互终端。移除客户端
@@ -116,12 +117,30 @@ func cacheTokensLsCmd() *cobra.Command {
 				} else if profile == "" {
 					profile = "?"
 				}
+				updateStatus := ""
+				if ct.UpdateStatus != "" && clientUpgradeAvailable(ct.ClientVersion, ct.RecommendedVersion) {
+					if text := updater.ClientAutoUpdateStatusText(ct.UpdateStatus); text != "" {
+						updateStatus = "自动升级失败：" + text
+					}
+				}
 				fmt.Fprintf(cmd.OutOrStdout(), "%-16s %s prefix=%s… status=%s profile=%s last_pull=%s client_version=%s\n",
 					ct.Name, ct.ID, ct.TokenPrefix, ct.Status, profile, last, clientVersion)
+				if updateStatus != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", updateStatus)
+				}
 			}
 			return nil
 		},
 	}
+}
+
+func clientUpgradeAvailable(clientVersion, recommendedVersion string) bool {
+	if clientVersion == "" || recommendedVersion == "" {
+		return false
+	}
+	client, clientErr := updater.ParseVersion(clientVersion)
+	recommended, recommendedErr := updater.ParseVersion(recommendedVersion)
+	return clientErr == nil && recommendedErr == nil && updater.CompareVersions(client, recommended) < 0
 }
 
 // cacheTokensBindCmd is Plan 39's legacy repair path: an unbound device code
