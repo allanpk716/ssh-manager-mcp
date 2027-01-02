@@ -313,7 +313,6 @@ type autoUpdateMCPProcess struct {
 	stdin  io.WriteCloser
 	lines  chan string
 	stderr *os.File
-	env    map[string]string
 }
 
 func startAutoUpdateMCP(t *testing.T, binary string, env map[string]string) *autoUpdateMCPProcess {
@@ -338,7 +337,7 @@ func startAutoUpdateMCP(t *testing.T, binary string, env map[string]string) *aut
 		t.Fatal(err)
 	}
 	process := &autoUpdateMCPProcess{
-		cmd: cmd, stdin: stdin, lines: make(chan string, 128), stderr: stderrFile, env: env,
+		cmd: cmd, stdin: stdin, lines: make(chan string, 128), stderr: stderrFile,
 	}
 	go func() {
 		scanner := bufio.NewScanner(stdout)
@@ -373,9 +372,6 @@ func stopAutoUpdateMCP(t *testing.T, process *autoUpdateMCPProcess) {
 		<-waitDone
 	}
 	_ = process.stderr.Close()
-	if runtime.GOOS == "windows" {
-		waitAutoUpdateCacheAuditReleased(t, process.env)
-	}
 }
 
 func waitAutoUpdateCacheAuditReleased(t *testing.T, env map[string]string) {
@@ -802,6 +798,11 @@ func startAutoUpdateE2ERun(t *testing.T, e2e *autoUpdateE2E, corruptChecksum, di
 		}
 	}
 
+	// 清理按登记的相反顺序执行:这一步登记在启动会话之前,所以在全部会话都
+	// 关闭之后才运行。几个会话共用同一个审计日志,不能逐个会话检查。
+	if runtime.GOOS == "windows" {
+		t.Cleanup(func() { waitAutoUpdateCacheAuditReleased(t, authority.clientEnv) })
+	}
 	// 失败时留下现场:状态文件、审计记录、程序目录内容。
 	t.Cleanup(func() {
 		if !t.Failed() {
