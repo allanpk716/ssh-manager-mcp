@@ -20,6 +20,141 @@ func observationAt(origin, target, network, address string, port int, ok bool, c
 	}
 }
 
+// TestFileProbeResultsDialKeepsLastProbeTiming: 真实 SSH 连接写下的观察会
+// 覆盖记录本身，但必须保留最近一次测速的耗时与时间，排序才能继续用测
+// 速结果比较线路快慢。
+func TestFileProbeResultsDialKeepsLastProbeTiming(t *testing.T) {
+	results := NewFileProbeResults(filepath.Join(t.TempDir(), "probe-results.json"))
+	probeAt := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+	dialAt := probeAt.Add(time.Hour)
+	probe := observationAt("device-self", "device-nas", "家A局域网", "192.0.2.10", 445, true, models.ProbeErrorNone, probeAt, "probe")
+	probe.Duration = 64 * time.Millisecond
+	if err := results.Record(probe); err != nil {
+		t.Fatal(err)
+	}
+	dial := observationAt("device-self", "device-nas", "家A局域网", "192.0.2.10", 445, true, models.ProbeErrorNone, dialAt, "dial")
+	dial.Duration = 600 * time.Microsecond
+	if err := results.Record(dial); err != nil {
+		t.Fatal(err)
+	}
+	got, err := results.List("device-self", "device-nas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("observations = %+v", got)
+	}
+	item := got[0]
+	if item.Source != "dial" || !item.ObservedAt.Equal(dialAt) || item.Duration != 600*time.Microsecond {
+		t.Fatalf("最新记录应是真实连接观察 = %+v", item)
+	}
+	if item.LastProbeDuration != 64*time.Millisecond || !item.LastProbeObservedAt.Equal(probeAt) {
+		t.Fatalf("真实连接写入后最近一次测速应保留 = %+v", item)
+	}
+}
+
+// TestFileProbeResultsStoresMicroseconds: 文件同时保存整毫秒旧字段与微秒
+// 新字段；局域网 0.6 毫秒的耗时不会再变成 0。
+func TestFileProbeResultsStoresMicroseconds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "probe-results.json")
+	results := NewFileProbeResults(path)
+	observedAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	observation := observationAt("device-self", "device-nas", "家A局域网", "192.0.2.10", 445, true, models.ProbeErrorNone, observedAt, "probe")
+	observation.Duration = 600 * time.Microsecond
+	if err := results.Record(observation); err != nil {
+		t.Fatal(err)
+	}
+	blob, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state fileState
+	if err := json.Unmarshal(blob, &state); err != nil {
+		t.Fatal(err)
+	}
+	item, ok := state.Observations[observation.key()]
+	if !ok {
+		t.Fatalf("记录缺失：%s", observation.key())
+	}
+	if item.DurationMilliseconds != 0 || item.DurationMicroseconds != 600 {
+		t.Fatalf("耗时字段 = %d/%d，想要旧字段 0、微秒字段 600", item.DurationMilliseconds, item.DurationMicroseconds)
+	}
+	got, err := results.List("device-self", "device-nas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Duration != 600*time.Microsecond {
+		t.Fatalf("读回耗时 = %+v", got)
+	}
+}
+
+// TestFileProbeResultsKeepsLoginAddressSeparate: 登录地址与某个已登记成员
+// 地址相同时，固定登录地址标识下的观察与登记网络里的观察各自保存，互不
+// 覆盖。
+func TestFileProbeResultsKeepsLoginAddressSeparate(t *testing.T) {
+	results := NewFileProbeResults(filepath.Join(t.TempDir(), "probe-results.json"))
+	observedAt := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	for _, network := range []string{"家A局域网", models.LoginAddressObservationNetwork} {
+		observation := observationAt(
+			"device-self", "device-nas", network, "192.0.2.10", 22, true,
+			models.ProbeErrorNone, observedAt, SourceProbe,
+		)
+		if err := results.Record(observation); err != nil {
+			t.Fatalf("record %q: %v", network, err)
+		}
+	}
+	got, err := results.List("device-self", "device-nas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("observations = %+v, want both registered network and login address", got)
+	}
+	networks := map[string]bool{}
+	for _, observation := range got {
+		networks[observation.Network] = true
+	}
+	if !networks["家A局域网"] || !networks[models.LoginAddressObservationNetwork] {
+		t.Fatalf("networks = %+v, want both records kept", networks)
+	}
+}
+
+// TestFileProbeResultsReadsOldFileWithoutProbeFields: 老版本文件没有最近
+// 一次测速字段，读回时记录本身就是成功的测速结果，直接沿用它的耗时与
+// 时间；整毫秒旧字段照常可读。
+func TestFileProbeResultsReadsOldFileWithoutProbeFields(t *testing.T) {
+	observedAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	state := fileState{Version: 1, Observations: map[string]fileObservation{
+		"old\x1fkey": {
+			OriginDeviceID: "device-self", TargetDeviceID: "device-nas", Network: "家A局域网",
+			Address: "192.0.2.10", Port: 445, OK: true,
+			DurationMilliseconds: 4, ObservedAt: observedAt, Source: SourceProbe,
+		},
+	}}
+	path := filepath.Join(t.TempDir(), "probe-results.json")
+	blob, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, blob, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewFileProbeResults(path).ListReadOnly("device-self", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("observations = %+v", got)
+	}
+	item := got[0]
+	if item.Duration != 4*time.Millisecond {
+		t.Fatalf("旧文件耗时 = %v", item.Duration)
+	}
+	if item.LastProbeDuration != 4*time.Millisecond || !item.LastProbeObservedAt.Equal(observedAt) {
+		t.Fatalf("老文件的成功测速记录应补上最近一次测速字段 = %+v", item)
+	}
+}
+
 // TestFileProbeResultsKeepsLatestPerKey: 同一个「起点设备/目标设备/网络/
 // 地址/端口」键只保留最新一条观察；任一键成员不同都是另一条记录。
 func TestFileProbeResultsKeepsLatestPerKey(t *testing.T) {

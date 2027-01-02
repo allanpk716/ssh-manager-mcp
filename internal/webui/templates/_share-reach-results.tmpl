@@ -1,0 +1,33 @@
+{{define "shareReachList"}}
+<ul class="share-reach-list">
+{{range .}}
+<li class="share-reach-item">
+<span class="share-reach-summary">{{shareReachServerLine .}}</span>
+{{if gt (len .Lines) 1}}
+<ul class="share-reach-lines">
+{{range .Lines}}<li class="share-reach-line{{if .Recommended}} recommended{{end}}">{{shareReachLineText .}}{{if .Recommended}} <span class="share-reach-recommended">推荐</span>{{end}}</li>{{end}}
+</ul>
+{{end}}
+</li>
+{{end}}
+</ul>
+{{end}}
+
+{{define "share-reach-results"}}
+{{if .ShareForm.Reach}}
+<div class="share-reach-results" id="share-reach-results">
+{{if .ShareForm.Reach.Blocked}}
+<div class="operation-refusal"><p>连不上的服务器：{{range $index, $name := .ShareForm.Reach.UnreachableServers}}{{if $index}}、{{end}}{{$name}}{{end}}。{{.ShareForm.Reach.Advice}}</p></div>
+{{end}}
+{{if .ShareForm.Reach.UncheckedServers}}
+<div class="notice notice-warning"><p>没法检查的服务器：{{range $index, $name := .ShareForm.Reach.UncheckedServers}}{{if $index}}、{{end}}{{$name}}{{end}}。保存不会被拦，但这些服务器能不能连上还没确认。</p></div>
+{{end}}
+{{if .ShareForm.Reach.Results}}
+{{template "shareReachList" .ShareForm.Reach.Results}}
+<p class="form-help">检查时间：{{.ShareForm.Reach.CheckedAt}}。地址按 445 端口的 TCP 建连实测，每个地址测 3 次取中位数；检查不会发送共享账号或密码。</p>
+{{end}}
+</div>
+{{else}}
+<div class="share-reach-results" id="share-reach-results" aria-live="polite"></div>
+{{end}}
+{{end}}

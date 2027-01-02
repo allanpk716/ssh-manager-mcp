@@ -239,7 +239,7 @@ func TestLocalVaultChangeHint_TopologyChanged(t *testing.T) {
 	}
 
 	want := fmt.Sprintf(
-		"权威端配置已更新（修订号 %d → %d）：网络拓扑已变化，list_servers 的 site、networks、device 字段可能不同",
+		"权威端配置已更新（修订号 %d → %d）：机器地图已变化，list_servers 的 site、networks、device 字段可能不同",
 		before, after,
 	)
 	texts := localChangeHintTexts(t, session)

@@ -69,7 +69,7 @@ func collectAuditActionsFromFile(
 		switch value := node.(type) {
 		case *ast.KeyValueExpr:
 			if ident, ok := value.Key.(*ast.Ident); ok && ident.Name == "Action" {
-				if action, ok := basicString(value.Value); ok {
+				if action, ok := basicString(value.Value); ok && auditActionCodeLike(action) {
 					actions[action] = true
 				}
 			}
@@ -82,7 +82,7 @@ func collectAuditActionsFromFile(
 				if !ok || ident.Name != "action" || index >= len(value.Rhs) {
 					continue
 				}
-				if action, ok := basicString(value.Rhs[index]); ok {
+				if action, ok := basicString(value.Rhs[index]); ok && auditActionCodeLike(action) {
 					actions[action] = true
 				}
 			}
@@ -128,4 +128,21 @@ func basicString(expression ast.Expr) (string, bool) {
 		return "", false
 	}
 	return strings.Trim(literal.Value, "`\""), true
+}
+
+// auditActionCodeLike 判断收集到的字符串像不像审计动作代号（小写英文、
+// 数字与点、连字符、下划线）。有些业务结构体也有名为 Action 的字段，值
+// 是写给使用者看的整句说明，不是审计代号，这里把它们排除。
+func auditActionCodeLike(action string) bool {
+	if action == "" {
+		return false
+	}
+	for _, symbol := range action {
+		if symbol >= 'a' && symbol <= 'z' || symbol >= '0' && symbol <= '9' ||
+			symbol == '.' || symbol == '-' || symbol == '_' {
+			continue
+		}
+		return false
+	}
+	return true
 }

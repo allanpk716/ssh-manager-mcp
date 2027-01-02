@@ -44,9 +44,23 @@ type Result struct {
 // Current returns the topology device for this sshmgr instance. A client reads
 // the device identifier recorded by its latest pinned snapshot pull and resolves
 // it against the supplied current snapshot store. Standalone and authority
-// machines read their machine-local setting. instance is the client cache
-// instance name and is ignored by the standalone and authority roles.
+// machines read their machine-local setting. A named MCP cache instance takes
+// precedence even on a machine that is also the authority, because that process
+// represents the client instance, not the authority process.
 func Current(st *store.Store, instance string) (Result, error) {
+	if instance != "" {
+		deviceID := cacheDeviceIDFor(instance)
+		if deviceID != "" {
+			device, err := ByID(st, deviceID)
+			if err != nil {
+				return Result{}, err
+			}
+			if device == nil {
+				return unknown(ReasonDeviceMissingFromSnapshot), nil
+			}
+			return Result{Device: device, Known: true}, nil
+		}
+	}
 	state, err := roles.Load()
 	if err != nil {
 		return Result{}, err

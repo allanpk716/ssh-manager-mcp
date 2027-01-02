@@ -73,7 +73,7 @@ func (authorizationShareWriter) AddShare(ShareAddForm, ShareWriteSource) (*Share
 	return nil, nil
 }
 
-func (authorizationShareWriter) AddShareSetup(ShareSetupForm, ShareWriteSource) (*ShareRow, error) {
+func (authorizationShareWriter) AddShareSetup(ShareSetupForm, []ShareReachServerResult, ShareWriteSource) (*ShareRow, error) {
 	return nil, nil
 }
 

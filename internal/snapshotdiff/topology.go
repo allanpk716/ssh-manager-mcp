@@ -7,10 +7,11 @@ import (
 )
 
 // topologyChangedText 是网络拓扑有差异时的固定分句。
-const topologyChangedText = "网络拓扑已变化，list_servers 的 site、networks、device 字段可能不同"
+const topologyChangedText = "机器地图已变化，list_servers 的 site、networks、device 字段可能不同"
 
-// NetworkTopology 比较裁剪快照里的网络拓扑：站点、网络、设备、网络成员
-// 与服务器条目的所属设备引用。布局坐标和创建、更新时间戳不参与比较。
+// NetworkTopology 比较裁剪快照里的网络拓扑：站点、网络、设备、网络成
+// 员、互通的局域网与服务器条目的所属设备引用。布局坐标和创建、更新时间
+// 戳不参与比较。
 type NetworkTopology struct{}
 
 // Describe 在网络拓扑有语义差异时返回一条固定分句，没有差异时返回空。
@@ -19,6 +20,7 @@ func (NetworkTopology) Describe(old, fresh *store.Snapshot) []string {
 		!reflect.DeepEqual(networksByID(old), networksByID(fresh)) ||
 		!reflect.DeepEqual(devicesByID(old), devicesByID(fresh)) ||
 		!reflect.DeepEqual(networkMembershipsByKey(old), networkMembershipsByKey(fresh)) ||
+		!reflect.DeepEqual(networkLinksByKey(old), networkLinksByKey(fresh)) ||
 		!reflect.DeepEqual(serverDeviceIDs(old), serverDeviceIDs(fresh)) {
 		return []string{topologyChangedText}
 	}
@@ -79,6 +81,23 @@ func networkMembershipsByKey(snap *store.Snapshot) map[networkMembershipKey]stor
 		out[networkMembershipKey{
 			deviceID: membership.DeviceID, networkID: membership.NetworkID,
 		}] = membership
+	}
+	return out
+}
+
+type networkLinkKey struct {
+	fromNetworkID string
+	toNetworkID   string
+}
+
+func networkLinksByKey(snap *store.Snapshot) map[networkLinkKey]store.SnapshotNetworkLink {
+	if snap == nil {
+		return nil
+	}
+	out := make(map[networkLinkKey]store.SnapshotNetworkLink, len(snap.NetworkLinks))
+	for _, link := range snap.NetworkLinks {
+		link.CreatedAt, link.UpdatedAt = 0, 0
+		out[networkLinkKey{fromNetworkID: link.FromNetworkID, toNetworkID: link.ToNetworkID}] = link
 	}
 	return out
 }

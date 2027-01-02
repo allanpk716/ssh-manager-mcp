@@ -70,33 +70,16 @@ var featureIntroTexts = map[string]map[Role]featureIntroView{
 	},
 	"locations_networks": {
 		RoleStandalone: {
-			Use:  "登记机器在哪里、网络之间能不能互通。",
-			When: "新增服务器，或想让程序自动挑更合适的连接地址时。",
+			Use:  "手动登记与修改地点、网络和互通关系。",
+			When: "自动整理给不出你要的结果，或要手工调整时。",
 		},
 		RoleServer: {
-			Use:  "登记机器在哪里、网络之间能不能互通。",
-			When: "新增服务器，或想让程序自动挑更合适的连接地址时。",
+			Use:  "手动登记与修改地点、网络和互通关系。",
+			When: "自动整理给不出你要的结果，或要手工调整时。",
 		},
 		RoleClient: {
 			Use:  "查看中心机登记的地点和网络。修改请到中心机。",
-			When: "想了解某台服务器在哪个位置、走哪个网络时。",
-		},
-	},
-	"topology": {
-		RoleStandalone: {
-			Use:     "用一张图看清机器之间怎么连接。",
-			When:    "判断两台机器能不能直接通信，或向别人说明网络结构时。",
-			Example: "web-1 和 db-1 能直接互通吗",
-		},
-		RoleServer: {
-			Use:     "用一张图看清机器之间怎么连接。",
-			When:    "判断两台机器能不能直接通信，或向别人说明网络结构时。",
-			Example: "web-1 和 db-1 能直接互通吗",
-		},
-		RoleClient: {
-			Use:     "用一张图看清这台电脑、服务器和网络的关系。",
-			When:    "判断两台机器能不能直接通信，或向别人说明网络结构时。",
-			Example: "web-1 和 db-1 能直接互通吗",
+			When: "想核对自动整理写入的登记时。",
 		},
 	},
 	"command_policy": {

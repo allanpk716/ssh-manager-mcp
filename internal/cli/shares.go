@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 
 	"ssh-manager-mcp/internal/models"
 	"ssh-manager-mcp/internal/sharemanage"
+	"ssh-manager-mcp/internal/sharereach"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/termdetect"
 )
@@ -41,9 +43,12 @@ func newSharesCmd() *cobra.Command {
 
 func sharesAddCmd() *cobra.Command {
 	var device, user, passwordSecret, drive, note string
+	var servers []string
+	var skipCheck bool
+	var address string
 	var directories []string
 	c := &cobra.Command{
-		Use:   "add NAME --device 设备 --user 用户名 --password-secret 机密项 --drive 盘符 --note 文本 [--dir 用途=子路径 ...]",
+		Use:   "add NAME --device 设备 [--address 网络硬盘地址] --user 用户名 --password-secret 机密项 --drive 盘符 --note 文本 [--server 服务器条目 ...] [--skip-check] [--dir 用途=子路径 ...]",
 		Args:  cobra.ExactArgs(1),
 		Short: "Register an SMB shared storage",
 		Long: `在 vault 里登记一处供多台服务器共用的网络共享。
@@ -51,7 +56,8 @@ func sharesAddCmd() *cobra.Command {
 ` + sharesSMBPrerequisites + `
 
 共享名在同一 vault 内唯一（不区分大小写）；盘符只接受 D 到 Z，并在同一 vault 内唯一。
---dir 可重复给出，每条格式为 用途=子路径。`,
+--dir 可重复给出，每条格式为 用途=子路径。
+--server 可重复给出，等价于 Web UI 一页新建里勾选服务器；给出后保存前会从每台服务器实测连到网络硬盘 445 端口（多台并发 5，每台 15 秒），实测能连而登记里没有互通时自动登记互通。连不上时拒绝保存；确认网络没问题或暂不想检查时用 --skip-check 跳过。`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := requireSharesVault()
 			if err != nil {
@@ -61,6 +67,12 @@ func sharesAddCmd() *cobra.Command {
 			parsedDirectories, err := parseSharedStorageDirectories(directories)
 			if err != nil {
 				return err
+			}
+			if len(servers) > 0 {
+				return sharesAddWithServers(
+					cmd, s, args[0], device, address, user, passwordSecret, drive,
+					parsedDirectories, note, servers, skipCheck,
+				)
 			}
 			share, err := s.AddSharedStorage(store.SharedStorageInput{
 				Name: args[0], Device: device, User: user,
@@ -80,10 +92,13 @@ func sharesAddCmd() *cobra.Command {
 		},
 	}
 	c.Flags().StringVar(&device, "device", "", "提供方设备名字")
+	c.Flags().StringVar(&address, "address", "", "网络硬盘地址；--server 一页新建时使用，不填时取设备第一个网络地址")
 	c.Flags().StringVar(&user, "user", "", "专用挂载账号的用户名")
 	c.Flags().StringVar(&passwordSecret, "password-secret", "", "挂载密码所在机密项的名字")
 	c.Flags().StringVar(&drive, "drive", "", "Windows 固定盘符，取值 D 到 Z")
 	c.Flags().StringArrayVar(&directories, "dir", nil, "目录约定，格式为 用途=子路径，可重复")
+	c.Flags().StringArrayVar(&servers, "server", nil, "要使用它的服务器条目（名字或编号，可重复）；给出后走一页新建的等价流程")
+	c.Flags().BoolVar(&skipCheck, "skip-check", false, "保存前不从服务器实测到网络硬盘的连通")
 	c.Flags().StringVar(&note, "note", "", "备注（必填；agent 靠备注判断用途）")
 	_ = c.MarkFlagRequired("device")
 	_ = c.MarkFlagRequired("user")
@@ -127,6 +142,102 @@ func sharesListCmd() *cobra.Command {
 	c.Flags().StringVar(&server, "server", "", "只显示这台服务器条目可挂载的共享存储")
 	c.Flags().StringVar(&instance, "instance", "", topologyInstanceFlagHelp)
 	return c
+}
+
+// sharesAddWithServers 是 Web UI 一页新建在命令行上的等价入口：先从每台
+// 所选服务器实测连到网络硬盘 445 端口，再在一个事务里登记共享存储、授
+// 权服务器并按实测结论登记网络与互通。连不上时拒绝保存。
+func sharesAddWithServers(
+	cmd *cobra.Command, s *store.Store, name, device, address, user, passwordSecret, drive string,
+	directories []models.SharedStorageDirectory, note string, servers []string, skipCheck bool,
+) error {
+	serverIDs, err := resolveSharesServerIDs(s, servers)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(address) == "" {
+		address, err = firstDeviceAddress(s, device)
+		if err != nil {
+			return err
+		}
+	}
+	var reachChecks []store.SharedStorageSetupReachCheck
+	if !skipCheck {
+		results, err := sharemanage.New(s).CheckReach(context.Background(), sharemanage.ReachCheckInput{
+			Address: address, Device: device, Servers: serverIDs,
+		})
+		if err != nil {
+			return err
+		}
+		reachChecks = sharemanage.ReachChecks(results)
+		unreachable := make([]string, 0, len(results))
+		for _, result := range results {
+			if result.Outcome == sharereach.OutcomeUnreachable {
+				unreachable = append(unreachable, result.ServerName)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), cliReachResultLine(result))
+		}
+		if len(unreachable) > 0 {
+			return fmt.Errorf(
+				"服务器 %s 实测连不上网络硬盘，未保存。可以给两边都装 NetBird 或 Tailscale 再填虚拟局域网地址，或换一台同一个局域网里的服务器；确认要跳过检查时加 --skip-check",
+				strings.Join(unreachable, "、"))
+		}
+	}
+	share, err := s.AddSharedStorageWithSetup(store.SharedStorageSetupInput{
+		Name: name, Address: address, Device: device, User: user, PasswordSecret: passwordSecret,
+		Drive: drive, Directories: directories, Note: note,
+		ServerIDs: serverIDs, ReachChecks: reachChecks,
+	}, store.CLISource())
+	if err != nil {
+		return err
+	}
+	out := cmd.OutOrStdout()
+	fmt.Fprintf(out, "已登记共享存储 %s；版本号：%d\n", share.Name, share.Version)
+	fmt.Fprintln(out, sharesSMBPrerequisites)
+	return nil
+}
+
+func resolveSharesServerIDs(s *store.Store, identifiers []string) ([]string, error) {
+	ids := make([]string, 0, len(identifiers))
+	for _, identifier := range identifiers {
+		server, err := s.ResolveServer(strings.TrimSpace(identifier))
+		if err != nil {
+			return nil, err
+		}
+		if server == nil {
+			return nil, fmt.Errorf("服务器条目 %s 不存在，请刷新后重试", identifier)
+		}
+		ids = append(ids, server.ID)
+	}
+	return ids, nil
+}
+
+func firstDeviceAddress(s *store.Store, device string) (string, error) {
+	memberships, err := s.ListNetworkMembershipsByRegistration(strings.TrimSpace(device))
+	if err != nil {
+		return "", err
+	}
+	if len(memberships) == 0 || strings.TrimSpace(memberships[0].Address) == "" {
+		return "", fmt.Errorf("设备 %s 没有网络地址；请先用 --address 给出网络硬盘地址", device)
+	}
+	return memberships[0].Address, nil
+}
+
+// cliReachResultLine renders one server's reach conclusion for the command
+// line, without addresses.
+func cliReachResultLine(result sharereach.ServerResult) string {
+	line := fmt.Sprintf("%s：%s", result.ServerName, result.Conclusion)
+	for _, candidate := range result.Lines {
+		if candidate.Recommended {
+			network := candidate.Candidate.NetworkName
+			if network != "" {
+				network = "（" + network + "）"
+			}
+			line += fmt.Sprintf("，推荐线路：%s%s", candidate.Candidate.Route.RouteLabel(), network)
+			break
+		}
+	}
+	return line
 }
 
 func sharesEditCmd() *cobra.Command {

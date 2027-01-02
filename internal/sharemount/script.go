@@ -11,7 +11,7 @@ import (
 
 // candidateAddressVariablesScript 生成候选地址的 shell 变量块。Linux 与
 // macOS 的固定挂载命令共用同一份拼装方式，地址经单引号包装后写入命令
-// 文本；候选顺序由调用方按共同网络规则排好。
+// 文本；候选顺序由调用方按直连规则排好。
 func candidateAddressVariablesScript(candidates []*Candidate) string {
 	var builder strings.Builder
 	for index, candidate := range candidates {

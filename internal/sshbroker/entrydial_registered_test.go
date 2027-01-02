@@ -122,6 +122,54 @@ func TestConnectServerEntryOtherRegisteredAddressWrongHostDoesNotSendPassword(t 
 	}
 }
 
+// TestConnectServerEntryLoginAddressWrongHostDoesNotSendPassword: 服务器条目的
+// 登录地址上恰好是另一台机器时，主机密钥核对不通过就跳过；登录密码不会
+// 发给那台机器。
+func TestConnectServerEntryLoginAddressWrongHostDoesNotSendPassword(t *testing.T) {
+	wrongSigner := fixedSigner(t)
+	var authRequests atomic.Int64
+	wrongAddr, _, cleanup := testsshd.Start(t, testsshd.Options{
+		HostKey: wrongSigner, Password: "pw", AuthRequests: &authRequests,
+	})
+	defer cleanup()
+	pinned := testPublicKey(t)
+	srv := entryAt("srv-a", "192.168.50.10", portOf(wrongAddr))
+	st := &fakeHostKeyStore{pins: map[string]*store.Pin{
+		srv.ID: {Blob: pinned.Marshal(), Format: store.PinFormatBlob},
+	}}
+
+	original := lowLevelDial
+	lowLevelDial = func(ctx context.Context, host string, port int, user string, auth ssh.AuthMethod, hostKeyCb ssh.HostKeyCallback, ka keepAliveSpec, _ []string) (*Client, error) {
+		if host == "192.168.50.20" {
+			return nil, errors.New("dial 192.168.50.20: connection refused")
+		}
+		return connectWith(ctx, hostOf(wrongAddr), portOf(wrongAddr), user, auth, hostKeyCb, ka, nil)
+	}
+	t.Cleanup(func() { lowLevelDial = original })
+
+	_, result, err := ConnectServerEntryWithResult(context.Background(), ServerDialRequest{
+		Server: srv, Auth: PasswordAuth("pw"), HostKeys: st,
+		Topology: StaticDialTopology{
+			TargetMemberships: []*models.NetworkMembership{
+				membershipAt("web-1", "physical", "物理局域网", models.NetworkPhysical, "192.168.50.20", 1),
+			},
+			DialerMemberships: []*models.NetworkMembership{
+				membershipAt("laptop", "physical", "物理局域网", models.NetworkPhysical, "192.168.50.21", 2),
+			},
+			DialerKnown: true,
+		},
+	})
+	if !strings.Contains(err.Error(), "主地址：") {
+		t.Fatalf("error must name the login address: %v", err)
+	}
+	if result.SuccessAddress != "" {
+		t.Fatalf("wrong host must not be recorded as success: %+v", result)
+	}
+	if authRequests.Load() != 0 {
+		t.Fatalf("wrong host must not receive password authentication requests, got %d", authRequests.Load())
+	}
+}
+
 // TestConnectServerEntrySingleUnreachableAddressHonorsEnvironmentTimeout:
 // 只有一个不可达地址时，显式设置的环境变量必须约束建立连接到主机密钥校
 // 验的时间，测试进程不能等默认 15 秒。

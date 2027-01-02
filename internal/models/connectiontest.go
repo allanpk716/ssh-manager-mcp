@@ -9,6 +9,9 @@ type DialAddressSource string
 const (
 	// DialAddressSourcePhysical 表示目标设备与拨号设备共同所在的物理局域网。
 	DialAddressSourcePhysical DialAddressSource = "physical"
+	// DialAddressSourceLinked 表示目标设备所在的物理局域网，与拨号设备
+	// 所在网络之间登记了「互通的局域网」。
+	DialAddressSourceLinked DialAddressSource = "linked"
 	// DialAddressSourceVirtual 表示目标设备与拨号设备共同所在的虚拟局域网。
 	DialAddressSourceVirtual DialAddressSource = "virtual"
 	// DialAddressSourceFallback 表示服务器条目登记的兜底主机。
@@ -17,6 +20,11 @@ const (
 	// 确认与它在同一个网络里的地址。只有条目已有主机密钥锚时才会追加。
 	DialAddressSourceRegistered DialAddressSource = "registered"
 )
+
+// LoginAddressObservationNetwork 是本地探测结果里「服务器条目的登录地址」
+// 这一候选的固定网络标识。它不属于任何登记网络；以控制字符开头确保
+// 不会与使用者登记的网络名混淆，旧版本程序读到时也只把它当作普通字符串。
+const LoginAddressObservationNetwork = "\x00sshmgr-login-address"
 
 // ConnectionTestFailureReason 是连接测试给 owner 看的白话失败原因代号。
 type ConnectionTestFailureReason string

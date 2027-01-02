@@ -9,6 +9,7 @@ import (
 	"ssh-manager-mcp/internal/dialdevice"
 	"ssh-manager-mcp/internal/models"
 	"ssh-manager-mcp/internal/probeobserve"
+	"ssh-manager-mcp/internal/proberesults"
 	"ssh-manager-mcp/internal/roles"
 	"ssh-manager-mcp/internal/sshbroker"
 	"ssh-manager-mcp/internal/store"
@@ -43,6 +44,10 @@ func (s *StoreSource) ServerDialTopology(server *models.Server) (sshbroker.DialT
 	if err != nil {
 		return sshbroker.DialTopology{}, err
 	}
+	networkLinks, err := s.store.ListNetworkLinks()
+	if err != nil {
+		return sshbroker.DialTopology{}, err
+	}
 
 	var current dialdevice.Result
 	if s.instance != "" {
@@ -66,7 +71,8 @@ func (s *StoreSource) ServerDialTopology(server *models.Server) (sshbroker.DialT
 	}
 	return sshbroker.DialTopology{
 		TargetMemberships: targetMemberships, DialerMemberships: dialerMemberships,
-		DialerKnown: true,
+		NetworkLinks: networkLinks,
+		DialerKnown:  true,
 	}, nil
 }
 
@@ -91,6 +97,39 @@ func (s *StoreSource) ResolveDialObserver() (sshbroker.DialAttemptObserver, erro
 		return nil, err
 	}
 	return probeobserve.NewDialObserver(s.store, s.instance, path), nil
+}
+
+// ServerDialObservations 读取本实例为这个服务器条目保存的本地连通观察。
+// 当前实例没有本机设备或没有可写位置时返回没有观察。
+func (s *StoreSource) ServerDialObservations(server *models.Server) ([]sshbroker.DialObservation, bool, error) {
+	if s == nil || s.store == nil || server == nil || server.DeviceID == "" {
+		return nil, false, nil
+	}
+	current, err := s.currentDevice()
+	if err != nil {
+		return nil, false, err
+	}
+	if !current.Known || current.Device == nil {
+		return nil, false, nil
+	}
+	path, ok, err := probeobserve.PathFor(s.instance)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	observations, err := proberesults.NewFileProbeResults(path).ListReadOnly(current.Device.ID, server.DeviceID)
+	if err != nil {
+		return nil, false, err
+	}
+	out := make([]sshbroker.DialObservation, 0, len(observations))
+	for _, observation := range observations {
+		out = append(out, sshbroker.DialObservation{
+			Network: observation.Network, Address: observation.Address, OK: observation.OK,
+			Duration: observation.Duration, ObservedAt: observation.ObservedAt, Source: observation.Source,
+			LastProbeDuration:   observation.LastProbeDuration,
+			LastProbeObservedAt: observation.LastProbeObservedAt,
+		})
+	}
+	return out, true, nil
 }
 
 // ServerDialSuccess 读取这个实例为服务器条目记录的仍有效成功地址。
@@ -121,6 +160,13 @@ func (s *StoreSource) DeleteServerDialSuccess(server *models.Server, address str
 }
 
 func (s *StoreSource) successCache() (*sshbroker.FileDialSuccessCache, bool, error) {
+	if s.instance != "" {
+		directory, err := clientcache.DirectoryFor(s.instance)
+		if err != nil {
+			return nil, false, err
+		}
+		return sshbroker.NewFileDialSuccessCache(filepath.Join(directory, "ssh-dial-successes.json")), true, nil
+	}
 	state, err := roles.Load()
 	if err != nil {
 		return nil, false, err
@@ -160,4 +206,11 @@ func deviceByID(st *store.Store, id string) (*models.Device, error) {
 		}
 	}
 	return nil, nil
+}
+
+func (s *StoreSource) currentDevice() (dialdevice.Result, error) {
+	if s.instance != "" {
+		return dialdevice.Current(s.store, s.instance)
+	}
+	return dialdevice.CurrentForClientCache(s.store)
 }

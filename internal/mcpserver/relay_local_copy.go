@@ -244,7 +244,7 @@ func relayLocalCopyForProfile(
 		}
 		return RelayOutput{}, err
 	}
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	var client *sshbroker.Client
 	client, connectionNotes, connectErr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: server, Auth: auth, HostKeys: hostKeyStoreFor(st, hk), KeepAlive: true,
@@ -516,9 +516,14 @@ func relayShareEndpointOnPhysicalNetwork(
 	if err != nil {
 		return false, err
 	}
-	plan := sshbroker.PlanCommonNetworkAddresses(providerMemberships, endpointMemberships)
+	networkLinks, err := st.ListNetworkLinks()
+	if err != nil {
+		return false, err
+	}
+	plan := sshbroker.PlanDirectAddresses(providerMemberships, endpointMemberships, networkLinks)
 	for _, candidate := range plan.Candidates {
-		if candidate.Source == sshbroker.DialAddressPhysical {
+		if candidate.Source == sshbroker.DialAddressPhysical ||
+			candidate.Source == sshbroker.DialAddressLinked {
 			return true, nil
 		}
 	}
@@ -533,7 +538,7 @@ func relayShareActuallyMounted(
 	if err != nil {
 		return false, err
 	}
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	client, _, connectErr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: server, Auth: auth, HostKeys: hostKeyStoreFor(st, hk), KeepAlive: true,
 		SuccessCache: dialSource, Topology: dialSource,

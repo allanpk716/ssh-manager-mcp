@@ -1,11 +1,13 @@
 package sshbroker
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/proberesults"
 	"ssh-manager-mcp/internal/store"
 )
 
@@ -117,6 +119,28 @@ func TestPlanServerDialAddressesFallbackDuplicateKeepsTopologySource(t *testing.
 	if len(got.Candidates) != 1 || got.Candidates[0].Source != DialAddressPhysical ||
 		got.Candidates[0].NetworkName != "家A局域网" || got.FallbackOnlyReason != "" {
 		t.Fatalf("plan = %+v, want one physical candidate and no fallback-only reason", got)
+	}
+}
+
+// TestPlanServerDialAddressesKeepsEntryHostAfterRemoveAddress: 去掉机器在
+// 局域网里的错误地址后，服务器条目的登录地址仍然是候选地址，登录方式
+// 不受影响。
+func TestPlanServerDialAddressesKeepsEntryHostAfterRemoveAddress(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-other", "另一个局域网", models.NetworkPhysical, "10.66.66.11", 1),
+	}
+	dialer := []*models.NetworkMembership{
+		membershipAt("device-dialer", "network-other", "另一个局域网", models.NetworkPhysical, "10.66.66.2", 2),
+	}
+	got := PlanServerDialAddresses(target, dialer, "172.24.200.47")
+	found := false
+	for _, candidate := range got.Candidates {
+		if candidate.Address == "172.24.200.47" && candidate.Source == DialAddressFallback {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("去掉错误地址后，服务器条目登录地址仍应是候选：%+v", got.Candidates)
 	}
 }
 
@@ -299,4 +323,202 @@ func TestPlanServerDialCandidatesSuccessCacheMovesRegisteredAddress(t *testing.T
 	if sources[1] != DialAddressRegistered {
 		t.Fatalf("cached address source = %s, want %s", sources[1], DialAddressRegistered)
 	}
+}
+
+// TestPlanServerDialCandidatesMeasuredOrderSurvivesSuccessCacheAndDial: 成功
+// 地址缓存先把最近连上的地址提前，最后仍按实测结果重排：局域网测得 64
+// 毫秒、虚拟局域网 1 毫秒时，即使局域网地址刚连接成功，虚拟局域网仍在
+// 前；真实连接写入后测速耗时保留，重新规划顺序不变。
+func TestPlanServerDialCandidatesMeasuredOrderSurvivesSuccessCacheAndDial(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.10", 1),
+		membershipAt("device-target", "network-virtual", "虚拟局域网", models.NetworkVirtual, "100.64.10.5", 2),
+	}
+	dialer := []*models.NetworkMembership{
+		membershipAt("device-dialer", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.2", 3),
+		membershipAt("device-dialer", "network-virtual", "虚拟局域网", models.NetworkVirtual, "100.64.10.2", 4),
+	}
+	srv := entryAt("srv-a", "198.51.100.10", 2202)
+	now := time.Now().Add(-time.Minute)
+	input := ServerDialPlanInput{
+		Server: srv,
+		HostKeys: &fakeHostKeyStore{pins: map[string]*store.Pin{
+			srv.ID: {Blob: []byte("anchor"), Format: store.PinFormatBlob},
+		}},
+		Topology: DialTopology{
+			TargetMemberships: target, DialerMemberships: dialer, DialerKnown: true,
+		},
+		SuccessCache: staticDialSuccessSource{
+			records: []DialSuccessRecord{{
+				Address: "192.0.2.10", SucceededAt: now, Duration: 2 * time.Millisecond,
+			}},
+			present: true,
+		},
+		Now: now,
+	}
+	probeTiming := []DialObservation{
+		{
+			Network: "家A局域网", Address: "192.0.2.10", OK: true,
+			Duration: 64 * time.Millisecond, ObservedAt: now.Add(-time.Minute), Source: DialObservationSourceProbe,
+			LastProbeDuration: 64 * time.Millisecond, LastProbeObservedAt: now.Add(-time.Minute),
+		},
+		{
+			Network: "虚拟局域网", Address: "100.64.10.5", OK: true,
+			Duration: time.Millisecond, ObservedAt: now.Add(-time.Minute), Source: DialObservationSourceProbe,
+			LastProbeDuration: time.Millisecond, LastProbeObservedAt: now.Add(-time.Minute),
+		},
+	}
+	input.Observations = probeTiming
+	got, err := PlanServerDialCandidates(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidateIndex(got.Plan.Candidates, "100.64.10.5") >=
+		candidateIndex(got.Plan.Candidates, "192.0.2.10") {
+		t.Fatalf("实测更快的虚拟局域网应排在 64 毫秒的局域网前面：%+v", got.Plan.Candidates)
+	}
+
+	// 真实连接写入后，测速耗时保留；重新规划顺序不变。
+	resultsFile := proberesults.NewFileProbeResults(filepath.Join(t.TempDir(), "probe-results.json"))
+	for _, observation := range probeTiming {
+		probe := proberesults.Observation{
+			OriginDeviceID: "device-dialer", TargetDeviceID: "device-target",
+			Network: observation.Network, Address: observation.Address, Port: srv.Port,
+			OK: true, Duration: observation.Duration, ObservedAt: observation.ObservedAt,
+			Source: proberesults.SourceProbe,
+		}
+		if err := resultsFile.Record(probe); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := resultsFile.Record(proberesults.Observation{
+		OriginDeviceID: "device-dialer", TargetDeviceID: "device-target",
+		Network: "家A局域网", Address: "192.0.2.10", Port: srv.Port,
+		OK: true, Duration: 2 * time.Millisecond, ObservedAt: now, Source: proberesults.SourceDial,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterDial, err := resultsFile.ListReadOnly("device-dialer", "device-target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	observations := make([]DialObservation, 0, len(afterDial))
+	for _, observation := range afterDial {
+		observations = append(observations, DialObservation{
+			Network: observation.Network, Address: observation.Address, OK: observation.OK,
+			Duration: observation.Duration, ObservedAt: observation.ObservedAt, Source: observation.Source,
+			LastProbeDuration:   observation.LastProbeDuration,
+			LastProbeObservedAt: observation.LastProbeObservedAt,
+		})
+	}
+	input.Observations = observations
+	again, err := PlanServerDialCandidates(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if candidateIndex(again.Plan.Candidates, "100.64.10.5") >=
+		candidateIndex(again.Plan.Candidates, "192.0.2.10") {
+		t.Fatalf("真实连接写入后顺序不应变化：%+v", again.Plan.Candidates)
+	}
+}
+
+// TestPlanServerDialCandidatesMeasuredOrderIncludesLoginAddress: 登录地址候
+// 选也按实测结果重排；没有观察时它仍在直连候选之后，明显更快时排到前面。
+func TestPlanServerDialCandidatesMeasuredOrderIncludesLoginAddress(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.10", 1),
+	}
+	dialer := []*models.NetworkMembership{
+		membershipAt("device-dialer", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.2", 2),
+	}
+	srv := entryAt("srv-a", "198.51.100.10", 2202)
+	now := time.Now()
+	input := ServerDialPlanInput{
+		Server: srv,
+		HostKeys: &fakeHostKeyStore{pins: map[string]*store.Pin{
+			srv.ID: {Blob: []byte("anchor"), Format: store.PinFormatBlob},
+		}},
+		Topology: DialTopology{
+			TargetMemberships: target, DialerMemberships: dialer, DialerKnown: true,
+		},
+		Now: now,
+	}
+	base, err := PlanServerDialCandidates(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidateIndex(base.Plan.Candidates, "198.51.100.10"); got != len(base.Plan.Candidates)-1 {
+		t.Fatalf("没有观察时登录地址应排在直连候选之后：%+v", base.Plan.Candidates)
+	}
+	input.Observations = []DialObservation{
+		{
+			Network: "家A局域网", Address: "192.0.2.10", OK: true,
+			Duration: 24 * time.Millisecond, ObservedAt: now.Add(-time.Minute), Source: DialObservationSourceProbe,
+			LastProbeDuration: 24 * time.Millisecond, LastProbeObservedAt: now.Add(-time.Minute),
+		},
+		{
+			Network: models.LoginAddressObservationNetwork, Address: "198.51.100.10", OK: true,
+			Duration: time.Millisecond, ObservedAt: now.Add(-time.Minute), Source: DialObservationSourceProbe,
+			LastProbeDuration: time.Millisecond, LastProbeObservedAt: now.Add(-time.Minute),
+		},
+	}
+	ordered, err := PlanServerDialCandidates(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ordered.Plan.Candidates) == 0 || ordered.Plan.Candidates[0].Address != "198.51.100.10" ||
+		ordered.Plan.Candidates[0].Source != DialAddressFallback {
+		t.Fatalf("实测更快的登录地址应排第一：%+v", ordered.Plan.Candidates)
+	}
+}
+
+// TestPlanServerDialCandidatesWithoutPinIgnoresLoginAddressMeasurements:
+// 条目没有主机密钥锚时仍只保留首次锚定规则允许的候选；登录地址测速结果
+// 再快也不会被放进候选。
+func TestPlanServerDialCandidatesWithoutPinIgnoresLoginAddressMeasurements(t *testing.T) {
+	target := []*models.NetworkMembership{
+		membershipAt("device-target", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.10", 1),
+		membershipAt("device-target", "network-virtual", "虚拟局域网", models.NetworkVirtual, "100.64.10.5", 2),
+	}
+	dialer := []*models.NetworkMembership{
+		membershipAt("device-dialer", "network-home", "家A局域网", models.NetworkPhysical, "192.0.2.2", 3),
+		membershipAt("device-dialer", "network-virtual", "虚拟局域网", models.NetworkVirtual, "100.64.10.2", 4),
+	}
+	srv := entryAt("srv-a", "198.51.100.10", 2202)
+	now := time.Now()
+	got, err := PlanServerDialCandidates(ServerDialPlanInput{
+		Server: srv, HostKeys: &fakeHostKeyStore{},
+		Topology: DialTopology{
+			TargetMemberships: target, DialerMemberships: dialer, DialerKnown: true,
+		},
+		Observations: []DialObservation{
+			{
+				Network: models.LoginAddressObservationNetwork, Address: "198.51.100.10", OK: true,
+				Duration: time.Millisecond, ObservedAt: now.Add(-time.Minute), Source: DialObservationSourceProbe,
+				LastProbeDuration: time.Millisecond, LastProbeObservedAt: now.Add(-time.Minute),
+			},
+			{
+				Network: "虚拟局域网", Address: "100.64.10.5", OK: true,
+				Duration: 100 * time.Millisecond, ObservedAt: now.Add(-time.Minute), Source: DialObservationSourceProbe,
+				LastProbeDuration: 100 * time.Millisecond, LastProbeObservedAt: now.Add(-time.Minute),
+			},
+		},
+		Now: now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Plan.Candidates) != 1 || got.Plan.Candidates[0].Source != DialAddressVirtual ||
+		got.Plan.Candidates[0].Address != "100.64.10.5" {
+		t.Fatalf("没有主机密钥锚时只能保留虚拟局域网候选：%+v", got.Plan.Candidates)
+	}
+}
+
+func candidateIndex(candidates []DialAddress, address string) int {
+	for index, candidate := range candidates {
+		if candidate.Address == address {
+			return index
+		}
+	}
+	return -1
 }

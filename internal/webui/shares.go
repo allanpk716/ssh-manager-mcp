@@ -1,11 +1,13 @@
 package webui
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"sort"
 	"strings"
+	"time"
 
 	"ssh-manager-mcp/internal/models"
 )
@@ -67,6 +69,18 @@ type ShareServerView struct {
 	// CheckStatus 来自最近一次现场检查；空值表示还没检查过。
 	CheckStatus string
 	MountPrompt string
+	// Route 是这台服务器到提供方设备按登记数据算出的最佳线路代号；
+	// none 表示没有已知线路。
+	Route string
+	// RouteLabel 是线路的中文短语。
+	RouteLabel string
+	// ReachConclusion 来自最近一次连通检查；空值表示还没检查过。
+	ReachConclusion string
+	// ReachCheckedAt 是最近一次连通检查的时间。
+	ReachCheckedAt string
+	// ReachCanRegisterLink 表示最近一次检查发现能连、但登记里没有线
+	// 路，详情页显示「登记互通并挂上」。
+	ReachCanRegisterLink bool
 }
 
 // ShareAuthorizationChoice 是可挂载范围勾选清单中的一台服务器条目。
@@ -175,7 +189,9 @@ func shareFormMessage(err error) (string, bool) {
 // 供，写路由不存在。
 type ShareWriter interface {
 	AddShare(form ShareAddForm, source ShareWriteSource) (*ShareRow, error)
-	AddShareSetup(form ShareSetupForm, source ShareWriteSource) (*ShareRow, error)
+	// AddShareSetup 保存一页新建；reach 是调用方在保存前实测的连通结
+	// 论，存储层据此登记网络与互通，不在事务里联网。
+	AddShareSetup(form ShareSetupForm, reach []ShareReachServerResult, source ShareWriteSource) (*ShareRow, error)
 	EditShare(identifier string, form ShareEditForm, source ShareWriteSource) (*ShareRow, error)
 	DeleteShare(identifier string, source ShareWriteSource) error
 }
@@ -189,6 +205,9 @@ func (h *handler) registerShareRoutes() {
 	if h.caps.CanManageShares {
 		h.mux.HandleFunc(sharesNewPath, h.requireSession(h.handleShareNew))
 	}
+	if h.caps.CanManageShares && h.cfg.SharesReachCheck != nil {
+		h.mux.HandleFunc(sharesNewReachPath, h.requireSession(h.handleShareNewReach))
+	}
 	if h.caps.CanCheckShareResidue {
 		h.mux.HandleFunc(sharesResiduePath, h.requireSession(h.handleShareResidueRoot))
 	}
@@ -196,6 +215,54 @@ func (h *handler) registerShareRoutes() {
 		h.mux.HandleFunc(sharesResidueCleanupPath, h.requireSession(h.handleShareResidueRootCleanup))
 	}
 	h.mux.HandleFunc(sharesPath, h.requireSession(h.handleShareDetailRoutes))
+}
+
+// sharesNewReachPath 是共享存储一页新建的「检查能不能连上」按钮端点。
+const sharesNewReachPath = sharesNewPath + "/reach"
+
+// handleShareNewReach 只做连通检查，不保存。页面脚本（htmx）带除密码外
+// 的表单字段异步请求，得到结果片段；没有脚本时整表提交（密码框会一起
+// 提交，但这里绝不读取或保存密码），回到表单并清空密码、说明原因。
+func (h *handler) handleShareNewReach(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "检查能不能连上只接受 POST 请求。")
+		return
+	}
+	form := shareAddFormFromRequest(r)
+	form.Address, form.Name = splitShareAddressInput(form.Address, form.Name)
+	form, err := h.decorateShareForm(r, form, r.PostForm["server"])
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取共享存储表单失败",
+			"读取服务器、设备或已保存密码失败，请稍后重试。")
+		return
+	}
+	serverIDs := formServerIDs(form.Servers, r.PostForm["server"])
+	checkCtx, cancel := context.WithTimeout(r.Context(), shareReachCheckTotalTimeout)
+	results, err := h.cfg.SharesReachCheck.CheckShareReach(checkCtx, ShareReachForm{
+		Address: form.Address, Device: form.Device, ServerIDs: serverIDs,
+	})
+	cancel()
+	if err != nil {
+		h.logError(r, "检查共享存储连通", err)
+		results = nil
+	}
+	form.Reach = shareReachView(results)
+	if err != nil {
+		form.Reach.Results = nil
+		form.Error = "检查能不能连上失败，请稍后重试。"
+	}
+	if isFragmentRequest(r) {
+		h.renderPage(w, r, http.StatusOK, "share-reach.tmpl", pageData{
+			Title: "检查能不能连上", ShareForm: form,
+		})
+		return
+	}
+	// 没有页面脚本时按整表提交进来：直接渲染表单与结果。密码框本来
+	// 就不回填，这里明确说明检查不会保存密码，保存时需要重新输入。
+	form.ReachNotice = "检查只用来确认能不能连上，不会保存任何内容；密码框已清空，保存时请重新输入密码。"
+	h.renderPage(w, r, http.StatusOK, "share-form.tmpl", pageData{
+		Title: "登记共享存储", ShareForm: form,
+	})
 }
 
 func (h *handler) handleShareDetailRoutes(w http.ResponseWriter, r *http.Request) {
@@ -236,6 +303,8 @@ func (h *handler) handleShareDetailRoutes(w http.ResponseWriter, r *http.Request
 		h.handleShareCheckStart(w, r, identifier)
 	case "mount":
 		h.handleShareMountStart(w, r, identifier)
+	case "link-mount":
+		h.handleShareLinkMountStart(w, r, identifier)
 	case "edit":
 		h.handleShareEdit(w, r, identifier)
 	case "delete":
@@ -267,6 +336,8 @@ func (h *handler) shareRouteAvailable(suffix string) bool {
 	case "":
 		return true
 	case "check", "mount":
+		return h.shareRemoteTasksAvailable()
+	case "link-mount":
 		return h.shareRemoteTasksAvailable()
 	case "edit", "delete":
 		return h.caps.CanManageShares
@@ -385,6 +456,50 @@ func (h *handler) handleShareRemoteTask(
 	h.renderPage(w, r, http.StatusOK, "share-task.tmpl", pageData{
 		Title: "共享存储任务 · " + detail.Name, ShareRemoteTask: view,
 	})
+}
+
+// handleShareLinkMountStart 是详情页「登记互通并挂上」的入口：按最近一
+// 次实测能连的地址登记互通，再挂载。它仍然只使用登记网络或互通登记里
+// 的地址，不会因为实测能连就绕过登记。
+func (h *handler) handleShareLinkMountStart(w http.ResponseWriter, r *http.Request, identifier string) {
+	if r.Method != http.MethodPost {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "登记互通并挂上只接受 POST 请求。")
+		return
+	}
+	detail, err := h.cfg.Shares.ShareDetail(h.requestClientInstance(r), identifier)
+	if err != nil {
+		h.renderShareReadError(w, r, err)
+		return
+	}
+	serverID := strings.TrimSpace(r.PostFormValue("server_id"))
+	target := shareServerByID(detail.MountableServers, serverID)
+	if target == nil {
+		h.renderError(w, r, http.StatusNotFound, "服务器不在可挂载范围",
+			"服务器条目不在这处共享存储的可挂载范围内。")
+		return
+	}
+	if models.NormalizeShellType(target.ShellType).IsWindows() {
+		data, err := h.shareDetailData(r, detail)
+		if err != nil {
+			h.renderError(w, r, http.StatusInternalServerError, "读取共享存储详情失败",
+				"读取共享存储详情失败，请稍后重试。")
+			return
+		}
+		data.ShareDetailError = "Windows 服务器不能持久挂载共享存储；盘符由每条命令执行前的会话内注入提供，不需要单独挂载。"
+		h.renderPage(w, r, http.StatusBadRequest, "share-detail.tmpl", data)
+		return
+	}
+	taskID, err := h.cfg.SharesRemoteTasks.StartShareRemoteTask(ShareRemoteTaskRequest{
+		Operation: ShareRemoteOperationLinkMount, ShareID: detail.ID, ServerID: serverID,
+		Source: ShareWriteSource{RemoteAddress: remoteIP(r)},
+	})
+	if err != nil {
+		h.logError(r, "启动共享存储登记互通并挂载任务", err)
+		h.renderError(w, r, http.StatusInternalServerError, "启动登记互通并挂载失败",
+			"启动登记互通并挂载失败，请稍后重试。")
+		return
+	}
+	http.Redirect(w, r, sharesPath+detail.ID+"/task/"+taskID, http.StatusSeeOther)
 }
 
 func shareServerByID(servers []ShareServerView, id string) *ShareServerView {
@@ -527,9 +642,23 @@ func (h *handler) decorateShareServerStatuses(detail *ShareRow) {
 	if h.cfg.ShareLatestChecks != nil {
 		latest, _ = h.cfg.ShareLatestChecks.LatestShareCheck(detail.ID)
 	}
+	var latestReach []ShareReachServerResult
+	if h.cfg.ShareLatestReach != nil {
+		latestReach, _ = h.cfg.ShareLatestReach.LatestShareReach(detail.ID)
+	}
+	reachByID := make(map[string]ShareReachServerResult, len(latestReach))
+	for _, result := range latestReach {
+		reachByID[result.ServerID] = result
+	}
 	for index := range detail.MountableServers {
 		server := &detail.MountableServers[index]
 		server.CheckStatus = shareLatestCheckStatus(latest, server.ID)
+		if reach, ok := reachByID[server.ID]; ok {
+			server.ReachConclusion = ShareReachServerText(reach)
+			server.ReachCheckedAt = formatReachCheckedAt(reach.CheckedAt)
+			server.ReachCanRegisterLink = reach.Outcome == ShareReachOutcomeReachable &&
+				server.Route == RouteNoneCode
+		}
 		if models.NormalizeShellType(server.ShellType).IsWindows() {
 			server.MountPrompt = "在 " + server.Name + " 上直接使用 " + server.MountPoint + " 盘访问 " + detail.Name + " 共享存储。"
 			continue
@@ -538,6 +667,9 @@ func (h *handler) decorateShareServerStatuses(detail *ShareRow) {
 			"，位置是 " + server.MountPoint + "。"
 	}
 }
+
+// RouteNoneCode is the no-known-route code shared with the view layer.
+const RouteNoneCode = "none"
 
 // authorizationShareDetail 把共享存储详情组装成授权子页数据；挂载任务、
 // 撤销与残留入口仍由原有分区渲染。
@@ -647,6 +779,10 @@ type shareFormView struct {
 	Error           string
 	NeedsReverify   bool
 	ReverifyPath    string
+	// Reach 是最近一次连通检查结果；保存被拦截时也放在这里。
+	Reach *ShareReachView
+	// ReachNotice 是整表提交检查后的固定说明：密码不会保存，需要重填。
+	ReachNotice string
 }
 
 func (h *handler) handleShareNew(w http.ResponseWriter, r *http.Request) {
@@ -691,14 +827,58 @@ func (h *handler) handleShareNewPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var added *ShareRow
+	var reach []ShareReachServerResult
 	if r.PostFormValue("setup") == "1" {
+		serverIDs := formServerIDs(form.Servers, r.PostForm["server"])
+		reachableOnly := r.PostFormValue("reachable_only") == "1"
+		forceSave := r.PostFormValue("force_save") == "1"
+		if h.cfg.SharesReachCheck != nil {
+			checkCtx, cancel := context.WithTimeout(r.Context(), shareReachCheckTotalTimeout)
+			reach, err = h.cfg.SharesReachCheck.CheckShareReach(checkCtx, ShareReachForm{
+				Address: form.Address, Device: form.Device, ServerIDs: serverIDs,
+			})
+			cancel()
+			if err != nil {
+				h.logError(r, "保存前检查共享存储连通", err)
+				form.Error = "保存前检查能不能连上失败，请稍后重试；也可以先保存再在详情页检查。"
+				h.renderPage(w, r, http.StatusInternalServerError, "share-form.tmpl", pageData{
+					Title: "新增共享存储", ShareForm: form,
+				})
+				return
+			}
+			view := shareReachView(reach)
+			if view.Blocked && !forceSave && !reachableOnly {
+				form.Reach = view
+				form.Error = "有服务器连不上网络硬盘，确认后再保存。"
+				form.ReachNotice = "保存被拦下。密码不会回显；选择「仍然保存」或「只给能连上的服务器用」前，请重新输入密码。"
+				h.renderPage(w, r, http.StatusBadRequest, "share-form.tmpl", pageData{
+					Title: "新增共享存储", ShareForm: form,
+				})
+				return
+			}
+			if reachableOnly {
+				// 只保留实测能连上的服务器与没法检查的服务器（后者不
+				// 拦保存，仍按原目标集合保留）。
+				reachable := reachableServerIDs(serverIDs, reach)
+				unchecked := uncheckedServerIDs(serverIDs, reach)
+				serverIDs = dedupeServerIDs(append(append([]string{}, reachable...), unchecked...))
+				if len(serverIDs) == 0 {
+					form.Error = "没有实测能连上网络硬盘的服务器，不能按「只给能连上的服务器用」保存。"
+					form.Reach = view
+					h.renderPage(w, r, http.StatusBadRequest, "share-form.tmpl", pageData{
+						Title: "新增共享存储", ShareForm: form,
+					})
+					return
+				}
+			}
+		}
 		added, err = h.cfg.SharesWriter.AddShareSetup(ShareSetupForm{
 			Name: form.Name, Address: form.Address, Device: form.Device,
 			User: form.User, Password: []byte(form.Password),
 			PasswordSecret: form.PasswordSecret, Drive: form.Drive,
 			Directories: shareDirectoryLines(form.Directories), Note: form.Note,
-			ServerIDs: formServerIDs(form.Servers, r.PostForm["server"]),
-		}, ShareWriteSource{RemoteAddress: remoteIP(r)})
+			ServerIDs: serverIDs,
+		}, reach, ShareWriteSource{RemoteAddress: remoteIP(r)})
 	} else {
 		added, err = h.cfg.SharesWriter.AddShare(ShareAddForm{
 			Name: form.Name, Device: form.Device, User: form.User,
@@ -717,7 +897,105 @@ func (h *handler) handleShareNewPost(w http.ResponseWriter, r *http.Request) {
 		h.renderError(w, r, http.StatusInternalServerError, "新增共享存储失败", "新增共享存储失败，请稍后重试。")
 		return
 	}
+	h.recordShareReach(added.ID, reach)
 	http.Redirect(w, r, sharesPath+added.ID+"?saved=1", http.StatusSeeOther)
+}
+
+// shareReachCheckTotalTimeout 是保存前连通检查的总等待上限。
+const shareReachCheckTotalTimeout = 20 * time.Second
+
+// shareReachView converts raw check results into the page view, marking the
+// blocked state and server lists.
+func shareReachView(results []ShareReachServerResult) *ShareReachView {
+	view := &ShareReachView{
+		Results: results, CheckedAt: time.Now().Format("2006-01-02 15:04"),
+		Advice: ShareReachAdvice(results),
+	}
+	for _, result := range results {
+		switch result.Outcome {
+		case ShareReachOutcomeUnreachable:
+			view.Blocked = true
+			view.UnreachableServers = append(view.UnreachableServers, result.ServerName)
+		case ShareReachOutcomeUnchecked:
+			view.UncheckedServers = append(view.UncheckedServers, result.ServerName)
+		}
+	}
+	return view
+}
+
+// recordShareReach 把刚做过的连通检查记进进程内存，供之后的详情页使用。
+func (h *handler) recordShareReach(shareID string, results []ShareReachServerResult) {
+	if shareID == "" || len(results) == 0 {
+		return
+	}
+	if recorder, ok := h.cfg.ShareLatestReach.(ShareReachRecorder); ok {
+		recorder.RecordShareReach(shareID, results)
+		return
+	}
+	if recorder, ok := h.cfg.SharesRemoteTasks.(ShareReachRecorder); ok {
+		recorder.RecordShareReach(shareID, results)
+	}
+}
+
+// formatReachCheckedAt 把检查时间写成页面上的「年-月-日 时:分」。
+func formatReachCheckedAt(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return value
+	}
+	return parsed.Local().Format("2006-01-02 15:04")
+}
+
+// reachableServerIDs filters submitted server IDs down to measured-reachable
+// ones.
+func reachableServerIDs(submitted []string, results []ShareReachServerResult) []string {
+	reachable := make(map[string]bool, len(results))
+	for _, result := range results {
+		if result.Outcome == ShareReachOutcomeReachable {
+			reachable[result.ServerID] = true
+		}
+	}
+	out := make([]string, 0, len(submitted))
+	for _, id := range submitted {
+		if reachable[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// uncheckedServerIDs returns submitted servers whose check could not run.
+func uncheckedServerIDs(submitted []string, results []ShareReachServerResult) []string {
+	unchecked := make(map[string]bool, len(results))
+	for _, result := range results {
+		if result.Outcome == ShareReachOutcomeUnchecked {
+			unchecked[result.ServerID] = true
+		}
+	}
+	out := make([]string, 0, len(submitted))
+	for _, id := range submitted {
+		if unchecked[id] {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func dedupeServerIDs(ids []string) []string {
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
 }
 
 func shareNewFormFromQuery(r *http.Request) shareFormView {

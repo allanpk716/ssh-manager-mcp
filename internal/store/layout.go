@@ -56,11 +56,11 @@ const (
 // 布局保存与重置的稳定错误；报错文本直接面向 owner。
 var (
 	ErrLayoutViewInvalid       = errors.New("布局视图只能是物理视图、虚拟视图或叠加视图")
-	ErrLayoutEntityInvalid     = errors.New("布局实体类型只能是站点或网络")
-	ErrLayoutEntityDuplicate   = errors.New("同一次布局保存里出现了重复的站点、网络或设备")
+	ErrLayoutEntityInvalid     = errors.New("布局实体类型只能是地点或网络")
+	ErrLayoutEntityDuplicate   = errors.New("同一次布局保存里出现了重复的地点、网络或设备")
 	ErrLayoutCoordinateInvalid = errors.New("布局坐标必须是有限的横坐标与纵坐标")
-	ErrLayoutEntityMissing     = errors.New("布局引用的站点、网络或设备不存在")
-	ErrLayoutIdentifierInvalid = errors.New("布局条目缺少站点、网络或设备的标识")
+	ErrLayoutEntityMissing     = errors.New("布局引用的地点、网络或设备不存在")
+	ErrLayoutIdentifierInvalid = errors.New("布局条目缺少地点、网络或设备的标识")
 )
 
 // DeviceLayoutInput 是一次保存里一台设备的坐标。
@@ -282,7 +282,7 @@ func ensureLayoutEntitiesExistTx(tx *sql.Tx, devices, sites, networks []string) 
 		ids   []string
 	}{
 		{"设备", "devices", devices},
-		{"站点", "sites", sites},
+		{"地点", "sites", sites},
 		{"网络", "networks", networks},
 	}
 	for _, check := range checks {

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"ssh-manager-mcp/internal/models"
 )
@@ -211,10 +212,13 @@ type pageData struct {
 	InitializationServeAddresses    []InitializationServeAddressView
 	InitializationNeedsManualListen bool
 	ClientGuideLines                []string
-	// TopologyPage 控制页面外壳是否加载拓扑图专用的脚本与样式；只有
-	// 网络拓扑页为真。
-	TopologyPage  bool
-	TopologyEmpty bool
+	// MachineMapPage 控制页面外壳是否加载机器地图专用的样式与脚本。
+	MachineMapPage bool
+	MachineMap     *machineMapView
+	// MachineMapRound 是自动整理进度页数据；MachineMapResult 是结果页
+	// 数据。
+	MachineMapRound  *TopologyOrganizeRoundView
+	MachineMapResult *TopologyOrganizeResultView
 	// NavCurrent 标记一级导航中的当前区域；空串时按请求路径推导。
 	NavCurrent string
 	// IsFragment 标记这次渲染是局部刷新片段；模板据此决定是否携带轮询。
@@ -294,6 +298,19 @@ var pageFuncs = template.FuncMap{
 		}
 		return value
 	},
+	// domID 把建议标识符转成可以安全放进 HTML 标识符属性的片段：只保留
+	// 字母、数字、连字符与下划线，其余字符换成连字符。
+	"domID": func(value string) string {
+		var out strings.Builder
+		for _, symbol := range value {
+			if symbol == '-' || symbol == '_' || unicode.IsLetter(symbol) || unicode.IsDigit(symbol) {
+				out.WriteRune(symbol)
+			} else {
+				out.WriteByte('-')
+			}
+		}
+		return out.String()
+	},
 	"shareSystemLabel": func(system string) string {
 		switch system {
 		case "linux":
@@ -332,6 +349,10 @@ var pageFuncs = template.FuncMap{
 			return action
 		}
 	},
+	"shareReachServerText": ShareReachServerText,
+	"shareReachServerLine": ShareReachServerLine,
+	"shareReachLineText":   ShareReachLineText,
+	"shareReachAdvice":     ShareReachAdvice,
 	"isWindowsShell": func(shell string) bool {
 		return shell == string(models.ShellPowerShell) ||
 			shell == string(models.ShellWindowsCmd)

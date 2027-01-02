@@ -28,6 +28,9 @@ type dialSuccessFileRecord struct {
 	Address              string    `json:"address"`
 	SucceededAt          time.Time `json:"succeeded_at"`
 	DurationMilliseconds int64     `json:"duration_ms"`
+	// DurationMicroseconds 是更精确的耗时；老版本文件没有这个字段时省
+	// 略，读取时退回整毫秒字段。
+	DurationMicroseconds int64 `json:"duration_us,omitempty"`
 }
 
 type dialSuccessFileServer struct {
@@ -102,6 +105,7 @@ func (c *FileDialSuccessCache) Record(server *models.Server, record DialSuccessR
 	fileServer.Addresses[normalizeDialAddress(record.Address)] = dialSuccessFileRecord{
 		Address: record.Address, SucceededAt: record.SucceededAt,
 		DurationMilliseconds: record.Duration.Milliseconds(),
+		DurationMicroseconds: record.Duration.Microseconds(),
 	}
 	state.Servers[server.ID] = fileServer
 	return c.write(state)
@@ -189,9 +193,13 @@ func (c *FileDialSuccessCache) read() (dialSuccessFileState, error) {
 }
 
 func dialSuccessRecordFromFile(record dialSuccessFileRecord) DialSuccessRecord {
+	duration := time.Duration(record.DurationMilliseconds) * time.Millisecond
+	if record.DurationMicroseconds != 0 {
+		duration = time.Duration(record.DurationMicroseconds) * time.Microsecond
+	}
 	return DialSuccessRecord{
 		Address: record.Address, SucceededAt: record.SucceededAt,
-		Duration: time.Duration(record.DurationMilliseconds) * time.Millisecond,
+		Duration: duration,
 	}
 }
 

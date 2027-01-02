@@ -4241,6 +4241,18 @@ body.server-selecting main {
   gap: 8px;
 }
 
+.address-local-connection {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.address-map-link {
+  margin: 8px 0 0;
+}
+
 .address-card-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

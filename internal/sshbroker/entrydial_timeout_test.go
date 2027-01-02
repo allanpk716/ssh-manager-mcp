@@ -250,6 +250,7 @@ func TestConnectServerEntryAddressTimeoutAndSingleCandidate(t *testing.T) {
 // 所有来源和单一候选都必须使用用户给的值。
 func TestAddressTimeoutForCandidate(t *testing.T) {
 	common := DialAddress{Source: DialAddressPhysical}
+	linked := DialAddress{Source: DialAddressLinked}
 	fallback := DialAddress{Source: DialAddressFallback}
 	registered := DialAddress{Source: DialAddressRegistered}
 	cases := []struct {
@@ -261,6 +262,7 @@ func TestAddressTimeoutForCandidate(t *testing.T) {
 		want      time.Duration
 	}{
 		{"common multiple", common, 2, AddressTimeoutDefault, false, AddressTimeoutDefault},
+		{"linked multiple", linked, 2, AddressTimeoutDefault, false, AddressTimeoutDefault},
 		{"fallback multiple", fallback, 2, AddressTimeoutDefault, false, 5 * time.Second},
 		{"registered multiple", registered, 2, AddressTimeoutDefault, false, 5 * time.Second},
 		{"single", fallback, 1, AddressTimeoutDefault, false, 15 * time.Second},

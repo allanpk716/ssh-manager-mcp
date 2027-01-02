@@ -37,8 +37,8 @@ const (
 	networkDriveReasonPasswordHasNullByte = "挂载密码含空字节"
 	networkDriveReasonPasswordUTF8        = "挂载密码在 Windows 上不是合法 UTF-8"
 	networkDriveReasonUnsafeValue         = "共享登记的共享名、地址或挂载账号包含无法注入的字符"
-	networkDriveReasonNoDevice            = "目标服务器未关联拓扑设备"
-	networkDriveReasonNoCommonNetwork     = "目标服务器所属设备与共享存储提供方设备没有共同网络"
+	networkDriveReasonNoDevice            = "目标服务器未关联机器地图里的设备"
+	networkDriveReasonNoCommonNetwork     = "目标服务器所属设备与共享存储提供方设备没有已知直连线路"
 	networkDriveReasonProbeFailed         = "候选地址探测失败"
 	networkDriveReasonStatusMissing       = "注入步骤没有返回状态行"
 	networkDriveReasonStatusUnreadable    = "注入步骤没有返回可识别的结果"
@@ -106,6 +106,7 @@ type networkDriveAddressCandidate struct {
 	NetworkName string
 	Sequence    int
 	Physical    bool
+	Linked      bool
 }
 
 // networkDriveAddressSelectionEntry 是一次选址留在进程内存里的缓存项：
@@ -595,7 +596,7 @@ func networkDriveNoDeviceReason(
 		reason,
 		"共享存储提供方设备所在网络：" + networkDriveNetworkNamesLabel(networkDriveNetworkNames(providerMemberships)),
 		"目标服务器所属设备所在网络：（无）",
-		"请 owner 先补齐网络拓扑登记",
+		"可以让 owner 在机器地图里点自动整理；或让两台设备安装同一个虚拟局域网软件",
 	}, "\n")
 }
 
@@ -606,7 +607,7 @@ func networkDriveNoCommonNetworkReason(providerMemberships, targetMemberships []
 		networkDriveReasonNoCommonNetwork + "，未探测",
 		"共享存储提供方设备所在网络：" + networkDriveNetworkNamesLabel(networkDriveNetworkNames(providerMemberships)),
 		"目标服务器所属设备所在网络：" + networkDriveNetworkNamesLabel(networkDriveNetworkNames(targetMemberships)),
-		"请 owner 先补齐网络拓扑登记",
+		"可以让 owner 在机器地图里点自动整理；或让两台设备安装同一个虚拟局域网软件",
 	}, "\n")
 }
 
@@ -640,10 +641,14 @@ func networkDrivePlanAddressCandidates(
 	if err != nil {
 		return networkDriveAddressCandidatePlan{Reason: networkDriveReasonProbeFailed}
 	}
+	networkLinks, err := st.ListNetworkLinks()
+	if err != nil {
+		return networkDriveAddressCandidatePlan{Reason: networkDriveReasonProbeFailed}
+	}
 	if providerErr != nil {
 		return networkDriveAddressCandidatePlan{Reason: networkDriveReasonProbeFailed}
 	}
-	addressPlan := sshbroker.PlanCommonNetworkAddresses(providerMemberships, targetMemberships)
+	addressPlan := sshbroker.PlanDirectAddresses(providerMemberships, targetMemberships, networkLinks)
 	if len(addressPlan.Candidates) == 0 {
 		return networkDriveAddressCandidatePlan{Reason: networkDriveNoCommonNetworkReason(
 			providerMemberships, targetMemberships)}
@@ -654,6 +659,7 @@ func networkDrivePlanAddressCandidates(
 			Address: candidate.Address, NetworkName: candidate.NetworkName,
 			Sequence: candidate.NetworkSequence,
 			Physical: candidate.Source == sshbroker.DialAddressPhysical,
+			Linked:   candidate.Source == sshbroker.DialAddressLinked,
 		})
 	}
 	return networkDriveAddressCandidatePlan{Candidates: candidates}
@@ -705,22 +711,92 @@ func networkDriveSelectAddress(
 		return networkDriveAddressSelection{Reason: networkDriveReasonProbeFailed}
 	}
 	results := probe.ParseShellProbeOutput(result.Stdout, len(items))
-	attempts := make([]sharemount.ProbeAttempt, 0, len(items))
-	for index, probeResult := range results {
+	// 与 mount_share 一致：先按本次实测重排候选（差距不大时局域网优
+	// 先，明显更慢的排后，失败的排最后），再取第一条能连的。
+	ordered := networkDriveOrderByMeasuredResults(probeList, results)
+	attempts := make([]sharemount.ProbeAttempt, 0, len(ordered))
+	for _, entry := range ordered {
 		attempts = append(attempts, sharemount.ProbeAttempt{
-			NetworkName:     probeList[index].NetworkName,
-			NetworkSequence: probeList[index].Sequence,
-			Physical:        probeList[index].Physical, OK: probeResult.OK,
-			ErrorCategory: probeResult.Category, DurationMilli: probeResult.Duration.Milliseconds(),
+			NetworkName:     entry.candidate.NetworkName,
+			NetworkSequence: entry.candidate.Sequence,
+			Physical:        entry.candidate.Physical, OK: entry.result.OK,
+			ErrorCategory: entry.result.Category,
+			DurationMilli: entry.result.Duration.Milliseconds(),
 		})
-		if probeResult.OK {
-			selected := probeList[index]
-			note := networkDriveVirtualNetworkNote(selected, candidates, attempts, view.unavailable)
-			networkDriveAddressCache.record(cacheKey, candidates, selected, note)
-			return networkDriveAddressSelection{Address: selected.Address, Note: note}
+	}
+	for _, entry := range ordered {
+		if !entry.result.OK {
+			continue
 		}
+		selected := entry.candidate
+		note := networkDriveVirtualNetworkNote(selected, candidates, attempts, view.unavailable)
+		networkDriveAddressCache.record(cacheKey, candidates, selected, note)
+		return networkDriveAddressSelection{Address: selected.Address, Note: note}
 	}
 	return networkDriveAddressSelection{Reason: networkDriveAllUnreachableReason(attempts)}
+}
+
+// networkDriveOrderByMeasuredResults reuses the shared measured-result
+// ordering so Windows drive injection picks the same address mount_share
+// would pick.
+type networkDriveMeasuredEntry struct {
+	candidate networkDriveAddressCandidate
+	result    probe.ShellProbeResult
+}
+
+func networkDriveOrderByMeasuredResults(
+	candidates []networkDriveAddressCandidate, results []probe.ShellProbeResult,
+) []networkDriveMeasuredEntry {
+	plan := sshbroker.DialAddressPlan{Candidates: make([]sshbroker.DialAddress, 0, len(candidates))}
+	for _, candidate := range candidates {
+		source := models.DialAddressSourceRegistered
+		switch {
+		case candidate.Physical:
+			source = models.DialAddressSourcePhysical
+		case candidate.Linked:
+			source = models.DialAddressSourceLinked
+		}
+		plan.Candidates = append(plan.Candidates, sshbroker.DialAddress{
+			Address: candidate.Address, NetworkName: candidate.NetworkName,
+			NetworkSequence: candidate.Sequence, Source: source,
+		})
+	}
+	observations := make([]sshbroker.DialObservation, 0, len(candidates))
+	now := time.Now()
+	for index, result := range results {
+		if index >= len(candidates) {
+			break
+		}
+		observations = append(observations, sshbroker.DialObservation{
+			Network: candidates[index].NetworkName, Address: candidates[index].Address,
+			OK: result.OK, Duration: result.Duration, ObservedAt: now,
+			Source: sshbroker.DialObservationSourceProbe,
+		})
+	}
+	ordered := sshbroker.OrderDialPlanByMeasuredResults(plan, observations, now)
+	byAddress := make(map[string]probe.ShellProbeResult, len(candidates))
+	for index, candidate := range candidates {
+		if index < len(results) {
+			byAddress[strings.ToLower(candidate.Address)] = results[index]
+		}
+	}
+	out := make([]networkDriveMeasuredEntry, 0, len(candidates))
+	for _, candidate := range ordered.Candidates {
+		result, ok := byAddress[strings.ToLower(candidate.Address)]
+		if !ok {
+			result = probe.ShellProbeResult{OK: false, Category: models.ProbeErrorNoResult}
+		}
+		out = append(out, networkDriveMeasuredEntry{
+			candidate: networkDriveAddressCandidate{
+				Address: candidate.Address, NetworkName: candidate.NetworkName,
+				Sequence: candidate.NetworkSequence,
+				Physical: candidate.Source == sshbroker.DialAddressPhysical,
+				Linked:   candidate.Source == sshbroker.DialAddressLinked,
+			},
+			result: result,
+		})
+	}
+	return out
 }
 
 // networkDriveWaitingReason 渲染全部候选都已作废时的等待说明，只使用网络
@@ -754,28 +830,52 @@ func networkDriveVirtualNetworkNote(
 	if selected.Physical {
 		return ""
 	}
-	physicalFailures := make([]string, 0)
+	if selected.Linked {
+		physicalFailures := make([]string, 0)
+		for _, candidate := range candidates {
+			if !candidate.Physical || candidate.Address == selected.Address {
+				continue
+			}
+			if unavailable[candidate.Address] {
+				physicalFailures = append(physicalFailures,
+					fmt.Sprintf("%s 第%d个地址（网络类映射失败）", candidate.NetworkName, candidate.Sequence))
+				continue
+			}
+			for _, attempt := range attempts {
+				if attempt.NetworkName == candidate.NetworkName &&
+					attempt.NetworkSequence == candidate.Sequence && !attempt.OK {
+					physicalFailures = append(physicalFailures, sharemount.FormatProbeAttemptFailure(attempt))
+				}
+			}
+		}
+		if len(physicalFailures) == 0 {
+			return ""
+		}
+		return fmt.Sprintf("已使用互通的局域网：%s 第%d个地址；同一物理局域网地址不通：%s",
+			selected.NetworkName, selected.Sequence, strings.Join(physicalFailures, "；"))
+	}
+	directFailures := make([]string, 0)
 	for _, candidate := range candidates {
-		if !candidate.Physical || candidate.Address == selected.Address {
+		if (!candidate.Physical && !candidate.Linked) || candidate.Address == selected.Address {
 			continue
 		}
 		if unavailable[candidate.Address] {
-			physicalFailures = append(physicalFailures,
+			directFailures = append(directFailures,
 				fmt.Sprintf("%s 第%d个地址（网络类映射失败）", candidate.NetworkName, candidate.Sequence))
 			continue
 		}
 		for _, attempt := range attempts {
 			if attempt.NetworkName == candidate.NetworkName &&
 				attempt.NetworkSequence == candidate.Sequence && !attempt.OK {
-				physicalFailures = append(physicalFailures, sharemount.FormatProbeAttemptFailure(attempt))
+				directFailures = append(directFailures, sharemount.FormatProbeAttemptFailure(attempt))
 			}
 		}
 	}
-	if len(physicalFailures) == 0 {
+	if len(directFailures) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("已使用虚拟局域网：%s 第%d个地址，性能可能下降；物理局域网地址不通：%s",
-		selected.NetworkName, selected.Sequence, strings.Join(physicalFailures, "；"))
+	return fmt.Sprintf("已使用虚拟局域网：%s 第%d个地址，性能可能下降；更高优先级直连线路不通：%s",
+		selected.NetworkName, selected.Sequence, strings.Join(directFailures, "；"))
 }
 
 func newNetworkDriveStatusMarker() (string, error) {

@@ -297,7 +297,7 @@ func TestProbeConnectivityRemoteOriginFixedCommand(t *testing.T) {
 		t.Fatalf("deny-all policy must not block the fixed command:\n%s", text)
 	}
 	if !strings.Contains(text, "NAS:445  家A局域网 第1个地址  ✗连接被拒绝 刚刚") ||
-		!strings.Contains(text, "NAS:445  NetBird 第1个地址  ✓4ms 刚刚") {
+		!strings.Contains(text, "NAS:445  NetBird 第1个地址  ✓4.0ms 刚刚") {
 		t.Fatalf("remote text =\n%s", text)
 	}
 	command, _ := seenCommands.Load("last")
@@ -331,7 +331,7 @@ func TestProbeConnectivityRejections(t *testing.T) {
 
 	// 写错设备名。
 	text, isError = fixture.callProbe(t, map[string]any{"from": "self", "targets": []string{"不存在设备"}})
-	if !isError || !strings.Contains(text, "拓扑中没有这台设备") {
+	if !isError || !strings.Contains(text, "机器地图里没有这台设备") {
 		t.Fatalf("unknown device result = %q %v", text, isError)
 	}
 

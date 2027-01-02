@@ -1,8 +1,8 @@
 {{define "content"}}
 <section class="locations-networks">
 <div class="subpage-header">
-<a class="back-link" href="/ui/more/" aria-label="返回更多"><span aria-hidden="true">‹</span>更多</a>
-<h1>地点与网络</h1>
+<a class="back-link" href="/ui/topology/" aria-label="返回机器地图"><span aria-hidden="true">‹</span>机器地图</a>
+<h1>手动管理地点和网络</h1>
 {{template "feature-intro" (.FeatureIntro "locations_networks")}}
 {{if .LocationsNetworks.CanWrite}}
 <details class="inventory-more">
@@ -128,6 +128,44 @@
 <dt>标称带宽</dt><dd>{{if .Network.BandwidthMbps}}{{.Network.BandwidthMbps}} Mbps{{else}}未填写{{end}}</dd>
 <dt>按流量计费</dt><dd>{{if .Network.Metered}}是{{else}}否{{end}}</dd>
 </dl>
+{{if eq .Network.Type "physical"}}
+<div class="network-links">
+<h4>能直接连到</h4>
+{{if .Links}}
+<ul class="network-link-list">
+{{range .Links}}
+<li>
+<span>{{.ToNetwork}}{{if .Both}}（反过来也通）{{end}}</span>
+{{if .CanWrite}}
+<form method="post" action="/ui/more/networks/link/remove">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="from" value="{{.Network.Name}}">
+<input type="hidden" name="to" value="{{.ToNetwork}}">
+<button type="submit" class="secondary-button">删除</button>
+</form>
+{{end}}
+</li>
+{{end}}
+</ul>
+{{else}}<p class="empty-inline">还没登记互通的局域网。</p>{{end}}
+{{if and .CanWrite .LinkTargetNames}}
+<form method="post" action="/ui/more/networks/link/add" class="network-link-form">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="from" value="{{.Network.Name}}">
+<label>能直接连到
+<select name="to">
+{{range .LinkTargetNames}}<option value="{{.}}">{{.}}</option>{{end}}
+</select>
+</label>
+<label class="network-link-both">
+<input type="checkbox" name="both" value="1">
+<span>反过来也通</span>
+</label>
+<button type="submit" class="secondary-button">登记互通</button>
+</form>
+{{end}}
+</div>
+{{end}}
 </details>
 </article>
 {{end}}

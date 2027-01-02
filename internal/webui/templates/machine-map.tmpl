@@ -1,0 +1,245 @@
+{{define "machineMapRouteResult"}}
+<div class="map-result">
+<p class="map-verdict"><strong>{{.Verdict}}</strong></p>
+{{if .Reason}}<p class="map-verdict-reason">{{.Reason}}</p>{{end}}
+<ol>
+{{range .Lines}}
+<li{{if .Recommended}} class="best"{{end}}>
+<span class="map-line-name">{{if .NetworkName}}{{.TypeLabel}} · {{.NetworkName}}{{else}}{{.TypeLabel}}{{end}}</span>
+<span class="map-bar"><i class="{{.BarClass}}"></i></span>
+<span>{{if .OK}}{{.DurationText}}{{else}}连不上{{end}}</span>
+<em>{{if .Recommended}}推荐{{end}}</em>
+{{if and (not .OK) .Reason}}<span class="map-line-reason">{{.Reason}}</span>{{end}}
+</li>
+{{end}}
+</ol>
+<p class="map-foot">比较的是建立连接要多久，不是下载速度。{{if .JustMeasured}}刚刚测的。{{else}}{{.Footnote}}{{end}}</p>
+</div>
+{{end}}
+
+{{define "content"}}
+<section class="machine-map">
+<header class="map-head">
+<div>
+<h1>机器地图</h1>
+<p>机器在哪里、彼此能不能直接连、走哪条线路最快。</p>
+</div>
+{{if .MachineMap.CanOrganize}}
+<form method="post" action="/ui/topology/organize">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button type="submit" class="primary-button">自动整理</button>
+</form>
+{{end}}
+</header>
+{{if .MachineMap.CanOrganize}}<p class="map-note">「自动整理」会登录每台服务器读一下网络地址，再给出登记建议。只读取信息，不改动服务器；登记要你确认后才会改。</p>{{end}}
+{{if .MachineMap.Notice}}<p class="form-success">{{.MachineMap.Notice}}</p>{{end}}
+{{if .MachineMap.FormError}}<div class="operation-refusal">{{.MachineMap.FormError}}</div>{{end}}
+{{if .MachineMap.PendingSuggestions}}
+<div class="notice notice-warning map-pending">
+<p>上次整理的建议还没处理。<a href="/ui/topology/organize/result">查看建议</a></p>
+</div>
+{{end}}
+{{if .MachineMap.ReadOnly}}
+<p class="map-readonly">这台电脑只能查看机器地图；修改请到中心机的管理页面。</p>
+{{end}}
+
+{{if and .MachineMap.NoNetworks .MachineMap.NoServers}}
+{{if .MachineMap.ReadOnly}}
+<div class="map-empty">
+<p>这台电脑还没有可用的服务器，也没有登记网络。修改请到中心机的管理页面。</p>
+</div>
+{{else}}
+<div class="map-empty">
+<p>还没有服务器。先把要管理的服务器加进来，机器地图才有东西可看。</p>
+<div class="inline-form"><a class="button-link" href="/ui/servers/new">添加服务器</a></div>
+</div>
+{{end}}
+{{else if .MachineMap.NoNetworks}}
+{{if .MachineMap.CanOrganize}}
+<div class="map-empty">
+<p>还没有登记网络。点自动整理，程序会登录每台服务器读出地址并帮你分好。</p>
+<form method="post" action="/ui/topology/organize">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button type="submit" class="primary-button">自动整理</button>
+</form>
+</div>
+{{else}}
+<div class="map-empty"><p>还没有登记网络。修改请到中心机的管理页面。</p></div>
+{{end}}
+{{else}}
+
+{{if .MachineMap.Issues}}
+<section class="map-issues">
+<header><h2>有 {{.MachineMap.IssueCount}} 处登记需要看一下</h2>{{if .MachineMap.CanOrganize}}<p class="map-issues-hint">点「自动整理」通常能一次改好大部分。</p>{{end}}</header>
+<ul>
+{{$canFix := .MachineMap.CanOrganize}}
+{{range .MachineMap.Issues}}
+<li>
+<div>
+<strong>{{.Title}}</strong>
+<p>{{.Action}}</p>
+</div>
+<div class="map-issue-actions">
+{{if not $.MachineMap.ReadOnly}}
+{{if and $canFix .CanFix}}
+<form method="post" action="/ui/topology/issues/fix">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="issue" value="{{.ID}}">
+<button type="submit" class="secondary-button">一键修正</button>
+</form>
+{{else}}
+<a class="button-link" href="{{.EditHref}}">去修改</a>
+{{end}}
+{{if $canFix}}
+<form method="post" action="/ui/topology/issues/dismiss">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="issue" value="{{.ID}}">
+<button type="submit" class="secondary-button">不再提示</button>
+</form>
+{{end}}
+{{end}}
+</div>
+</li>
+{{end}}
+</ul>
+{{if .MachineMap.MoreIssues}}
+<details class="map-issues-more">
+<summary>还有 {{len .MachineMap.MoreIssues}} 处</summary>
+<ul>
+{{range .MachineMap.MoreIssues}}
+<li>
+<div>
+<strong>{{.Title}}</strong>
+<p>{{.Action}}</p>
+</div>
+<div class="map-issue-actions">
+{{if not $.MachineMap.ReadOnly}}
+{{if and $canFix .CanFix}}
+<form method="post" action="/ui/topology/issues/fix">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="issue" value="{{.ID}}">
+<button type="submit" class="secondary-button">一键修正</button>
+</form>
+{{else}}
+<a class="button-link" href="{{.EditHref}}">去修改</a>
+{{end}}
+{{if $canFix}}
+<form method="post" action="/ui/topology/issues/dismiss">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="issue" value="{{.ID}}">
+<button type="submit" class="secondary-button">不再提示</button>
+</form>
+{{end}}
+{{end}}
+</div>
+</li>
+{{end}}
+</ul>
+</details>
+{{end}}
+</section>
+{{end}}
+{{if .MachineMap.DismissedIssues}}
+<details class="map-dismissed">
+<summary>已不再提示的 {{len .MachineMap.DismissedIssues}} 处</summary>
+<ul>
+{{range .MachineMap.DismissedIssues}}
+<li>
+<p>{{.Title}}</p>
+<form method="post" action="/ui/topology/issues/restore">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="issue" value="{{.ID}}">
+<button type="submit" class="secondary-button">恢复提示</button>
+</form>
+</li>
+{{end}}
+</ul>
+</details>
+{{end}}
+
+{{if .MachineMap.CanMeasure}}
+<section class="map-route">
+<h2>两台机器怎么连</h2>
+<form method="post" action="/ui/topology/measure">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+{{if .MachineMap.ReadOnly}}
+<input type="hidden" name="from" value="self">
+<p class="map-route-fixed">从 {{.MachineMap.Route.FixedFromLabel}} 测。</p>
+{{else}}
+<label>从
+<select name="from">
+{{range .MachineMap.Route.FromOptions}}
+<option value="{{.Value}}"{{if eq $.MachineMap.Route.From .Value}} selected{{end}}>{{.Label}}</option>
+{{end}}
+</select>
+</label>
+<span class="map-arrow" aria-hidden="true">→</span>
+{{end}}
+<label>到
+<select name="to">
+{{range .MachineMap.Route.ToOptions}}
+<option value="{{.Value}}"{{if eq $.MachineMap.Route.To .Value}} selected{{end}}>{{.Label}}</option>
+{{end}}
+</select>
+</label>
+<button type="submit" class="primary-button">测一下</button>
+</form>
+{{if .MachineMap.Route.Error}}<div class="operation-refusal">{{.MachineMap.Route.Error}}</div>{{end}}
+{{if .MachineMap.Route.Result}}
+{{template "machineMapRouteResult" .MachineMap.Route.Result}}
+{{end}}
+</section>
+{{end}}
+
+<section>
+<h2 class="map-section-title">按地点看</h2>
+<div class="map-sites">
+{{range .MachineMap.Sites}}
+<article class="map-site{{if .UnknownSite}} map-site-unknown{{end}}">
+<header><h2>{{.Title}}</h2><small>{{.MachineCount}} 台机器</small></header>
+{{range .LANs}}
+<section class="map-lan{{if .NoPhysical}} map-nolan{{end}}">
+<header><h3>{{.Title}}</h3>{{if .Subtitle}}<small>{{.Subtitle}}</small>{{end}}</header>
+<ul>
+{{range .Machines}}
+<li class="map-machine">
+<a href="{{.HRef}}">{{.Name}}</a>
+{{range .Tags}}<span class="map-tag map-tag-{{.Kind}}">{{.Text}}</span>{{end}}
+<small>{{.Address}}</small>
+</li>
+{{end}}
+</ul>
+{{if not .NoPhysical}}
+{{if .Reach}}
+<p class="map-reach"><span>能直接连到</span>{{range .Reach}}<b>{{.}}</b>{{end}}</p>
+{{else if not $.MachineMap.SingleNetwork}}
+<p class="map-reach map-reach-none">还没发现能直接连到别的局域网</p>
+{{end}}
+{{end}}
+</section>
+{{end}}
+</article>
+{{end}}
+</div>
+</section>
+
+{{if .MachineMap.VirtualNetworks}}
+<section class="map-virtual">
+<h2 class="map-section-title">虚拟局域网</h2>
+{{range .MachineMap.VirtualNetworks}}
+<article class="map-site">
+<header><h2>{{.Name}}</h2><small>{{if .NetworkRange}}{{.NetworkRange}} · {{end}}{{len .Machines}} 台机器</small></header>
+<p>这些机器都加入了 {{.Name}}，不在一个地方也能互相连。</p>
+<p class="map-chips">{{range .Machines}}<a href="{{.HRef}}">{{.Name}}</a>{{end}}</p>
+</article>
+{{end}}
+</section>
+{{end}}
+
+<p class="map-manage">
+<a href="/ui/more/locations-networks/">手动管理地点和网络</a>
+{{if not .MachineMap.ReadOnly}} · <a href="/ui/devices/new">登记路由器、网络硬盘等设备</a>{{end}}
+</p>
+{{end}}
+</section>
+{{end}}

@@ -17,9 +17,8 @@
 <script src="{{index .Assets "htmx.min.js"}}" defer></script>
 <script src="{{index .Assets "app.js"}}" defer></script>
 <script src="{{index .Assets "secrets-matrix.js"}}" defer></script>
-{{if .TopologyPage}}<link rel="stylesheet" href="{{index .Assets "topology.css"}}">
-<script src="{{index .Assets "cytoscape.min.js"}}" defer></script>
-<script src="{{index .Assets "topology.js"}}" defer></script>{{end}}
+{{if .MachineMapPage}}<link rel="stylesheet" href="{{index .Assets "machine-map.css"}}">
+<script src="{{index .Assets "machine-map.js"}}" defer></script>{{end}}
 </head>
 <body>
 <svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">

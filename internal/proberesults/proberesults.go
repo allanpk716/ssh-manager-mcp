@@ -50,6 +50,12 @@ type Observation struct {
 	ObservedAt time.Time
 	// Source 是观察来源（probe 或 dial）。
 	Source string
+	// LastProbeDuration 是最近一次测速的耗时；只有来源为 probe 的成功建
+	// 连才更新它，其余写入（包括真实 SSH 连接）保留旧值，避免真实连接
+	// 盖掉测速结果。
+	LastProbeDuration time.Duration
+	// LastProbeObservedAt 是最近一次测速的观察时间。
+	LastProbeObservedAt time.Time
 }
 
 func (o Observation) key() string {
@@ -67,8 +73,13 @@ type fileObservation struct {
 	Category             models.ProbeErrorCategory `json:"category"`
 	Detail               string                    `json:"detail,omitempty"`
 	DurationMilliseconds int64                     `json:"duration_ms"`
+	DurationMicroseconds int64                     `json:"duration_us,omitempty"`
 	ObservedAt           time.Time                 `json:"observed_at"`
 	Source               string                    `json:"source"`
+	// 最近一次测速的耗时与时间；文件里可省略（老版本写的文件没有这两个
+	// 字段）。
+	LastProbeDurationMicroseconds int64     `json:"last_probe_duration_us,omitempty"`
+	LastProbeObservedAt           time.Time `json:"last_probe_observed_at,omitzero"`
 }
 
 type fileState struct {
@@ -89,9 +100,20 @@ func NewFileProbeResults(path string) *FileProbeResults {
 
 // Record 保存一条观察并清理过期记录；同一个键只保留最新一条。
 func (f *FileProbeResults) Record(observation Observation) error {
-	if observation.OriginDeviceID == "" || observation.TargetDeviceID == "" || observation.Network == "" ||
-		observation.Address == "" || observation.Port <= 0 || observation.ObservedAt.IsZero() {
-		return fmt.Errorf("probe observation is incomplete: %+v", observation)
+	return f.RecordBatch([]Observation{observation})
+}
+
+// RecordBatch 在一次加锁与一次原子写入里保存多条观察，效果与逐条调用
+// Record 相同，供后台测速一次写完全部候选结果。
+func (f *FileProbeResults) RecordBatch(observations []Observation) error {
+	if len(observations) == 0 {
+		return nil
+	}
+	for _, observation := range observations {
+		if observation.OriginDeviceID == "" || observation.TargetDeviceID == "" || observation.Network == "" ||
+			observation.Address == "" || observation.Port <= 0 || observation.ObservedAt.IsZero() {
+			return fmt.Errorf("probe observation is incomplete: %+v", observation)
+		}
 	}
 	lock, err := lockProbeResults(f.path)
 	if err != nil {
@@ -103,7 +125,17 @@ func (f *FileProbeResults) Record(observation Observation) error {
 		return err
 	}
 	state = removeExpiredObservations(state, time.Now())
-	state.Observations[observation.key()] = observationToFile(observation)
+	for _, observation := range observations {
+		key := observation.key()
+		if previous, exists := state.Observations[key]; exists {
+			observation.LastProbeDuration, observation.LastProbeObservedAt = fileObservationLastProbe(previous)
+		}
+		if observation.Source == SourceProbe && observation.OK && observation.Duration >= 0 {
+			observation.LastProbeDuration = observation.Duration
+			observation.LastProbeObservedAt = observation.ObservedAt
+		}
+		state.Observations[key] = observationToFile(observation)
+	}
 	return f.write(state)
 }
 
@@ -132,6 +164,40 @@ func (f *FileProbeResults) List(originDeviceID, targetDeviceID string) ([]Observ
 			continue
 		}
 		if targetDeviceID != "" && item.TargetDeviceID != targetDeviceID {
+			continue
+		}
+		out = append(out, observationFromFile(item))
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].ObservedAt.Equal(out[j].ObservedAt) {
+			return out[i].ObservedAt.After(out[j].ObservedAt)
+		}
+		if out[i].TargetDeviceID != out[j].TargetDeviceID {
+			return out[i].TargetDeviceID < out[j].TargetDeviceID
+		}
+		return out[i].Address < out[j].Address
+	})
+	return out, nil
+}
+
+// ListReadOnly 只读取仍保留的最新观察，不创建锁文件、不清理过期记录、
+// 不改写文件。只读拓扑查询和拨号前的辅助排序使用它，避免辅助文件权限
+// 影响主操作。
+func (f *FileProbeResults) ListReadOnly(originDeviceID, targetDeviceID string) ([]Observation, error) {
+	state, err := f.read()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	out := make([]Observation, 0, len(state.Observations))
+	for _, item := range state.Observations {
+		if item.OriginDeviceID != originDeviceID {
+			continue
+		}
+		if targetDeviceID != "" && item.TargetDeviceID != targetDeviceID {
+			continue
+		}
+		if item.ObservedAt.IsZero() || now.Sub(item.ObservedAt) > ProbeResultRetention {
 			continue
 		}
 		out = append(out, observationFromFile(item))
@@ -227,17 +293,45 @@ func observationToFile(observation Observation) fileObservation {
 		OriginDeviceID: observation.OriginDeviceID, TargetDeviceID: observation.TargetDeviceID,
 		Network: observation.Network, Address: observation.Address, Port: observation.Port,
 		OK: observation.OK, Category: observation.Category, Detail: observation.Detail,
-		DurationMilliseconds: observation.Duration.Milliseconds(), ObservedAt: observation.ObservedAt,
-		Source: observation.Source,
+		DurationMilliseconds: observation.Duration.Milliseconds(),
+		DurationMicroseconds: observation.Duration.Microseconds(),
+		ObservedAt:           observation.ObservedAt, Source: observation.Source,
+		LastProbeDurationMicroseconds: observation.LastProbeDuration.Microseconds(),
+		LastProbeObservedAt:           observation.LastProbeObservedAt,
 	}
 }
 
 func observationFromFile(item fileObservation) Observation {
-	return Observation{
+	observation := Observation{
 		OriginDeviceID: item.OriginDeviceID, TargetDeviceID: item.TargetDeviceID,
 		Network: item.Network, Address: item.Address, Port: item.Port,
 		OK: item.OK, Category: item.Category, Detail: item.Detail,
-		Duration:   time.Duration(item.DurationMilliseconds) * time.Millisecond,
+		Duration:   fileObservationDuration(item),
 		ObservedAt: item.ObservedAt, Source: item.Source,
 	}
+	observation.LastProbeDuration, observation.LastProbeObservedAt = fileObservationLastProbe(item)
+	return observation
+}
+
+// fileObservationDuration 读取观察耗时：优先用微秒字段，老版本文件没有
+// 它时退回整毫秒字段。
+func fileObservationDuration(item fileObservation) time.Duration {
+	if item.DurationMicroseconds != 0 {
+		return time.Duration(item.DurationMicroseconds) * time.Microsecond
+	}
+	return time.Duration(item.DurationMilliseconds) * time.Millisecond
+}
+
+// fileObservationLastProbe 读取最近一次测速的耗时与时间。老版本文件没有
+// 这两个字段：记录本身就是成功的测速结果时直接沿用它的耗时与时间。
+func fileObservationLastProbe(item fileObservation) (time.Duration, time.Time) {
+	if !item.LastProbeObservedAt.IsZero() {
+		return time.Duration(item.LastProbeDurationMicroseconds) * time.Microsecond, item.LastProbeObservedAt
+	}
+	if item.Source == SourceProbe && item.OK {
+		if duration := fileObservationDuration(item); duration >= 0 {
+			return duration, item.ObservedAt
+		}
+	}
+	return 0, time.Time{}
 }

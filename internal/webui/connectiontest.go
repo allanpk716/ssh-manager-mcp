@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -125,20 +124,31 @@ func (v *ServerConnectionTestResultView) SuccessNetworkLabel() string {
 	return connectionTestNetworkLabel(v.SuccessNetworkName, v.SuccessSource)
 }
 
+// DurationLabel 返回成功结果的耗时文本；耗时未知时返回空字符串。
+func (v *ServerConnectionTestResultView) DurationLabel() string {
+	return models.FormatDurationMillisecondsLabel(v.Duration)
+}
+
 // SuccessSummaryText 返回成功结果的短说明；网络名或地址为空时省略该段和
 // 它的分隔点，避免出现连续分隔点。
 func (v *ServerConnectionTestResultView) SuccessSummaryText() string {
-	if v.PlainSuccessSummary {
-		return fmt.Sprintf("已连上 · 耗时 %d 毫秒", v.Duration.Milliseconds())
-	}
 	parts := make([]string, 0, 3)
+	if v.PlainSuccessSummary {
+		parts = append(parts, "已连上")
+		if label := v.DurationLabel(); label != "" {
+			parts = append(parts, "耗时 "+label)
+		}
+		return strings.Join(parts, " · ")
+	}
 	if v.SuccessAddress != "" {
 		parts = append(parts, v.SuccessAddress)
 	}
 	if label := v.SuccessNetworkLabel(); label != "" {
 		parts = append(parts, label)
 	}
-	parts = append(parts, fmt.Sprintf("耗时 %d 毫秒", v.Duration.Milliseconds()))
+	if label := v.DurationLabel(); label != "" {
+		parts = append(parts, "耗时 "+label)
+	}
 	return strings.Join(parts, " · ")
 }
 
@@ -187,6 +197,11 @@ func formatConnectionTestCardTime(completedAt, now time.Time) string {
 // 任何登记网络，显示固定文案。
 func (v ServerConnectionTestAttemptView) NetworkLabel() string {
 	return connectionTestNetworkLabel(v.NetworkName, v.Source)
+}
+
+// DurationLabel 返回候选地址尝试的耗时文本；耗时未知时返回空字符串。
+func (v ServerConnectionTestAttemptView) DurationLabel() string {
+	return models.FormatDurationMillisecondsLabel(v.Duration)
 }
 
 // ServerConnectionAnchor 是启动连接测试时随任务保存的锚复制事实。

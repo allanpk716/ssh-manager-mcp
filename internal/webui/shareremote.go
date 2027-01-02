@@ -5,6 +5,8 @@ package webui
 const (
 	ShareRemoteOperationCheck = "check"
 	ShareRemoteOperationMount = "mount"
+	// ShareRemoteOperationLinkMount 先登记实测互通再挂载。
+	ShareRemoteOperationLinkMount = "link-mount"
 )
 
 // ShareTaskState 是共享存储远端操作任务的状态代号：running 表示后台执
@@ -78,7 +80,9 @@ type ShareRemoteTaskStatus struct {
 	Help            string
 	TechnicalDetail string
 	CheckResult     []ShareCheckResult
-	MountResult     *ShareMountResult
+	// ReachResult 是这次「检查现在的状态」附带的连通检查结论。
+	ReachResult []ShareReachServerResult
+	MountResult *ShareMountResult
 }
 
 // ShareRemoteTasks 是共享存储远端操作的进程内任务视图。任务只保存在当前
@@ -94,6 +98,7 @@ type ShareRemoteTasks interface {
 type ShareRemoteTasksWithLatestChecks interface {
 	ShareRemoteTasks
 	ShareLatestCheckSource
+	ShareLatestReachSource
 	ShareCheckRecorder
 }
 

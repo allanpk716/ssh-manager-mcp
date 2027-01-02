@@ -113,6 +113,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		shareSource             webui.ShareSource
 		shareWriter             webui.ShareWriter
 		shareRemoteTasks        webui.ShareRemoteTasksWithLatestChecks
+		shareReachCheck         webui.ShareReachChecker
 		shareUnmountRunner      webui.ShareUnmountRunner
 		shareRevokeRunner       webui.ShareRevokeRunner
 		shareReselectRunner     webui.ShareReselectRunner
@@ -120,7 +121,8 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		softwareInventorySource webui.SoftwareInventorySource
 		topologySource          webui.TopologySource
 		topologyWriter          webui.TopologyWriter
-		topologyProbe           webui.TopologyProbe
+		topologyRouteMeasure    webui.TopologyRouteMeasurer
+		topologyOrganizer       webui.TopologyOrganizer
 		resolvedInstance        string
 		machineInit             webui.MachineInitializer
 		uiJoiner                webui.Joiner
@@ -165,6 +167,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		shareSource = webuishares.FromStore(openStoreForUI)
 		shareWriter = webuishares.WriterFromStore(openStoreForUI)
 		shareRemoteTasks = webuishares.RemoteTasksFromStoreWithContext(openStoreForUI, uiContext)
+		shareReachCheck = webuishares.ReachCheckerFromStore(openStoreForUI)
 		shareUnmountRunner = webuishares.UnmountTasksFromStoreWithContext(openStoreForUI, uiContext)
 		shareRevokeRunner = webuishares.RevokeTasksFromStoreWithContext(openStoreForUI, uiContext)
 		shareReselectRunner = webuishares.ReselectTasksFromStoreWithContext(openStoreForUI, uiContext)
@@ -172,7 +175,15 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		softwareInventorySource = standaloneUISoftwareInventoryStore(uiContext)
 		topologySource = webuitopology.FromStoreOpener(openStoreForUI)
 		topologyWriter = webuitopology.WriterFromOpener(openStoreForUI)
-		topologyProbe = webuitopology.ProbeFromStoreOpener(openStoreForUI, topologySource)
+		topologyRouteMeasure = webuitopology.RouteMeasurerFromStoreOpener(openStoreForUI, topologySource)
+		topologyOrganizer = webuitopology.NewOrganizer(webuitopology.OrganizerDeps{
+			OpenStore:  openStoreForUI,
+			Context:    uiContext,
+			LocalLabel: "这台电脑",
+			Logf: func(format string, args ...any) {
+				fmt.Fprintf(os.Stderr, "sshmgr ui: 机器地图自动整理："+format+"\n", args...)
+			},
+		})
 		opsSource = standaloneUIOpsStoreWithUpdates(uiUpdateService(webui.RoleStandalone, ""))
 		machineInit = uiStandaloneInitializer
 		initializing = destination.Kind == machineinit.UIDestinationInitializationWizard || serverWizard
@@ -187,7 +198,7 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		webRole = webui.RoleClient
 		servers = clientUIServerSource{}
 		topologySource = webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor)
-		topologyProbe = webuitopology.NewProbeRunner(webuitopology.ProbeRunnerDeps{
+		topologyRouteMeasure = webuitopology.NewRouteMeasurer(webuitopology.RouteMeasureDeps{
 			Topology: topologySource,
 			OpenStore: func(instance string) (*store.Store, func(), error) {
 				return openClientProbeStore(instance)
@@ -242,6 +253,8 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		Shares:                 shareSource,
 		SharesWriter:           shareWriter,
 		SharesRemoteTasks:      shareRemoteTasks,
+		SharesReachCheck:       shareReachCheck,
+		ShareLatestReach:       shareRemoteTasks,
 		ShareLatestChecks:      shareRemoteTasks,
 		ShareUnmountRunner:     shareUnmountRunner,
 		ShareRevokeRunner:      shareRevokeRunner,
@@ -249,8 +262,10 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		ShareResidueRunner:     shareResidueRunner,
 		SoftwareInventory:      softwareInventorySource,
 		Topology:               topologySource,
+		TopologyIssues:         webuitopology.IssuesFromData(),
 		TopologyWriter:         topologyWriter,
-		TopologyProbe:          topologyProbe,
+		TopologyRouteMeasure:   topologyRouteMeasure,
+		TopologyOrganizer:      topologyOrganizer,
 		VersionHint:            versionHint,
 		Port:                   port,
 		Access:                 accessSource,
@@ -286,14 +301,15 @@ func runUICommand(cmd *cobra.Command, instance string) error {
 		uiJoiner = newClientUIJoiner(uiContext)
 		config.Joiner = uiJoiner
 		clientConfig := &webui.Config{
-			Role:          webui.RoleClient,
-			Port:          port,
-			Servers:       clientUIServerSource{},
-			Secrets:       clientUISecretSource{},
-			CommandPolicy: webuipolicy.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
-			Shares:        webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
-			Topology:      webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
-			TopologyProbe: webuitopology.NewProbeRunner(webuitopology.ProbeRunnerDeps{
+			Role:           webui.RoleClient,
+			Port:           port,
+			Servers:        clientUIServerSource{},
+			Secrets:        clientUISecretSource{},
+			CommandPolicy:  webuipolicy.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			Shares:         webuishares.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			Topology:       webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
+			TopologyIssues: webuitopology.IssuesFromData(),
+			TopologyRouteMeasure: webuitopology.NewRouteMeasurer(webuitopology.RouteMeasureDeps{
 				Topology: webuitopology.FromClientSnapshot(clientops.LoadCacheSnapshotFor),
 				OpenStore: func(instance string) (*store.Store, func(), error) {
 					return openClientProbeStore(instance)

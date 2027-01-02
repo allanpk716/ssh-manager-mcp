@@ -245,7 +245,7 @@ func TestSharesClientReadsUndeclaredVersionSnapshot(t *testing.T) {
 
 func TestTopologyAndShareQueriesRefuseOldAuthority(t *testing.T) {
 	seedSharesClientCache(t, true)
-	want := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	want := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 	commands := [][]string{
 		{"shares", "list"},
 		{"shares", "show", "datasets"},
@@ -265,7 +265,7 @@ func TestTopologyAndShareQueriesRefuseOldAuthority(t *testing.T) {
 
 func TestTopologyAndShareQueriesReadSameVersionAuthority(t *testing.T) {
 	seedSharesClientCacheWithRecommendedVersion(t, true, "v0.22.0")
-	refusal := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	refusal := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 	commands := []struct {
 		args []string
 		want string
@@ -389,6 +389,73 @@ func TestSharesAddListAndShow(t *testing.T) {
 		if !strings.Contains(shown, text) {
 			t.Fatalf("共享存储详情应包含 %q：\n%s", text, shown)
 		}
+	}
+}
+
+func TestSharesAddWithServersSkipCheckResolvesServerName(t *testing.T) {
+	dbPath, masterKey := seedSharesCommandVault(t)
+	s, err := store.Open(dbPath, masterKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddSite("办公室", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddNetwork(models.Network{
+		Name: "办公局域网", Type: models.NetworkPhysical, SiteName: "办公室",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddNetworkMembership("NAS", "办公局域网", "192.0.2.30"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddDevice("工作站", "服务器所在设备", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddNetworkMembership("工作站", "办公局域网", "192.0.2.20"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MoveServerToDevice("linux-web", "工作站"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	help := runCli(t, "shares", "add", "--help")
+	for _, want := range []string{"--server", "--skip-check", "--address"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("shares add 帮助应包含 %q：\n%s", want, help)
+		}
+	}
+	output := runCli(t, "shares", "add", "datasets", "--device", "NAS",
+		"--address", "192.0.2.30", "--user", "mount-user",
+		"--password-secret", "NAS_MOUNT_PASSWORD", "--drive", "z",
+		"--note", "模型数据集", "--server", "linux-web", "--skip-check")
+	if !strings.Contains(output, "已登记共享存储 datasets") {
+		t.Fatalf("带服务器与 --skip-check 的新增输出不正确：\n%s", output)
+	}
+
+	verify, err := store.Open(dbPath, masterKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer verify.Close()
+	share, err := verify.GetSharedStorage("datasets")
+	if err != nil || len(share.MountableServers) < 1 {
+		t.Fatalf("命令行一页新建结果不正确：%v %+v", err, share)
+	}
+	foundLinux := false
+	for _, server := range share.MountableServers {
+		if server.Name == "linux-web" {
+			foundLinux = true
+		}
+	}
+	if !foundLinux {
+		t.Fatalf("命令行一页新建缺少按名字解析的服务器：%+v", share.MountableServers)
+	}
+	if share.DeviceName != "NAS" {
+		t.Fatalf("命令行一页新建应复用指定设备：%+v", share)
 	}
 }
 

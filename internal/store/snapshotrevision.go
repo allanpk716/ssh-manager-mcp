@@ -22,6 +22,7 @@ var snapshotRevisionTables = []string{
 	"entry_host_keys",
 	"sites",
 	"networks",
+	"network_links",
 	"devices",
 	"network_memberships",
 	"policy_rules",

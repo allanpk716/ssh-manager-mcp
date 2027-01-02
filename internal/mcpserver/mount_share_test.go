@@ -912,7 +912,7 @@ func TestMountShareTargetWithoutDeviceFailsWithoutProbe(t *testing.T) {
 	output, text, isError := callMountShare(t, fixture.session, map[string]any{
 		"share": "datasets", "server_id": fixture.targetID,
 	})
-	want := "目标服务器未关联拓扑设备，请 owner 先把服务器归到设备上"
+	want := "目标服务器还没有归到机器，请 owner 先把服务器归到机器上"
 	if !isError || text != want {
 		t.Fatalf("报错 = %q (%v)，期待 %q", text, output, want)
 	}
@@ -986,10 +986,10 @@ func TestMountShareNoCommonNetworkListsBothSides(t *testing.T) {
 	output, text, isError := callMountShare(t, fixture.session, map[string]any{
 		"share": "datasets", "server_id": fixture.targetID,
 	})
-	want := "目标服务器所属设备与共享存储提供方设备没有共同网络，未探测\n" +
+	want := "没有已知线路：登记里目标服务器所属设备与共享存储提供方设备既不在同一个网络，也没有互通登记，所以没有探测\n" +
 		"共享存储提供方设备所在网络：办公物理局域网、办公虚拟局域网\n" +
 		"目标服务器所属设备所在网络：目标独立虚拟局域网\n" +
-		"请 owner 先补齐网络拓扑登记"
+		"请让 owner 处理：在机器地图里点自动整理；或让两台设备安装同一个虚拟局域网软件；或在两台设备登记共同的虚拟局域网地址"
 	if !isError || text != want {
 		t.Fatalf("报错 = %q (%v)，期待 %q", text, output, want)
 	}
@@ -1034,9 +1034,10 @@ func TestMountShareAllCandidatesFailListsEveryAttempt(t *testing.T) {
 		"share": "datasets", "server_id": fixture.targetID,
 	})
 	want := "全部候选地址在目标服务器上探测失败，登记与实际不一致：\n" +
-		"办公物理局域网 第1个地址  ✗连接被拒绝 12ms\n" +
-		"办公虚拟局域网 第1个地址  ✗连接超时 15ms\n" +
-		"未写入任何挂载配置"
+		"办公物理局域网（同一物理局域网）第1个地址  ✗连接被拒绝 12ms\n" +
+		"办公虚拟局域网（虚拟局域网）第1个地址  ✗连接超时 15ms\n" +
+		"未写入任何挂载配置\n" +
+		"请让 owner 确认服务器与网络硬盘之间的网络、防火墙或地址登记"
 	if !isError || text != want {
 		t.Fatalf("报错 = %q (%v)，期待 %q", text, output, want)
 	}
@@ -1105,7 +1106,7 @@ func TestMountSharePhysicalFailuresFallBackToVirtualNetwork(t *testing.T) {
 	notes, ok := output["mount_notes"].([]any)
 	if !ok || len(notes) != 2 ||
 		notes[0] != "已使用虚拟局域网：办公虚拟局域网 第1个地址" ||
-		notes[1] != "物理局域网地址不通：办公物理局域网 第1个地址  ✗连接被拒绝 12ms" {
+		notes[1] != "更高优先级直连线路不通：办公物理局域网（同一物理局域网）第1个地址  ✗连接被拒绝 12ms" {
 		t.Fatalf("降级说明 = %#v", output["mount_notes"])
 	}
 	commands, _, credential, fstab := fixture.fake.recorded()
@@ -1267,6 +1268,7 @@ func TestMountShareLinuxFirstMountSelectsPhysicalNetwork(t *testing.T) {
 	for _, want := range []string{
 		"idempotent", "cannot unmount", "revocation marker",
 		"until a newer shared-storage authorization is synced", "Windows servers do not need it",
+		"no known registered route or all registered routes failed",
 	} {
 		if !strings.Contains(description, want) {
 			t.Fatalf("mount_share 描述缺少 %q：%s", want, description)

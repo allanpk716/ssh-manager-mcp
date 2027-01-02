@@ -879,7 +879,7 @@ func TestCacheVersionE2E_OldAuthorityDegradesTopologyTools(t *testing.T) {
 	t.Cleanup(cleanupBroker)
 	t.Cleanup(func() { tunnels.CloseAll(); tasks.CloseAll() })
 	sess := attachMCPClient(t, broker)
-	want := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	want := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 
 	for _, call := range []struct {
 		tool string
@@ -941,7 +941,7 @@ func TestCacheVersionE2E_SameVersionTopologyToolsReturnData(t *testing.T) {
 	t.Setenv("SSHMGR_TEST_VERSION", "1.1.0")
 	snap.RecommendedVersion = "1.1.0"
 	sess := fx.newBrokerSnap(t, snap, nil, fx.cred)
-	refusal := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	refusal := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 	versionHint := "客户端比权威端新，建议先升级权威端"
 
 	probeTexts, probeError, _ := callToolResultTexts(t, sess, "probe_connectivity", map[string]any{

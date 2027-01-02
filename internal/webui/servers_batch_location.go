@@ -91,7 +91,7 @@ func (h *handler) serverBatchLocationView(
 	}
 	topology, err := h.cfg.Topology.Topology(h.requestClientInstance(r), "")
 	if err != nil {
-		h.logError(r, "批量设置地点读取拓扑", err)
+		h.logError(r, "批量设置地点读取机器地图数据", err)
 		return view, "读取地点数据失败，请稍后重试。", http.StatusInternalServerError
 	}
 	if view.SiteValue == serverListUnregisteredSite {

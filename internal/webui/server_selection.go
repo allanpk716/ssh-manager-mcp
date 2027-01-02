@@ -175,6 +175,9 @@ type ServerSelectionConfirm struct {
 	ExpectedIDs  []string
 	DesiredIDs   []string
 	Mode         string
+	// ReachResults 是共享存储调整范围时，对新加入服务器做的连通检查结
+	// 论；只做显示，不拦截保存。
+	ReachResults []ShareReachServerResult
 }
 
 type authorizationPage struct {

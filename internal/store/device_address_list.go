@@ -152,26 +152,7 @@ func (s *Store) ReplaceDeviceAddressList(
 		}
 	}
 	if srv.Host != otherAddress {
-		result, err := tx.Exec(
-			`UPDATE servers SET host=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?`,
-			otherAddress, now(), srv.ID, srv.Revision,
-		)
-		if err != nil {
-			return nil, err
-		}
-		if count, _ := result.RowsAffected(); count == 0 {
-			currentRevision := int64(-1)
-			if err := tx.QueryRow(`SELECT revision FROM servers WHERE id=?`, srv.ID).
-				Scan(&currentRevision); err != nil {
-				return nil, err
-			}
-			return nil, &ErrStaleRevision{Current: currentRevision}
-		}
-		audit := OwnerAuditRowAt(s.nowTime(), "server.edit", map[string]any{
-			"name": srv.Name, "changed": []string{"host"},
-		})
-		audit.Source, audit.SourceIP = request.Source.kind, request.Source.address
-		if err := writeAuditTx(tx, audit); err != nil {
+		if _, err := s.writeServerHostTx(tx, srv, otherAddress, request.Source); err != nil {
 			return nil, err
 		}
 	}
@@ -197,6 +178,43 @@ func (s *Store) ReplaceDeviceAddressList(
 	return &ReplaceDeviceAddressListResult{
 		Server: savedServer, Memberships: savedMemberships, Warning: warning,
 	}, tx.Commit()
+}
+
+// writeServerHostTx 在事务里修改服务器条目的登录地址并写一条 server.edit
+// 审计。只改 servers 表的 host、updated_at 与 revision，不碰主机密钥锚；
+// 修订号推进会让快照修订号随之推进。返回是否实际写入。
+func (s *Store) writeServerHostTx(
+	tx *sql.Tx, srv *models.Server, host string, source WriteSource,
+) (bool, error) {
+	host = strings.TrimSpace(host)
+	if srv.Host == host {
+		return false, nil
+	}
+	result, err := tx.Exec(
+		`UPDATE servers SET host=?,updated_at=?,revision=revision+1 WHERE id=? AND revision=?`,
+		host, now(), srv.ID, srv.Revision,
+	)
+	if err != nil {
+		return false, err
+	}
+	if count, _ := result.RowsAffected(); count == 0 {
+		currentRevision := int64(-1)
+		if err := tx.QueryRow(`SELECT revision FROM servers WHERE id=?`, srv.ID).
+			Scan(&currentRevision); err != nil {
+			return false, err
+		}
+		return false, &ErrStaleRevision{Current: currentRevision}
+	}
+	audit := OwnerAuditRowAt(s.nowTime(), "server.edit", map[string]any{
+		"name": srv.Name, "changed": []string{"host"},
+	})
+	audit.Source, audit.SourceIP = source.kind, source.address
+	if err := writeAuditTx(tx, audit); err != nil {
+		return false, err
+	}
+	srv.Host = host
+	srv.Revision++
+	return true, nil
 }
 
 func normalizeDeviceAddressList(

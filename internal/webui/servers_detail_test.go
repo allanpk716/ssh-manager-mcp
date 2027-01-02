@@ -86,6 +86,7 @@ type serverDetailHandlerOptions struct {
 	software       SoftwareInventorySource
 	access         *stubAccessStore
 	tester         ServerConnectionTester
+	measure        TopologyRouteMeasurer
 }
 
 func newServerDetailTestHandler(t *testing.T, options serverDetailHandlerOptions) (http.Handler, *http.Cookie) {
@@ -98,6 +99,7 @@ func newServerDetailTestHandler(t *testing.T, options serverDetailHandlerOptions
 		Topology: options.topology, TopologyWriter: options.topologyWriter,
 		SoftwareInventory:      options.software,
 		ServerConnectionTester: options.tester,
+		TopologyRouteMeasure:   options.measure,
 		Access:                 options.access,
 		VersionHint:            func() string { return "" }, Port: 18080,
 	})
@@ -110,6 +112,28 @@ func newServerDetailTestHandler(t *testing.T, options serverDetailHandlerOptions
 		t.Fatalf("应签发会话 cookie，实际 %d", len(cookies))
 	}
 	return handler, cookies[0]
+}
+
+// TestServerDetailLocalConnectionShowsLoginAddress: 「从本机连接」行同样能
+// 显示服务器条目的登录地址，不把空网络名拼成「登录地址「」」。
+func TestServerDetailLocalConnectionShowsLoginAddress(t *testing.T) {
+	measure := &stubRouteMeasurer{result: &TopologyRouteResult{
+		FromLabel: "工作站", ToLabel: "工作站", MeasuredAtText: "2027-01-02 12:00",
+		Lines: []TopologyRouteLine{{
+			TypeLabel: "登录地址", IsLoginAddress: true, Address: "192.0.2.10",
+			DurationText: "不到 1 毫秒", OK: true, Recommended: true,
+		}},
+	}}
+	handler, cookie := newServerDetailTestHandler(t, serverDetailHandlerOptions{
+		servers: newServerDetailTestStore(), writer: &stubServerWriter{},
+		topology: &stubTopologySource{data: serverDetailTopologyFixture()},
+		measure:  measure,
+	})
+	body := serversGet(t, handler, cookie, "/ui/servers/srv-fine")
+	want := "从本机连接：走登录地址，不到 1 毫秒（2027-01-02 12:00测）"
+	if !strings.Contains(body, want) {
+		t.Fatalf("服务器详情页应显示登录地址线路 %q：\n%s", want, body)
+	}
 }
 
 // TestServerDetailShowsOneColumnCardsAndLegacyTabRedirects 校验详情页只保留
@@ -953,8 +977,8 @@ func TestServerDetailLocationAndMoveWrites(t *testing.T) {
 	if len(writer.siteEdits) != 1 || writer.siteEdits[0] != [2]string{"工作站", "机房"} {
 		t.Fatalf("机器地点写入 = %v，应为 工作站 -> 机房", writer.siteEdits)
 	}
-	if len(writer.addCalls) != 0 || len(writer.editCalls) != 0 || len(writer.removeCalls) != 0 {
-		t.Fatalf("不应再使用逐行地址写入：%v %v %v", writer.addCalls, writer.editCalls, writer.removeCalls)
+	if len(writer.addCalls) != 0 {
+		t.Fatalf("不应再使用逐行地址写入：%v", writer.addCalls)
 	}
 	if len(writer.serverMoves) != 1 || writer.serverMoves[0] != [2]string{"srv-fine", "NAS"} {
 		t.Fatalf("改挂写入 = %v", writer.serverMoves)

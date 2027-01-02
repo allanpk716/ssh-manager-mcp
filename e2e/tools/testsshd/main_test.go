@@ -2,12 +2,18 @@ package main
 
 import (
 	"bufio"
+	"crypto/x509"
+	"encoding/pem"
+	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // TestStandardInputCloseStopsServer 验证 #318 的自清理路径：标准输入管道
@@ -68,5 +74,94 @@ func TestStandardInputCloseChildProcess(t *testing.T) {
 	}
 	if err := run(os.Getenv("TESTSSHD_KEY_PATH")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestShareReachProbeResponder 验证连通检查用例使用的本机 SSH 服务能真实
+// 执行固定探测命令，并把本机测试端口映射成网络硬盘的 445 端口。
+func TestShareReachProbeResponder(t *testing.T) {
+	target, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	targetAddress, ok := target.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("测试目标地址类型错误：%T", target.Addr())
+	}
+
+	keyPath := filepath.Join(t.TempDir(), "test-key.pem")
+	child := exec.Command(os.Args[0], "-test.run=TestStandardInputCloseChildProcess")
+	child.Env = append(os.Environ(), "TESTSSHD_CHILD=1", "TESTSSHD_KEY_PATH="+keyPath,
+		fmt.Sprintf("SSHMGR_E2E_TEST_SSHD_SHARE_REACH_TARGET_PORT=%d", targetAddress.Port))
+	standardInput, err := child.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer standardInput.Close()
+	standardOutput, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = standardInput.Close()
+		_ = child.Wait()
+	}()
+	line, err := bufio.NewReader(standardOutput).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := strings.TrimSpace(line)
+
+	keyPEM, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(keyPEM)
+	if block == nil {
+		t.Fatal("测试私钥不是 PEM 格式")
+	}
+	privateKey, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := ssh.Dial("tcp", address, &ssh.ClientConfig{
+		User: "owner", Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	output, err := session.Output("sshmgr_probe_one 0 127.0.0.1 445 1\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(output), "SSHMGR-PROBE 0 ok ") {
+		t.Fatalf("探测输出不正确：%q", string(output))
+	}
+	legacySession, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer legacySession.Close()
+	legacyOutput, err := legacySession.Output("probe-one 0 127.0.0.1 445 1\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(legacyOutput)) != "" {
+		t.Fatalf("旧的 probe-one 分支已删除，不应再返回结果：%q", string(legacyOutput))
 	}
 }

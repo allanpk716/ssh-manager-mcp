@@ -53,14 +53,14 @@ func ResolveOrigin(st *store.Store, instance, from string, gateServer GateServer
 		return nil, fmt.Errorf("服务器 %s 不存在", from)
 	}
 	if server.DeviceID == "" {
-		return nil, fmt.Errorf("起点服务器未关联拓扑设备，请 owner 补登记")
+		return nil, fmt.Errorf("起点服务器未关联机器地图里的设备，请 owner 补登记")
 	}
 	device, err := ByID(st, server.DeviceID)
 	if err != nil {
 		return nil, err
 	}
 	if device == nil {
-		return nil, fmt.Errorf("起点服务器 %s 关联的拓扑设备已不存在，请 owner 补登记", from)
+		return nil, fmt.Errorf("起点服务器 %s 关联的机器地图里的设备已不存在，请 owner 补登记", from)
 	}
 	return &ResolvedOrigin{Device: device, Server: server, Remote: true}, nil
 }

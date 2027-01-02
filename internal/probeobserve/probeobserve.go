@@ -34,7 +34,7 @@ func NewDialObserver(st *store.Store, instance, path string) *DialObserver {
 
 // ObserveDialAttempt implements sshbroker.DialAttemptObserver.
 func (o *DialObserver) ObserveDialAttempt(server *models.Server, candidate sshbroker.DialAddress, outcome sshbroker.DialAttemptOutcome) {
-	if o == nil || o.store == nil || server == nil || server.DeviceID == "" || candidate.Source == sshbroker.DialAddressFallback {
+	if o == nil || o.store == nil || server == nil || server.DeviceID == "" {
 		return
 	}
 	current, err := dialdevice.Current(o.store, o.instance)
@@ -47,16 +47,24 @@ func (o *DialObserver) ObserveDialAttempt(server *models.Server, candidate sshbr
 	}
 	_ = o.results.Record(proberesults.Observation{
 		OriginDeviceID: current.Device.ID, TargetDeviceID: server.DeviceID,
-		Network: candidate.NetworkName, Address: candidate.Address, Port: server.Port,
+		Network: sshbroker.DialObservationNetwork(candidate), Address: candidate.Address, Port: server.Port,
 		OK: outcome.OK, Category: category, Detail: outcome.Detail,
 		Duration: outcome.Duration, ObservedAt: time.Now(), Source: proberesults.SourceDial,
 	})
 }
 
 // PathFor 按当前部署角色解析探测结果文件位置：客户端实例放实例目录，
-// 单机部署与权威端放本机状态目录（role.json 所在目录）。角色未初始化时
-// 返回 false，表示当前形态没有可写位置。
+// 单机部署与权威端放本机状态目录（role.json 所在目录）。MCP 缓存进程指
+// 定了实例名时，本机即使同时是权威端，也一律使用该客户端实例目录。角色
+// 未初始化时返回 false，表示当前形态没有可写位置。
 func PathFor(instance string) (string, bool, error) {
+	if instance != "" {
+		directory, err := clientcache.DirectoryFor(instance)
+		if err != nil {
+			return "", false, err
+		}
+		return filepath.Join(directory, "probe-results.json"), true, nil
+	}
 	state, err := roles.Load()
 	if err != nil {
 		return "", false, err

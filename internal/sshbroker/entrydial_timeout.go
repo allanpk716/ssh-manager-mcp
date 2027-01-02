@@ -11,7 +11,7 @@ import (
 
 const (
 	// fallbackAddressTimeoutDefault 是服务器条目的主地址与目标设备
-	// 登记的其他网络地址在多候选计划里的默认时限。共同网络地址仍用
+	// 登记的其他网络地址在多候选计划里的默认时限。直连候选地址仍用
 	// AddressTimeoutDefault。
 	fallbackAddressTimeoutDefault = 5 * time.Second
 	// singleAddressTimeoutDefault 是唯一候选从建立连接到主机密钥校验的
@@ -138,7 +138,7 @@ func hostKeyCallbackReleasingVerification(callback ssh.HostKeyCallback, release 
 }
 
 // addressTimeoutForCandidate 按候选来源与候选数量选择时限。用户显式设置
-// 环境变量或请求字段时一律使用用户给的值；默认情况下，共同网络地址在多
+// 环境变量或请求字段时一律使用用户给的值；默认情况下，直连网络地址在多
 // 候选计划里保持 1.5 秒，服务器条目的主地址与目标设备登记的其他网
 // 络地址为 5 秒，唯一候选为 15 秒。
 func addressTimeoutForCandidate(
@@ -150,7 +150,8 @@ func addressTimeoutForCandidate(
 	if candidateCount == 1 {
 		return singleAddressTimeoutDefault
 	}
-	if candidate.Source == DialAddressPhysical || candidate.Source == DialAddressVirtual {
+	if candidate.Source == DialAddressPhysical || candidate.Source == DialAddressLinked ||
+		candidate.Source == DialAddressVirtual {
 		return resolved
 	}
 	return fallbackAddressTimeoutDefault

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"ssh-manager-mcp/internal/models"
 )
@@ -21,6 +22,7 @@ type ProbeAttempt struct {
 	NetworkName     string                    `json:"network_name"`
 	NetworkSequence int                       `json:"network_sequence"`
 	Physical        bool                      `json:"physical"`
+	Linked          bool                      `json:"linked,omitempty"`
 	OK              bool                      `json:"ok"`
 	ErrorCategory   models.ProbeErrorCategory `json:"error_category"`
 	DurationMilli   int64                     `json:"duration_ms"`
@@ -38,22 +40,34 @@ type SelectionFailure struct {
 // FormatProbeAttemptFailure 渲染一个候选地址的探测失败行。挂载、注入与
 // 错误呈现共用这一份格式，避免同一行文案在各处漂移。
 func FormatProbeAttemptFailure(attempt ProbeAttempt) string {
-	line := fmt.Sprintf("%s 第%d个地址  ✗%s", attempt.NetworkName,
+	line := fmt.Sprintf("%s（%s）第%d个地址  ✗%s", attempt.NetworkName, probeAttemptRouteLabel(attempt),
 		attempt.NetworkSequence, models.ProbeErrorCategoryLabel(attempt.ErrorCategory))
 	if attempt.DurationMilli >= 0 {
-		line += fmt.Sprintf(" %dms", attempt.DurationMilli)
+		line += " " + models.FormatDurationMillisecondsCompact(
+			time.Duration(attempt.DurationMilli)*time.Millisecond)
 	}
 	return line
+}
+
+func probeAttemptRouteLabel(attempt ProbeAttempt) string {
+	switch {
+	case attempt.Physical:
+		return "同一物理局域网"
+	case attempt.Linked:
+		return "互通的局域网"
+	default:
+		return "虚拟局域网"
+	}
 }
 
 func (e *SelectionFailure) Error() string {
 	switch e.Reason {
 	case SelectionErrorNoCommonNetwork:
 		return strings.Join([]string{
-			"目标服务器所属设备与共享存储提供方设备没有共同网络，未探测",
+			"没有已知线路：登记里目标服务器所属设备与共享存储提供方设备既不在同一个网络，也没有互通登记，所以没有探测",
 			"共享存储提供方设备所在网络：" + strings.Join(e.ProviderNetworks, "、"),
 			"目标服务器所属设备所在网络：" + strings.Join(e.TargetNetworks, "、"),
-			"请 owner 先补齐网络拓扑登记",
+			"请让 owner 处理：在机器地图里点自动整理；或让两台设备安装同一个虚拟局域网软件；或在两台设备登记共同的虚拟局域网地址",
 		}, "\n")
 	case SelectionErrorAllCandidatesFailed:
 		lines := []string{"全部候选地址在目标服务器上探测失败，登记与实际不一致："}
@@ -61,9 +75,10 @@ func (e *SelectionFailure) Error() string {
 			lines = append(lines, FormatProbeAttemptFailure(attempt))
 		}
 		lines = append(lines, "未写入任何挂载配置")
+		lines = append(lines, "请让 owner 确认服务器与网络硬盘之间的网络、防火墙或地址登记")
 		return strings.Join(lines, "\n")
 	default:
-		return "目标服务器与提供方设备没有可连通的共同网络候选地址"
+		return "目标服务器与共享存储提供方设备没有已知直连线路"
 	}
 }
 

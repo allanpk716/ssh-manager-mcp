@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
@@ -490,8 +491,52 @@ func (h *handler) renderSecretSelectionConfirm(
 		data.SecretAuthorizationPreview = display.Preview
 		data.SecretAuthorizationShareImpact = display.ShareImpactRows
 		data.SecretAuthorizationShareUnmounts = h.shareUnmountChoicesForAuthorization(r, returnTo, display.Preview, nil)
+		confirm.ReachResults = h.shareScopeReachResults(r, shareID, confirm.Added)
 	}
 	h.renderPage(w, r, http.StatusOK, "secret-authorization-preview.tmpl", data)
+}
+
+// shareScopeReachResults 对共享存储调整范围时新加入的服务器做连通检
+// 查。检查失败或超时只显示空结果，不拦截保存。
+func (h *handler) shareScopeReachResults(
+	r *http.Request, shareID string, added []AccessServerRef,
+) []ShareReachServerResult {
+	if h.cfg.SharesReachCheck == nil || len(added) == 0 {
+		return nil
+	}
+	detail, err := h.cfg.Shares.ShareDetail(h.requestClientInstance(r), shareID)
+	if err != nil || detail == nil {
+		h.logError(r, "共享存储调整范围时读取详情检查连通", err)
+		return shareScopeUncheckedResults(added)
+	}
+	serverIDs := make([]string, 0, len(added))
+	for _, server := range added {
+		serverIDs = append(serverIDs, server.ID)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), shareReachCheckTotalTimeout)
+	defer cancel()
+	results, err := h.cfg.SharesReachCheck.CheckShareReach(ctx, ShareReachForm{
+		Device: detail.DeviceName, ServerIDs: serverIDs,
+	})
+	if err != nil {
+		h.logError(r, "共享存储调整范围时检查连通", err)
+		return shareScopeUncheckedResults(added)
+	}
+	h.recordShareReach(shareID, results)
+	return results
+}
+
+func shareScopeUncheckedResults(added []AccessServerRef) []ShareReachServerResult {
+	results := make([]ShareReachServerResult, 0, len(added))
+	for _, server := range added {
+		results = append(results, ShareReachServerResult{
+			ServerID: server.ID, ServerName: server.Name,
+			Outcome:    ShareReachOutcomeUnchecked,
+			Reason:     "检查服务失败或超时",
+			Conclusion: "没法检查：连通检查服务失败或超时，保存不会被拦，但这台服务器能不能连上还没确认。",
+		})
+	}
+	return results
 }
 
 func (h *handler) authorizationSecretID(r *http.Request, shareID string) string {

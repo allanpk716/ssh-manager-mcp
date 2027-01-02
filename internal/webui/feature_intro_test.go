@@ -12,7 +12,6 @@ func TestRequiredPagesCallFeatureIntroOnce(t *testing.T) {
 		"shares.tmpl":                 "shares",
 		"softwareinventory.tmpl":      "software_inventory",
 		"locations-networks.tmpl":     "locations_networks",
-		"topology.tmpl":               "topology",
 		"command-policy.tmpl":         "command_policy",
 		"projects.tmpl":               "access_tokens",
 	}
@@ -22,9 +21,6 @@ func TestRequiredPagesCallFeatureIntroOnce(t *testing.T) {
 	}
 	for page, feature := range pages {
 		want := `{{template "feature-intro" (.FeatureIntro "` + feature + `")}}`
-		if page == "topology.tmpl" {
-			want = `{{template "featureIntroContent" (.FeatureIntro "` + feature + `")}}`
-		}
 		if got := strings.Count(contents[page], want); got != 1 {
 			t.Fatalf("页面 %s 应恰好调用一次用途说明组件，实际 %d 次", page, got)
 		}
@@ -33,7 +29,7 @@ func TestRequiredPagesCallFeatureIntroOnce(t *testing.T) {
 
 func TestFeatureIntroTextsCoverRolesAndRequiredExamples(t *testing.T) {
 	threeRoleFeatures := []string{
-		"permission_groups", "secrets", "shares", "locations_networks", "topology", "command_policy",
+		"permission_groups", "secrets", "shares", "locations_networks", "command_policy",
 	}
 	for _, feature := range threeRoleFeatures {
 		for _, role := range []Role{RoleStandalone, RoleServer, RoleClient} {
@@ -56,7 +52,6 @@ func TestFeatureIntroTextsCoverRolesAndRequiredExamples(t *testing.T) {
 		"secrets":            "用 PAY_API_KEY 检查一下 web-1 上的支付接口",
 		"shares":             "把 datasets 挂到 web-1 上，列出里面的文件",
 		"software_inventory": "哪些服务器装了 nginx？分别是什么版本",
-		"topology":           "web-1 和 db-1 能直接互通吗",
 	} {
 		if featureIntroTexts[feature][RoleStandalone].Example != want {
 			t.Fatalf("页面 %s 的例句不符：%+v", feature, featureIntroTexts[feature][RoleStandalone])

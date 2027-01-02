@@ -97,6 +97,11 @@ func (m *Manager) sharedStorage(identifier string) (*models.SharedStorage, error
 	return nil, fmt.Errorf("%w：%s", store.ErrSharedStorageNotFound, key)
 }
 
+// Share resolves a shared storage by name or ID for read-only callers.
+func (m *Manager) Share(identifier string) (*models.SharedStorage, error) {
+	return m.sharedStorage(identifier)
+}
+
 func (m *Manager) checkServer(
 	ctx context.Context, share *models.SharedStorage, view models.SharedStorageServer,
 ) CheckServerResult {

@@ -38,8 +38,22 @@ func ParseNetworkType(value string) (NetworkType, error) {
 	}
 }
 
+// NetworkLink 是一条有方向的「互通的局域网」登记：FromNetworkID 所在网
+// 络里的机器，可以直接连到 ToNetworkID 所在网络里的地址。两个方向必须分
+// 开登记。
+type NetworkLink struct {
+	FromNetworkID   string
+	FromNetworkName string
+	ToNetworkID     string
+	ToNetworkName   string
+	Note            string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 // Network 是网络拓扑里的一个地址唯一性边界。网段只用来提示地址归属，
-// 不会自动归入，也不参与可达判断。
+// 不参与可达判断；共享存储一页保存时会用它辅助判断网络硬盘地址唯一归属
+// 于哪个网络。
 type Network struct {
 	ID            string
 	Name          string

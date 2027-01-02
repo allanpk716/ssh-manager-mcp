@@ -158,7 +158,7 @@ func TestClientMorePageListsPlainEntries(t *testing.T) {
 	page := getWithCookie(t, handler, cookie, "/ui/more/")
 	for _, want := range []string{
 		"连接详情", "看中心机地址、电脑名和更新时间。", "检查更新", "操作记录",
-		"重新加入中心机", "网络拓扑",
+		"重新加入中心机", "机器地图",
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("客户端更多页应包含 %q：\n%s", want, page)

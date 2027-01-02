@@ -302,7 +302,7 @@ func ExecContextForProfile(ctx context.Context, st *store.Store, projectID, prof
 		return
 	}
 
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	cli, connectionNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: srv, Auth: auth, HostKeys: hostKeyStoreFor(st, hk),
 		SuccessCache: dialSource,

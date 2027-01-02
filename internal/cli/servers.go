@@ -180,7 +180,7 @@ func serversAddCmd() *cobra.Command {
 	c.Flags().StringVar(&caveats, "special-handling", "", "operational gotchas / special handling rules — the agent reads this BEFORE acting")
 	c.Flags().BoolVar(&exposeHost, "expose-host", false, "return the plaintext host in list_servers (default: masked as \"hidden\")")
 	c.Flags().StringVar(&shell, "shell", "posix", "shell type for command-policy judging (posix, powershell, cmd)")
-	c.Flags().StringVar(&device, "device", "", "关联的已有拓扑设备；不给时自动生成同名设备，兜底主机可从它的物理局域网地址生成")
+	c.Flags().StringVar(&device, "device", "", "关联机器地图里已有的设备；不给时自动生成同名设备，兜底主机可从它的物理局域网地址生成")
 	c.Flags().StringVar(&site, "site", "", "新机器的地点；用完整路径或全库唯一的地点名")
 	c.Flags().StringArrayVar(&addresses, "address", nil, "网络 + 地址，格式为 网络名=地址；可重复")
 	_ = c.MarkFlagRequired("name")

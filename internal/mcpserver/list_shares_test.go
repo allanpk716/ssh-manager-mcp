@@ -209,9 +209,9 @@ func TestListSharesSingleVaultReturnsRegistration(t *testing.T) {
 		Version:    2,
 		ChangeNote: "扩大了可挂载范围",
 		Servers: []SharedStorageServerInfo{
-			{ServerID: fixture.linuxWebID, Name: "linux-web", MountPoint: "/mnt/sshmgr/datasets"},
-			{ServerID: fixture.windowsCmdID, Name: "windows-cmd", MountPoint: "Z:"},
-			{ServerID: fixture.windowsWebID, Name: "windows-web", MountPoint: "Z:"},
+			listSharesNoRouteServer(fixture.linuxWebID, "linux-web", "/mnt/sshmgr/datasets"),
+			listSharesNoRouteServer(fixture.windowsCmdID, "windows-cmd", "Z:"),
+			listSharesNoRouteServer(fixture.windowsWebID, "windows-web", "Z:"),
 		},
 	}}
 	assertListSharesEqual(t, want, output.Shares)
@@ -238,6 +238,96 @@ func assertListSharesEqual(t *testing.T, want, got []SharedStorageInfo) {
 	}
 	if string(encoded) != string(wantEncoded) {
 		t.Fatalf("共享存储列表不符\n得到：%s\n期待：%s", encoded, wantEncoded)
+	}
+}
+
+func listSharesNoRouteServer(id, name, mountPoint string) SharedStorageServerInfo {
+	return SharedStorageServerInfo{
+		ServerID: id, Name: name, MountPoint: mountPoint,
+		Route: "none", RouteNotes: []string{sharedStorageNoRouteNote},
+	}
+}
+
+// TestListSharesReportsRegisteredRoutes covers the registration-only route
+// field for same physical LAN, linked physical LAN, and common virtual LAN.
+func TestListSharesReportsRegisteredRoutes(t *testing.T) {
+	fixture := seedListSharesVault(t)
+	if _, err := fixture.source.AddSite("办公室", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, network := range []models.Network{
+		{Name: "同网物理局域网", Type: models.NetworkPhysical, SiteName: "办公室"},
+		{Name: "互通起点局域网", Type: models.NetworkPhysical, SiteName: "办公室"},
+		{Name: "互通目标局域网", Type: models.NetworkPhysical, SiteName: "办公室"},
+		{Name: "共同虚拟局域网", Type: models.NetworkVirtual},
+	} {
+		if _, err := fixture.source.AddNetwork(network); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, membership := range []struct{ device, network, address string }{
+		{device: "NAS", network: "同网物理局域网", address: "192.0.2.30"},
+		{device: "NAS", network: "互通目标局域网", address: "198.51.100.30"},
+		{device: "NAS", network: "共同虚拟局域网", address: "100.64.0.30"},
+		{device: "同网服务器设备", network: "同网物理局域网", address: "192.0.2.20"},
+		{device: "互通服务器设备", network: "互通起点局域网", address: "203.0.113.20"},
+		{device: "虚拟网服务器设备", network: "共同虚拟局域网", address: "100.64.0.20"},
+	} {
+		if membership.device != "NAS" {
+			if _, err := fixture.source.AddDevice(membership.device, "", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := fixture.source.AddNetworkMembership(
+			membership.device, membership.network, membership.address,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := fixture.source.AddNetworkLink(
+		"互通起点局域网", "互通目标局域网", "共享存储测试互通", store.CLISource(),
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.source.MoveServerToDevice("linux-web", "同网服务器设备"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.source.MoveServerToDevice("windows-web", "互通服务器设备"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.source.MoveServerToDevice("windows-cmd", "虚拟网服务器设备"); err != nil {
+		t.Fatal(err)
+	}
+
+	server, tunnels, tasks, err := newServerWithProject(
+		t, fixture.source, fixture.profileID, "project-routes",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		tunnels.CloseAll()
+		tasks.CloseAll()
+	})
+	session := connectListSharesClient(t, server)
+	output, text, isError := callListShares(t, session, map[string]any{})
+	if isError {
+		t.Fatalf("list_shares 失败：%s", text)
+	}
+	if len(output.Shares) != 1 || len(output.Shares[0].Servers) != 3 {
+		t.Fatalf("共享存储列表结果不符：%+v", output.Shares)
+	}
+	routes := map[string]string{}
+	for _, server := range output.Shares[0].Servers {
+		routes[server.Name] = server.Route
+		if server.Route == "none" && len(server.RouteNotes) == 0 {
+			t.Fatalf("route none 必须带说明：%+v", server)
+		}
+	}
+	if routes["linux-web"] != "same-lan" ||
+		routes["windows-web"] != "linked-lan" ||
+		routes["windows-cmd"] != "virtual-lan" {
+		t.Fatalf("线路代号不符：%v", routes)
 	}
 }
 
@@ -276,7 +366,7 @@ func TestListSharesOldAuthoritySnapshotRefuses(t *testing.T) {
 	if !isError {
 		t.Fatalf("旧权威端快照应报错，实际返回：%+v", output)
 	}
-	want := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	want := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 	if text != want {
 		t.Fatalf("报错文本 = %q，期待 %q", text, want)
 	}
@@ -323,9 +413,9 @@ func TestListSharesSurvivesProfileSnapshotRoundTrip(t *testing.T) {
 		Version:    2,
 		ChangeNote: "扩大了可挂载范围",
 		Servers: []SharedStorageServerInfo{
-			{ServerID: fixture.linuxWebID, Name: "linux-web", MountPoint: "/mnt/sshmgr/datasets"},
-			{ServerID: fixture.windowsCmdID, Name: "windows-cmd", MountPoint: "Z:"},
-			{ServerID: fixture.windowsWebID, Name: "windows-web", MountPoint: "Z:"},
+			listSharesNoRouteServer(fixture.linuxWebID, "linux-web", "/mnt/sshmgr/datasets"),
+			listSharesNoRouteServer(fixture.windowsCmdID, "windows-cmd", "Z:"),
+			listSharesNoRouteServer(fixture.windowsWebID, "windows-web", "Z:"),
 		},
 	}}, output.Shares)
 	if strings.Contains(text, "scratch") || strings.Contains(text, "outsider") {
@@ -364,7 +454,7 @@ func TestListSharesServerFilterNarrowsToOneServer(t *testing.T) {
 		Version:    2,
 		ChangeNote: "扩大了可挂载范围",
 		Servers: []SharedStorageServerInfo{
-			{ServerID: fixture.windowsWebID, Name: "windows-web", MountPoint: "Z:"},
+			listSharesNoRouteServer(fixture.windowsWebID, "windows-web", "Z:"),
 		},
 	}}, output.Shares)
 

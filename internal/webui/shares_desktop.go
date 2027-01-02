@@ -21,7 +21,7 @@ type ShareDesktopDirectoryPath struct {
 }
 
 // ShareDesktopGuideView 是共享存储桌面手动添加引导的页面数据。这里只读
-// 拓扑与共享登记，不读取密码或密钥内容，也没有任何密码入口。
+// 机器地图与共享登记，不读取密码或密钥内容，也没有任何密码入口。
 type ShareDesktopGuideView struct {
 	Detail                *ShareRow
 	DeviceOptions         []ShareDesktopDeviceOption
@@ -48,7 +48,7 @@ func (h *handler) handleShareDesktopGuide(w http.ResponseWriter, r *http.Request
 	}
 	topology, err := h.cfg.Topology.Topology(h.requestClientInstance(r), TopologyProbeOriginSelf)
 	if err != nil {
-		h.renderError(w, r, http.StatusInternalServerError, "读取网络拓扑失败", "读取网络拓扑失败，请稍后重试。")
+		h.renderError(w, r, http.StatusInternalServerError, "读取机器地图失败", "读取机器地图失败，请稍后重试。")
 		return
 	}
 
@@ -73,6 +73,12 @@ func (h *handler) handleShareDesktopGuide(w http.ResponseWriter, r *http.Request
 		}
 		membershipsByDevice[membership.DeviceID] = append(membershipsByDevice[membership.DeviceID], model)
 	}
+	networkLinks := make([]*models.NetworkLink, 0, len(topology.Links))
+	for _, link := range topology.Links {
+		networkLinks = append(networkLinks, &models.NetworkLink{
+			FromNetworkID: link.FromNetworkID, ToNetworkID: link.ToNetworkID, Note: link.Note,
+		})
+	}
 	for _, device := range topology.Devices {
 		view.DeviceOptions = append(view.DeviceOptions, ShareDesktopDeviceOption{ID: device.ID, Name: device.Name})
 	}
@@ -89,7 +95,7 @@ func (h *handler) handleShareDesktopGuide(w http.ResponseWriter, r *http.Request
 			}
 		}
 		if !found {
-			view.Error = "选择的拓扑设备不存在，请重新选择。"
+			view.Error = "选择的机器不存在，请重新选择。"
 			h.renderShareDesktopGuide(w, r, http.StatusBadRequest, &view)
 			return
 		}
@@ -100,12 +106,12 @@ func (h *handler) handleShareDesktopGuide(w http.ResponseWriter, r *http.Request
 	providerMemberships := membershipsByDevice[providerDeviceID]
 	switch {
 	case view.SelectedDeviceID == "":
-		view.Plan.Reason = "请先选择这台电脑对应的拓扑设备；如果不能确定，可选择「这台电脑不在拓扑里」。"
+		view.Plan.Reason = "请先选择这台电脑在机器地图里的机器；如果不能确定，可选择「这台电脑不在机器地图里」。"
 	case !providerFound:
-		view.Plan.Reason = "共享存储网络硬盘不在网络拓扑里，无法推算地址。"
+		view.Plan.Reason = "共享存储网络硬盘不在机器地图里，无法推算地址。"
 	default:
 		view.Plan = shareaddress.PlanDesktopAddresses(
-			providerMemberships, desktopMemberships, !view.DesktopNotInTopology,
+			providerMemberships, desktopMemberships, networkLinks, !view.DesktopNotInTopology,
 		)
 	}
 	if view.Plan.RecommendedAddress != nil {

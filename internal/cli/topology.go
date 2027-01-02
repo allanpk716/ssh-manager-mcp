@@ -46,7 +46,7 @@ func refuseWhenClientCacheAuthorityTooOld(s *store.Store) error {
 func requireTopologyVault() (*store.Store, error) {
 	return requireOwnerVaultForCommand(
 		errTopologyNeedVault,
-		errors.New("本机是缓存客户端：网络拓扑在权威端维护——请在权威端执行这条命令"),
+		errors.New("本机是缓存客户端：机器地图在权威端维护——请在权威端执行这条命令"),
 	)
 }
 
@@ -104,7 +104,7 @@ func loadTopologyClientSnapshot(instance string) (*store.Snapshot, error) {
 	}
 	snapshot, err := clientops.LoadCacheSnapshotFor("")
 	if err != nil {
-		return nil, fmt.Errorf("本机客户端缓存不可读：请先执行 cache pull，再查看网络拓扑（%w）", err)
+		return nil, fmt.Errorf("本机客户端缓存不可读：请先执行 cache pull，再查看机器地图（%w）", err)
 	}
 	return snapshot, nil
 }
@@ -285,8 +285,126 @@ func sitesListCmd() *cobra.Command {
 
 func newNetworksCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "networks", Short: "Manage topology networks"}
-	cmd.AddCommand(networksAddCmd(), networksEditCmd(), networksRmCmd(), networksListCmd())
+	cmd.AddCommand(
+		networksAddCmd(), networksEditCmd(), networksRmCmd(), networksListCmd(), networksLinkCmd(),
+		networksDetectCmd(),
+	)
 	return cmd
+}
+
+func networksLinkCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "link", Short: "Manage directed links between registered networks"}
+	cmd.AddCommand(networksLinkAddCmd(), networksLinkListCmd(), networksLinkRmCmd())
+	return cmd
+}
+
+func networksLinkAddCmd() *cobra.Command {
+	var from, to, note string
+	var both bool
+	c := &cobra.Command{
+		Use:   "add --from <网络> --to <网络> [--both] [--note 文本]",
+		Args:  cobra.NoArgs,
+		Short: "Register that machines in one network can directly reach a physical network",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := requireTopologyVault()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			inputs := []store.NetworkLinkInput{{From: from, To: to, Note: note}}
+			if both {
+				inputs = append(inputs, store.NetworkLinkInput{From: to, To: from, Note: note})
+			}
+			links, err := s.AddNetworkLinks(inputs, store.WriteSource{})
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			for _, link := range links {
+				fmt.Fprintf(out, "已登记互通的局域网 %s → %s\n", link.FromNetworkName, link.ToNetworkName)
+			}
+			return nil
+		},
+	}
+	c.Flags().StringVar(&from, "from", "", "起点网络名；这个网络里的机器可以直接连到目标网络")
+	c.Flags().StringVar(&to, "to", "", "目标网络名；必须是物理局域网")
+	c.Flags().BoolVar(&both, "both", false, "同时登记两个方向")
+	c.Flags().StringVar(&note, "note", "", "备注")
+	_ = c.MarkFlagRequired("from")
+	_ = c.MarkFlagRequired("to")
+	return c
+}
+
+func networksLinkListCmd() *cobra.Command {
+	var instance string
+	c := &cobra.Command{
+		Use:   "ls [--instance <name>]",
+		Args:  cobra.NoArgs,
+		Short: "List directed links between registered networks",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, closeStore, err := openTopologyViewStore(instance)
+			if err != nil {
+				return err
+			}
+			defer closeStore()
+			if err := refuseWhenClientCacheAuthorityTooOld(s); err != nil {
+				return err
+			}
+			links, err := s.ListNetworkLinks()
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			if len(links) == 0 {
+				fmt.Fprintln(out, "没有互通的局域网登记")
+				return nil
+			}
+			for _, link := range links {
+				fmt.Fprintf(out, "互通的局域网 %s → %s\n", link.FromNetworkName, link.ToNetworkName)
+				if link.Note != "" {
+					fmt.Fprintf(out, "  备注：%s\n", link.Note)
+				}
+			}
+			return nil
+		},
+	}
+	c.Flags().StringVar(&instance, "instance", "", topologyInstanceFlagHelp)
+	return c
+}
+
+func networksLinkRmCmd() *cobra.Command {
+	var from, to string
+	var both bool
+	c := &cobra.Command{
+		Use:   "rm --from <网络> --to <网络> [--both]",
+		Args:  cobra.NoArgs,
+		Short: "Remove directed links between registered networks",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := requireTopologyVault()
+			if err != nil {
+				return err
+			}
+			defer s.Close()
+			inputs := []store.NetworkLinkInput{{From: from, To: to}}
+			if both {
+				inputs = append(inputs, store.NetworkLinkInput{From: to, To: from})
+			}
+			if err := s.RemoveNetworkLinks(inputs, store.WriteSource{}); err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			for _, input := range inputs {
+				fmt.Fprintf(out, "已删除互通的局域网 %s → %s\n", strings.TrimSpace(input.From), strings.TrimSpace(input.To))
+			}
+			return nil
+		},
+	}
+	c.Flags().StringVar(&from, "from", "", "要删除的起点网络名")
+	c.Flags().StringVar(&to, "to", "", "要删除的目标网络名")
+	c.Flags().BoolVar(&both, "both", false, "同时删除两个方向")
+	_ = c.MarkFlagRequired("from")
+	_ = c.MarkFlagRequired("to")
+	return c
 }
 
 func networksAddCmd() *cobra.Command {
