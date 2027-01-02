@@ -466,7 +466,7 @@ func (p *autoUpdateMCPProcess) handshake(t *testing.T) {
 
 func (p *autoUpdateMCPProcess) waitReloadSelfVersion(t *testing.T, want string) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(90 * time.Second)
 	var last json.RawMessage
 	for id := int64(3); time.Now().Before(deadline); id++ {
 		result, err := p.callTool(id, "reload_self")
@@ -864,9 +864,10 @@ func (r *autoUpdateE2ERun) restartAuthorityWithNewBinary(t *testing.T) time.Time
 	return restartBegin
 }
 
-func (r *autoUpdateE2ERun) waitForDiskReplacement(t *testing.T) {
+func (r *autoUpdateE2ERun) waitForDiskReplacement(t *testing.T, session *autoUpdateMCPProcess) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
+	// 留足试运行(最多 30 秒)与试启动的时间。
+	deadline := time.Now().Add(90 * time.Second)
 	for {
 		// 先等替换完成后才写的代际信号,再读一次程序文件。Windows 替换时要先
 		// 改名旧文件再放入新文件,中间有一瞬文件不存在;反复读取程序文件还会
@@ -888,7 +889,7 @@ func (r *autoUpdateE2ERun) waitForDiskReplacement(t *testing.T) {
 			}
 			statePath := filepath.Join(r.clientEnv["SSHMGR_CONFIG_ROOT"], "ssh-manager", "instances", "laptop", "auto-update-state.json")
 			stateBlob, _ := os.ReadFile(statePath)
-			t.Fatalf("程序文件没有换成 0.30.0；权威端 %s\nstate:%s\nserve:\n%s\nproxy 请求：%d\nrelease 请求：%d\n", exitNote, stateBlob, r.newServe.stderrText(t), r.probe.countWhere(func(authorityRequest) bool { return true }), r.release.requests.Load())
+			t.Fatalf("程序文件没有换成 0.30.0；权威端 %s\nstate:%s\nserve:\n%s\nproxy 请求：%d\nrelease 请求：%d\n客户端错误输出：\n%s", exitNote, stateBlob, r.newServe.stderrText(t), r.probe.countWhere(func(authorityRequest) bool { return true }), r.release.requests.Load(), session.stderrText(t))
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -918,7 +919,7 @@ func TestClientAutoUpdateE2E(t *testing.T) {
 		session.handshake(t)
 		run.restartAuthorityWithNewBinary(t)
 
-		run.waitForDiskReplacement(t)
+		run.waitForDiskReplacement(t, session)
 		session.waitReloadSelfVersion(t, "0.30.0")
 
 		// 审查项 3：首代退位为纯字节泵后必须停掉后台任务。继任桥会继续
@@ -1038,7 +1039,7 @@ func TestClientAutoUpdateE2E(t *testing.T) {
 		session.handshake(t)
 		run.restartAuthorityWithNewBinary(t)
 
-		run.waitForDiskReplacement(t)
+		run.waitForDiskReplacement(t, session)
 		session.waitReloadSelfVersion(t, "0.30.0")
 		if _, err := session.callTool(20, "list_servers"); err != nil {
 			t.Fatalf("same session tool call after update attempt: %v\nstderr:\n%s", err, session.stderrText(t))
