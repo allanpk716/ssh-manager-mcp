@@ -1199,12 +1199,13 @@ func TestQueryTopologyLinkedNetworkGroupsAndPairRoutes(t *testing.T) {
 
 func TestQueryTopologyUnreadableProbeResultsReturnsRegistrations(t *testing.T) {
 	fixture := newQueryTopologyFixture(t)
-	notDirectory := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(notDirectory, []byte("x"), 0o600); err != nil {
+	// 记录文件的位置放一个同名目录：各操作系统上都能打开却读不出内容。
+	cacheDirectory := t.TempDir()
+	if err := os.Mkdir(filepath.Join(cacheDirectory, "probe-results.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("SSHMGR_MCP_INSTANCE", "agent")
-	t.Setenv("SSHMGR_CACHE_DIR", notDirectory)
+	t.Setenv("SSHMGR_CACHE_DIR", cacheDirectory)
 
 	text, isError := fixture.callQuery(t, map[string]any{"from": "self"})
 	if isError {
