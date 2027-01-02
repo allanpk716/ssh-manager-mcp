@@ -14,6 +14,7 @@ func TestAuthorityClientListShowsInstancesAndPairingCard(t *testing.T) {
 		ID: "client-1", Name: "笔记本", ProfileName: "运维", ServerCount: 2,
 		LastPullAt:    time.Date(2026, 11, 18, 10, 0, 0, 0, time.Local),
 		ClientVersion: "v0.22.0", RecommendedVersion: "v0.23.0", MachineName: "工作站", Paired: true,
+		UpdateStatus: "no_permission",
 	}}
 	handler, _ := newAuthorityForPairingTest(t, store)
 	cookie := authoritySuccessfulLogin(t, handler, "192.0.2.50:7879", "correct-password")
@@ -27,6 +28,7 @@ func TestAuthorityClientListShowsInstancesAndPairingCard(t *testing.T) {
 		"<h1>电脑</h1>", "已经加入这台中心机的电脑。每台电脑只能用你勾选的服务器。",
 		"让一台电脑加入", "笔记本", "能用 2 台服务器", "天前", "版本 v0.22.0",
 		"超过 1 天没更新", "有新版本", "3 台电脑想加入，等你批准", `href="/ui/clients/pairing"`,
+		"自动升级失败：没有写入程序目录的权限，请在那台电脑用管理员身份运行 sshmgr update",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("电脑列表应包含 %q：\n%s", want, body)
@@ -39,6 +41,17 @@ func TestAuthorityClientListShowsInstancesAndPairingCard(t *testing.T) {
 	}
 	if strings.Contains(body, "上次更新 ") || strings.Contains(body, `class="assistant-kicker"`) {
 		t.Fatalf("电脑列表不应重复小标题或「上次更新」前缀：\n%s", body)
+	}
+}
+
+func TestClientAutoUpdateStatusTextHidesReachedTarget(t *testing.T) {
+	client := ClientSummary{ClientVersion: "v0.22.0", RecommendedVersion: "v0.22.0", UpdateStatus: "replace_failed"}
+	if client.AutoUpdateStatusText() != "" {
+		t.Fatalf("reached target must hide stale failure, got %q", client.AutoUpdateStatusText())
+	}
+	client.RecommendedVersion = "v0.23.0"
+	if !strings.Contains(client.AutoUpdateStatusText(), "替换程序失败") {
+		t.Fatalf("failure text = %q", client.AutoUpdateStatusText())
 	}
 }
 

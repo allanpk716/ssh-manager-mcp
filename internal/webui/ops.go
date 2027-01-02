@@ -45,9 +45,10 @@ type OpsAuditRow struct {
 
 // 审计来源的存储取值固定不变；显示名与过滤校验共用这一份映射。
 const (
-	opsAuditSourceCLI   = "cli"
-	opsAuditSourceWebUI = "web_ui"
-	opsAuditSourceAgent = "agent"
+	opsAuditSourceCLI        = "cli"
+	opsAuditSourceWebUI      = "web_ui"
+	opsAuditSourceAgent      = "agent"
+	opsAuditSourceAutoUpdate = "auto_update"
 )
 
 var opsAuditSources = []struct {
@@ -57,6 +58,7 @@ var opsAuditSources = []struct {
 	{Value: opsAuditSourceCLI, Label: "命令行"},
 	{Value: opsAuditSourceWebUI, Label: "Web UI"},
 	{Value: opsAuditSourceAgent, Label: "AI 助手"},
+	{Value: opsAuditSourceAutoUpdate, Label: "客户端自动升级"},
 }
 
 // ProjectDisplay 返回项目显示名；没有项目时显示管理页面动作。
@@ -85,6 +87,8 @@ func (r OpsAuditRow) ActorDisplay() string {
 		return "你在网页"
 	case opsAuditSourceCLI:
 		return "命令行"
+	case opsAuditSourceAutoUpdate:
+		return "客户端自动升级"
 	default:
 		if r.ProjectName != "" || r.ProjectID != "" {
 			return r.ProjectDisplay()
@@ -720,7 +724,7 @@ func parseOpsAuditFilter(values url.Values, now time.Time) (OpsAuditFilterView, 
 }
 
 var (
-	errOpsAuditSource = errOpsAuditInput("来源只能选择命令行、Web UI 或 AI 助手。")
+	errOpsAuditSource = errOpsAuditInput("来源只能选择命令行、Web UI、AI 助手或客户端自动升级。")
 	errOpsAuditRecent = errOpsAuditInput("最近范围只能选择今天、7 天、30 天或全部。")
 	errOpsAuditView   = errOpsAuditInput("看什么只能选择页面提供的选项。")
 	errOpsAuditBefore = errOpsAuditInput("翻页编号必须是正整数。")

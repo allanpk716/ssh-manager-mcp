@@ -23,6 +23,9 @@ type Snapshot struct {
 	// RecommendedVersion 是导出这份快照的二进制版本。多机客户端用它比较
 	// 自己是否落后；旧快照与旧客户端分别解码、忽略该字段。
 	RecommendedVersion string `json:"recommended_version"`
+	// ClientAutoUpdate 表示权威端是否允许这台电脑自动升级。只有绑定 profile
+	// 的客户端快照会写 true；旧权威端缺少该字段时客户端不自动升级。
+	ClientAutoUpdate bool `json:"client_auto_update,omitempty"`
 	// Settings 是设置存储里的非机密偏好值。owner 的全量导出与加密备份携带；
 	// profile 裁剪的客户端快照不携带。旧快照没有该段时解码为 nil，导入时保
 	// 留目标库的设置现状。
@@ -849,6 +852,13 @@ func (s *Store) ExportSnapshotForProfile(profileID string, clientDeclaredVersion
 	}
 
 	snap := &Snapshot{Version: 1, SnapshotRevision: revision, RecommendedVersion: buildinfo.Version}
+	enabled, err := s.ClientAutoUpdateEnabled()
+	if err != nil {
+		return nil, err
+	}
+	if enabled {
+		snap.ClientAutoUpdate = true
+	}
 
 	// profile row
 	rp, err := s.db.Query(`SELECT id,name,created_at,updated_at FROM profiles WHERE id=?`, profileID)

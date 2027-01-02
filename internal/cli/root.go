@@ -9,7 +9,6 @@ import (
 
 	"ssh-manager-mcp/internal/buildinfo"
 	"ssh-manager-mcp/internal/sshbroker"
-	"ssh-manager-mcp/internal/updater"
 
 	"github.com/spf13/cobra"
 )
@@ -147,10 +146,7 @@ func writeClientVersionHint(cmd *cobra.Command) {
 	if err != nil || !state.IsClient || state.Snapshot == nil {
 		return
 	}
-	snap := state.Snapshot
-	if hint := updater.VersionMismatchHint(
-		buildinfo.Version, snap.RecommendedVersion, state.AuthorityTooOld(),
-	); hint != "" {
+	if hint := clientVersionHint(state, instance); hint != "" {
 		fmt.Fprintf(cmd.ErrOrStderr(), "%s\n", hint)
 	}
 }

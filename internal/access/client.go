@@ -23,9 +23,11 @@ type ClientSummary struct {
 	ClientVersion string
 	// RecommendedVersion 与权威端快照携带的推荐版本一致。
 	RecommendedVersion string
-	MachineName        string
-	Paired             bool
-	Revoked            bool
+	// UpdateStatus 是客户端自动升级的固定枚举状态；空值表示没有失败。
+	UpdateStatus string
+	MachineName  string
+	Paired       bool
+	Revoked      bool
 }
 
 type ClientMachine struct {
@@ -131,6 +133,7 @@ func (m *Manager) ListClients() ([]ClientSummary, error) {
 			ProfileName: profileNames[token.ProfileID], ServerCount: serverCounts[token.ProfileID],
 			LastPullAt: token.LastPullAt, ClientVersion: token.ClientVersion,
 			RecommendedVersion: buildinfo.Version,
+			UpdateStatus:       token.UpdateStatus,
 			MachineName:        machines[token.ID],
 			Paired:             paired[clientPairProjectName(token.Name)], Revoked: token.Status == models.CacheTokenRevoked,
 		})
@@ -417,8 +420,9 @@ func (m *Manager) clientSummaries(tokens []*models.CacheToken) ([]ClientSummary,
 			ID: token.ID, Name: token.Name, ProfileName: profileNames[token.ProfileID],
 			ServerCount: serverCounts[token.ProfileID], LastPullAt: token.LastPullAt,
 			ClientVersion: token.ClientVersion, RecommendedVersion: buildinfo.Version,
-			MachineName: machines[token.ID],
-			Paired:      paired[clientPairProjectName(token.Name)], Revoked: token.Status == models.CacheTokenRevoked,
+			UpdateStatus: token.UpdateStatus,
+			MachineName:  machines[token.ID],
+			Paired:       paired[clientPairProjectName(token.Name)], Revoked: token.Status == models.CacheTokenRevoked,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

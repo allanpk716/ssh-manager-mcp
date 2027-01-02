@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"ssh-manager-mcp/internal/buildinfo"
 	"ssh-manager-mcp/internal/updater"
@@ -43,6 +44,8 @@ type UpdateDependencies struct {
 	StagedVersionCheck func(string, string) (string, error)
 	ReplaceBinary      func(string, string) error
 	WriteSignal        func(string, string) (updater.GenerationSignal, error)
+	// ProgramLock 获取以程序文件为单位的操作系统级升级锁。
+	ProgramLock func(string) (*updater.ProgramUpdateLock, error)
 }
 
 // UpdateStatus 是升级页与检查命令共用的版本状态。
@@ -114,6 +117,9 @@ func NewUpdateService(deps UpdateDependencies) *UpdateService {
 	}
 	if deps.WriteSignal == nil {
 		deps.WriteSignal = updater.WriteGenerationSignal
+	}
+	if deps.ProgramLock == nil {
+		deps.ProgramLock = updater.AcquireProgramUpdateLock
 	}
 	return &UpdateService{deps: deps}
 }
@@ -219,6 +225,7 @@ const (
 	UpdateStepDownload UpdateStep = "download"
 	UpdateStepVerify   UpdateStep = "verify"
 	UpdateStepStaged   UpdateStep = "staged"
+	UpdateStepSelfTest UpdateStep = "self_test"
 	UpdateStepReplace  UpdateStep = "replace"
 )
 
@@ -233,6 +240,8 @@ func (s UpdateStep) Text() string {
 		return "校验"
 	case UpdateStepStaged:
 		return "试运行"
+	case UpdateStepSelfTest:
+		return "桥自检"
 	case UpdateStepReplace:
 		return "替换"
 	default:
@@ -312,7 +321,6 @@ func (s *UpdateService) Apply(ctx context.Context, req UpdateApplyRequest) (Upda
 	if s.downloadPause != nil {
 		s.downloadPause()
 	}
-
 	report := func(step UpdateStep) {
 		if req.Progress != nil {
 			req.Progress(step)
@@ -326,6 +334,17 @@ func (s *UpdateService) Apply(ctx context.Context, req UpdateApplyRequest) (Upda
 		return UpdateApplyResult{OldVersion: status.CurrentVersion, NewVersion: status.TargetVersion},
 			&UpdateError{Step: step, Err: err}
 	}
+	self, err := s.deps.SelfPath()
+	if err != nil {
+		return fail(UpdateStepCheck, err, UpdateStatus{CurrentVersion: s.deps.CurrentVersion()})
+	}
+	programLock, err := s.deps.ProgramLock(self)
+	if err != nil {
+		return UpdateApplyResult{}, err
+	}
+	defer programLock.Unlock()
+	// 拿到锁后先清理本程序残留的陈旧临时目录（与 Run 的规则一致）。
+	updater.CleanStaleUpdateTempDirs(self, time.Now())
 
 	report(UpdateStepCheck)
 	status, err := s.Check(ctx, req.Instance)
@@ -335,11 +354,6 @@ func (s *UpdateService) Apply(ctx context.Context, req UpdateApplyRequest) (Upda
 	if !status.CanUpgrade {
 		return fail(UpdateStepCheck, errors.New(status.Reason), status)
 	}
-	self, err := s.deps.SelfPath()
-	if err != nil {
-		return fail(UpdateStepCheck, err, status)
-	}
-
 	tmpdir, err := os.MkdirTemp(filepath.Dir(self), ".sshmgr-update-tmp-*")
 	if err != nil {
 		return fail(UpdateStepDownload, fmt.Errorf("在二进制同目录创建临时目录：%w", err), status)
@@ -376,6 +390,9 @@ func (s *UpdateService) Apply(ctx context.Context, req UpdateApplyRequest) (Upda
 	}
 
 	report(UpdateStepReplace)
+	if err := ctx.Err(); err != nil {
+		return UpdateApplyResult{OldVersion: status.CurrentVersion, NewVersion: status.TargetVersion}, err
+	}
 	replaceErr := s.deps.ReplaceBinary(staged, self)
 	result := UpdateApplyResult{
 		OldVersion: status.CurrentVersion, NewVersion: status.TargetVersion, BinaryPath: self,

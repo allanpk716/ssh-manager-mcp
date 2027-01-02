@@ -52,8 +52,8 @@ sshmgr update --file <包> [--sha256 <hex> | --no-verify]   # 本地包模式（
 - **信任链**：强制 https（仅环回字面量例外）+ 重定向**每一跳**宿主白名单 + 同 release `checksums.txt` SHA256 比对——校验不过即中止，目标文件零触碰；解压只落地根条目精确名 `sshmgr`（Windows `sshmgr.exe`），zip slip 不可能。
 - **事务性替换**：临时目录建在 exe 同目录（同卷原子 rename）；替换点之前的任何失败 = 零变更；Windows 走 `.old` 代际名 + 崩溃窗口启动自愈；exe 目录不可写（如 `/usr/local/bin`）→ 明确报错提示提权，**update 自身永不自动提权**。
 - **服务重启**：serve 机替换成功后询问重启（LocalSystem 服务非提升会话 `Restart()` 必 Access denied——NUC10 常态，不算更新失败；失败打印手工命令 + 专用退出码「替换成功/重启待手工」，成功后健康回探）。**重启将断开活动隧道、作废进行中的配对请求**。client 机未装服务：v0.20.0 起运行中的桥空闲时**自动热升级**（约 30 秒内，机制见 [agent-access.md](./agent-access.md) 桥热升级节与 [ADR 0006](./adr/0006-bridge-hot-upgrade-self-demote-pump.md)）；尚在 ≤v0.19 旧版本上的在飞会话仍需下次 agent 会话或 `/mcp` 重连上车（一次性引导）。
-- **升级次序铁律不因 update 改变**：多机拓扑仍「先迁 client 后升 serve」；无后台自动检查/自动更新，升级时点由 owner 手动拍板。
-- 并发跑两个 update 无锁保护——**不要并发**。
+- **升级次序铁律不因 update 改变**：多机拓扑仍「先迁 client 后升 serve」。v0.30.0 起，客户端自动升级只解决「中心机已升级、客户端也已经是 v0.30.0」之后的逐台手动操作；开关与边界见 [ADR 0027](./adr/0027-client-auto-update.md)。
+- 并发跑两个 update 由程序文件级操作系统锁保护；自动升级拿不到锁时跳过，手动升级会提示稍后再试。
 
 > **发版后 checklist（资产名防漂移）**：每发一版先跑 `sshmgr update --check`，确认「资产」行与 `sshmgr_{ver}_{os}_{arch}.{zip|tar.gz}` 对齐且能命中——改 `.goreleaser.yml` 的 `name_template`/`checksum` 名而不同步 update 的资产名计算，会让 update 全量 404（spec §8）。
 

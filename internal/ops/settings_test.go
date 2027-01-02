@@ -54,8 +54,8 @@ func TestListSettingsBuildsKnownTableAndReadsRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(settings) != 9 {
-		t.Fatalf("已知设置项数量 = %d，应为 9：%+v", len(settings), settings)
+	if len(settings) != 10 {
+		t.Fatalf("已知设置项数量 = %d，应为 10：%+v", len(settings), settings)
 	}
 	byKey := make(map[string]Setting, len(settings))
 	for _, setting := range settings {
@@ -72,6 +72,11 @@ func TestListSettingsBuildsKnownTableAndReadsRole(t *testing.T) {
 	if discovery.CurrentValue != "true" || discovery.StoredValue != "false" ||
 		discovery.Source != SettingSourceFlag || !discovery.Overridden {
 		t.Fatalf("发现开关应显示启动旗标覆盖：%+v", discovery)
+	}
+	autoUpdate := byKey[store.ClientAutoUpdateSettingKey]
+	if autoUpdate.CurrentValue != "true" || autoUpdate.DefaultValue != "true" ||
+		autoUpdate.Effect != "约 5 分钟内生效" {
+		t.Fatalf("客户端自动升级设置不符：%+v", autoUpdate)
 	}
 	metadata := byKey["serve.metadata_edit"]
 	if metadata.CurrentValue != "false" || metadata.Source != SettingSourceEnvironment ||
@@ -118,6 +123,75 @@ func TestListSettingsBuildsKnownTableAndReadsRole(t *testing.T) {
 	}
 	if role.Role != roles.RoleStandalone || !role.SetupComplete || role.Path == "" {
 		t.Fatalf("本机角色文件内容不符：%+v", role)
+	}
+}
+
+func TestClientAutoUpdateSettingChangeBumpsSnapshotRevision(t *testing.T) {
+	st, _ := newSettingsTestStore(t)
+	manager := New(st)
+	before, err := st.SnapshotRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.SetSetting(store.ClientAutoUpdateSettingKey, "false", CLISource()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := st.SnapshotRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before+1 {
+		t.Fatalf("revision after setting change = %d, want %d", after, before+1)
+	}
+	if err := manager.SetSetting(store.ClientAutoUpdateSettingKey, "false", CLISource()); err != nil {
+		t.Fatal(err)
+	}
+	same, err := st.SnapshotRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same != after {
+		t.Fatalf("writing the same setting must not change revision: %d, want %d", same, after)
+	}
+	if err := manager.UnsetSetting(store.ClientAutoUpdateSettingKey, CLISource()); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := st.SnapshotRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored != after+1 {
+		t.Fatalf("revision after restoring default = %d, want %d", restored, after+1)
+	}
+}
+
+func TestUnsetClientAutoUpdateStoredTrueKeepsSnapshotRevision(t *testing.T) {
+	st, _ := newSettingsTestStore(t)
+	manager := New(st)
+	if err := manager.SetSetting(store.ClientAutoUpdateSettingKey, "true", CLISource()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := st.SnapshotRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.UnsetSetting(store.ClientAutoUpdateSettingKey, CLISource()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := st.SnapshotRevision()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("removing an explicit true must not change the snapshot revision: got %d want %d", after, before)
+	}
+	value, present, err := st.GetSetting(store.ClientAutoUpdateSettingKey)
+	if err != nil || present {
+		t.Fatalf("the setting key must be deleted, value=%q present=%v err=%v", value, present, err)
+	}
+	enabled, err := st.ClientAutoUpdateEnabled()
+	if err != nil || !enabled {
+		t.Fatalf("the default must stay enabled after unset, enabled=%v err=%v", enabled, err)
 	}
 }
 

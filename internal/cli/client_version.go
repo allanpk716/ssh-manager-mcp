@@ -22,6 +22,9 @@ var errAmbiguousClientCacheInstance = errors.New("无法确定唯一实例，请
 // clientVersionState 表示一次客户端版本读取结果。IsClient 为 false 时没有
 // 推荐版本可读；Snapshot 为 nil 时表示客户端缓存不可读。
 type clientVersionState struct {
+	// Instance 是实际读到的缓存实例名；调用方未显式指定但唯一命名实例可推断时，
+	// 这里保存推断结果，供自动升级状态文件使用。
+	Instance string
 	IsClient bool
 	Snapshot *store.Snapshot
 }
@@ -51,7 +54,7 @@ func readClientVersionState(instance string, errw io.Writer) (clientVersionState
 	if err != nil {
 		return clientVersionState{IsClient: true}, err
 	}
-	return clientVersionState{IsClient: true, Snapshot: snap}, nil
+	return clientVersionState{Instance: instance, IsClient: true, Snapshot: snap}, nil
 }
 
 // resolveClientRole 只判定本机是否为客户端；判定失败时按非客户端处理。

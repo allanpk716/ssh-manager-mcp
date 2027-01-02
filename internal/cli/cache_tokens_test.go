@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"ssh-manager-mcp/internal/buildinfo"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/testschema"
 )
@@ -362,6 +363,9 @@ func TestCacheTokensBind(t *testing.T) {
 // TestCacheTokensLsShowsClientVersion：旧设备码表自动加「客户端版本」列；
 // 展示文字按功能起始支持版本推算缺失功能。
 func TestCacheTokensLsShowsClientVersion(t *testing.T) {
+	savedVersion := buildinfo.Version
+	buildinfo.Version = "v0.23.0"
+	t.Cleanup(func() { buildinfo.Version = savedVersion })
 	dir := t.TempDir()
 	mk, _ := store.GenerateMasterKey()
 	storePath := filepath.Join(dir, "test.db")
@@ -407,6 +411,9 @@ func TestCacheTokensLsShowsClientVersion(t *testing.T) {
 	if _, err := db.Exec(`UPDATE cache_tokens SET client_version='v0.21.1' WHERE id='ct-new'`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(`UPDATE cache_tokens SET client_update_status='no_permission' WHERE id='ct-current'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := db.Exec(`INSERT INTO cache_tokens (id,name,token_hash,token_salt,token_prefix,status,profile_id,client_version,last_pull_at,created_at,updated_at)
 		VALUES ('ct-current','laptop-current',x'00',x'00','currXXX','active','p1','v0.22.0',1000,1,1)`); err != nil {
 		t.Fatal(err)
@@ -417,6 +424,9 @@ func TestCacheTokensLsShowsClientVersion(t *testing.T) {
 	}
 	if _, err := db.Exec(`INSERT INTO cache_tokens (id,name,token_hash,token_salt,token_prefix,status,profile_id,client_version,last_pull_at,created_at,updated_at)
 		VALUES ('ct-dev','laptop-dev',x'00',x'00','devrXXXX','active','p1','dev',1000,1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE cache_tokens SET client_update_status='no_permission' WHERE id='ct-current'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -436,6 +446,7 @@ func TestCacheTokensLsShowsClientVersion(t *testing.T) {
 		"client_version=v0.21.1（旧版客户端:不支持机密项、机器地图、共享存储）",
 		"laptop-current",
 		"client_version=v0.22.0",
+		"自动升级失败：没有写入程序目录的权限，请在那台电脑用管理员身份运行 sshmgr update",
 		"laptop-rc",
 		"client_version=v0.22.0-rc5",
 		"laptop-dev",

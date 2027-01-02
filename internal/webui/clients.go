@@ -98,6 +98,20 @@ func (d ClientDetail) VersionDisplay() string {
 	return d.ClientVersion + "（最新）"
 }
 
+// AutoUpdateStatusText returns a readable automatic-update failure. Stale
+// failures disappear once the reported client version has reached the
+// recommended version.
+func (s ClientSummary) AutoUpdateStatusText() string {
+	if s.UpdateStatus == "" || !clientUpgradeAvailable(s) {
+		return ""
+	}
+	text := updater.ClientAutoUpdateStatusText(s.UpdateStatus)
+	if text == "" {
+		return ""
+	}
+	return "自动升级失败：" + text
+}
+
 // RelativeUpdateText 返回电脑上次更新时间的人话写法；从未更新时说明这台
 // 电脑还没有回来取过资料。
 func (s ClientSummary) RelativeUpdateText() string {

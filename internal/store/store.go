@@ -458,6 +458,10 @@ func migrate(db *sql.DB) error {
 	if err := addColumnIfMissing(db, "cache_tokens", "client_version", "TEXT NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
+	// 客户端自动升级状态只允许固定枚举。旧库加列后空值表示没有失败。
+	if err := addColumnIfMissing(db, "cache_tokens", "client_update_status", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
 	// 票 #161：机密项增加可选环境变量名。原始大小写与用于大小写不敏感
 	// 唯一约束的比较值分开保存；空值表示不注入。
 	if err := addColumnIfMissing(db, "secrets", "env_name", "TEXT NOT NULL DEFAULT ''"); err != nil {
@@ -1193,6 +1197,7 @@ CREATE TABLE IF NOT EXISTS cache_tokens (
   status TEXT NOT NULL DEFAULT 'active',
   profile_id TEXT REFERENCES profiles(id),
   client_version TEXT NOT NULL DEFAULT '',
+  client_update_status TEXT NOT NULL DEFAULT '',
   last_pull_at INTEGER,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -1369,6 +1374,11 @@ CREATE TABLE IF NOT EXISTS settings (
   value      TEXT NOT NULL,
   updated_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS serve_runtime (
+  singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+  last_program_version TEXT NOT NULL DEFAULT ''
+);
+INSERT OR IGNORE INTO serve_runtime(singleton, last_program_version) VALUES (1, '');
 CREATE TABLE IF NOT EXISTS policy_rules (
   id            TEXT PRIMARY KEY,
   shells        TEXT NOT NULL DEFAULT '[]',

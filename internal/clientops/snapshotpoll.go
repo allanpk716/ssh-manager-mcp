@@ -46,7 +46,10 @@ type SnapshotPollerConfig struct {
 	SoftwareInventoryCollect func()
 	// RevisionSyncer 是读工具调用前同步检查与后台轮询共用的修订号同步器。
 	// 为空时保留本文件原有的直接查询与拉取路径，测试可以继续独立构造。
-	RevisionSyncer *SnapshotRevisionSyncer
+	RevisionSyncer snapshotRevisionSyncer
+	// AutoUpdate 在每轮成功与权威端核对之后触发。核对失败的轮次绝不调用，
+	// 让权威端的开关能可靠挡住升级。
+	AutoUpdate func()
 }
 
 type snapshotPoller struct {
@@ -61,6 +64,10 @@ type snapshotPoller struct {
 	// missingCredLogged 避免缺少拉取凭据时每轮刷一条相同的日志(凭据可能
 	// 之后由别的进程写入,循环继续等待)。只在循环 goroutine 里读写。
 	missingCredLogged bool
+}
+
+type snapshotRevisionSyncer interface {
+	syncForPoll(context.Context, mcpserver.CacheRefresher) error
 }
 
 // StartSnapshotPoller 启动可停止的后台轮询循环,返回停止函数;停止函数会等
@@ -86,6 +93,9 @@ func (p *snapshotPoller) logf(format string, args ...any) {
 func (p *snapshotPoller) stop() {
 	p.once.Do(func() { close(p.stopC) })
 	p.wg.Wait()
+	// 循环 goroutine 结束后不会再启动新的采集；这里等正在执行的一份离开，
+	// 停止函数返回时“采集也已停止”成立。
+	p.collectWG.Wait()
 }
 
 // loop 启动后先立即执行一轮(桥刚拉过缓存,这一轮通常只是确认修订号相同),
@@ -120,6 +130,13 @@ func (p *snapshotPoller) startSoftwareInventoryCollect() {
 		defer p.collectRunning.Store(false)
 		p.cfg.SoftwareInventoryCollect()
 	}()
+}
+
+func (p *snapshotPoller) triggerAutoUpdate() {
+	if p.cfg.AutoUpdate == nil {
+		return
+	}
+	p.cfg.AutoUpdate()
 }
 
 // round 执行一轮轮询,返回是否继续。所有失败都只写日志:权威端不可达时继续
@@ -161,6 +178,7 @@ func (p *snapshotPoller) round() bool {
 				return true
 			}
 		}
+		p.triggerAutoUpdate()
 		return true
 	}
 
@@ -180,6 +198,7 @@ func (p *snapshotPoller) round() bool {
 	}
 	if err == nil {
 		if remoteRevision == p.cfg.Refresher.CurrentRevision() {
+			p.triggerAutoUpdate()
 			return true
 		}
 
@@ -187,6 +206,7 @@ func (p *snapshotPoller) round() bool {
 		// 或更新的修订号——已达到就直接热加载,不再下载。
 		if cacheRevision, present, rerr := cachedSnapshotRevision(p.cfg.Instance); rerr == nil && present && cacheRevision >= remoteRevision {
 			p.cfg.Refresher.ReloadNow()
+			p.triggerAutoUpdate()
 			return true
 		}
 	}
@@ -208,5 +228,6 @@ func (p *snapshotPoller) round() bool {
 		return true
 	}
 	p.cfg.Refresher.ReloadNow()
+	p.triggerAutoUpdate()
 	return true
 }

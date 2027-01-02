@@ -363,6 +363,9 @@ func runUpdateCmd(cmd *cobra.Command, o updateOpts) error {
 		Confirm: confirm,
 	})
 	if runErr != nil {
+		if errors.Is(runErr, updater.ErrProgramUpdateBusy) {
+			return errors.New("另一个升级正在替换同一个 sshmgr 程序文件；请等它结束后再试")
+		}
 		return runErr
 	}
 	clientRole := runResult.ClientRole

@@ -108,6 +108,9 @@ type ReloadConfig struct {
 	// Busy 是自动换手轮询(StartAutoSwap)的忙判据回调:true = 忙,本轮
 	// 静默跳过(无输出、不换手)。nil = 无忙判据可用,按不忙处理。
 	Busy func() bool
+	// OnHandover 在继任就绪、退位编排启动前调用一次。首代进程即将化为纯
+	// 字节泵时，用它停掉不应继续联网的后台任务。
+	OnHandover func()
 	// AutoSwapInterval 是自动换手轮询间隔;非正值用默认
 	// DefaultAutoSwapInterval(约 30 秒)。测试经 SSHMGR_TEST_AUTOSWAP_
 	// INTERVAL_MS 缝注入短周期(mcpserver/run.go applyReloadTimingSeams)。
@@ -234,6 +237,9 @@ func (s *ReloadService) Arm() ArmResult {
 	if err != nil {
 		s.armed.Store(false) // 失败已回退,允许下次重试
 		return ArmResult{State: ArmFailed, Err: err}
+	}
+	if s.cfg.OnHandover != nil {
+		s.cfg.OnHandover()
 	}
 	if gen == GenerationLater {
 		go s.retireLater(h)

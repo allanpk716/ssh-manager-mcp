@@ -95,6 +95,9 @@ type cacheStoreHolder struct {
 	token     string
 	auditFile *os.File
 	device    string // device-code name for ApplyForwardedEntryPin metadata
+	// autoUpdateFailure returns the Chinese explanation for the latest fixed-enum
+	// automatic-update failure; empty means no failure.
+	autoUpdateFailure func() string
 
 	mu       sync.Mutex // serializes rebuilds
 	cur      atomic.Pointer[store.Store]
@@ -243,14 +246,25 @@ func (h *cacheStoreHolder) versionHint() []string {
 	if h.lastSnap == nil || current == nil {
 		return nil
 	}
-	if text := updater.VersionMismatchHint(
+	var autoUpdateFailure string
+	if h.autoUpdateFailure != nil {
+		autoUpdateFailure = h.autoUpdateFailure()
+	}
+	if text := updater.VersionMismatchHintDetailed(
 		hotswap.BridgeVersion(),
 		h.lastSnap.RecommendedVersion,
 		current.CacheAuthorityTooOld(),
+		h.lastSnap.ClientAutoUpdate, autoUpdateFailure,
 	); text != "" {
 		return []string{text}
 	}
 	return nil
+}
+
+func (h *cacheStoreHolder) setAutoUpdateFailure(fn func() string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.autoUpdateFailure = fn
 }
 
 // RunStdioCache hydrates a Snapshot into a temporary read-only store, verifies the SAME
@@ -308,6 +322,15 @@ type SnapshotReadSyncer interface {
 	SyncBeforeRead(ctx context.Context, refresher CacheRefresher)
 }
 
+// AutoUpdateController is the client bridge's automatic-update controller. The
+// concrete implementation lives in internal/autoupdate; this narrow interface
+// keeps package dependencies one-way.
+type AutoUpdateController interface {
+	Trigger()
+	Stop()
+	FailureText() string
+}
+
 // RunStdioCacheWithRefresher 是 RunStdioCache 的扩展入口:桥装配完成后、开始
 // 服务前,把统一换快照入口的触发器交给 startBackground;其返回的停止函数在
 // 服务结束(宿主断开或热升级交割)后调用,先于桥的清理执行。startBackground
@@ -334,6 +357,19 @@ func RunStdioCacheWithRefresherAndDeliveryRecorder(token string, snap *store.Sna
 // RunStdioCacheWithReadSyncerAndDeliveryRecorder 额外注入读工具调用前的快
 // 照保鲜能力。生产入口由命令行传入；测试可以省略。
 func RunStdioCacheWithReadSyncerAndDeliveryRecorder(token string, snap *store.Snapshot, auditPath string, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, mountSnapshotSyncer MountShareSnapshotSyncer, readSnapshotSyncer SnapshotReadSyncer, startBackground func(CacheRefresher) func(), deliveryRecorder SecretDeliveryRecorder, inventoryQuerier ...SoftwareInventoryQuerier) error {
+	return RunStdioCacheWithReadSyncerDeliveryRecorderAndAutoUpdate(
+		token, snap, auditPath, reload, fwdBinder, device, metaEditor, mountSnapshotSyncer,
+		readSnapshotSyncer, startBackground, deliveryRecorder, nil, inventoryQuerier...,
+	)
+}
+
+// RunStdioCacheWithReadSyncerDeliveryRecorderAndAutoUpdate additionally wires
+// automatic program updates into the bridge. When the first generation hands
+// over and becomes a byte pump, the background stop function stops the snapshot
+// poller, software inventory collection, automatic updates, and the update
+// status provider; the same stop function runs again when the process finally
+// exits (it is idempotent).
+func RunStdioCacheWithReadSyncerDeliveryRecorderAndAutoUpdate(token string, snap *store.Snapshot, auditPath string, reload func() (*store.Snapshot, bool, error), fwdBinder HostKeyStoreBinder, device string, metaEditor MetadataEditor, mountSnapshotSyncer MountShareSnapshotSyncer, readSnapshotSyncer SnapshotReadSyncer, startBackground func(CacheRefresher) func(), deliveryRecorder SecretDeliveryRecorder, autoUpdate AutoUpdateController, inventoryQuerier ...SoftwareInventoryQuerier) error {
 	af, err := os.OpenFile(auditPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -343,14 +379,19 @@ func RunStdioCacheWithReadSyncerAndDeliveryRecorder(token string, snap *store.Sn
 		af.Close()
 		return err
 	}
+	if autoUpdate != nil {
+		h.setAutoUpdateFailure(autoUpdate.FailureText)
+	}
 	defer shutdown()
+	var stopBackground func()
 	if startBackground != nil {
 		if stop := startBackground(h); stop != nil {
 			// 注册在其余收尾之后:停止顺序为 先停后台循环,再关任务/隧道/桥。
 			defer stop()
+			stopBackground = stop
 		}
 	}
-	return serveBridge(context.Background(), srv)
+	return serveBridgeWithAutoUpdate(context.Background(), srv, autoUpdate, stopBackground)
 }
 
 // NewCacheBroker assembles the hot-reloading read-only cache broker without
@@ -467,6 +508,10 @@ func newCacheBroker(token string, snap *store.Snapshot, af *os.File, reload func
 //     泵的进程要等泵终态才退;未退位的进程立即返回)→ 调用方的 defer
 //     (CloseAll 等)照常执行。
 func serveBridge(ctx context.Context, srv *mcp.Server) error {
+	return serveBridgeWithAutoUpdate(ctx, srv, nil, nil)
+}
+
+func serveBridgeWithAutoUpdate(ctx context.Context, srv *mcp.Server, autoUpdate AutoUpdateController, stopBackground func()) error {
 	exe, exeErr := os.Executable()
 
 	sessEnv, readyPath, adopted := hotswap.ParseEnv(os.Environ())
@@ -524,6 +569,9 @@ func serveBridge(ctx context.Context, srv *mcp.Server) error {
 	// 票 06:自动换手循环的忙判据——与 reload_self 同一登记表、同一快照
 	// 语义(busyTrackerFor 未登记的裸构造退化为 nil=永不忙)。
 	cfg.Busy = autoSwapBusyClosure(srv)
+	if autoUpdate != nil || stopBackground != nil {
+		cfg.OnHandover = autoUpdateHandoverStop(autoUpdate, stopBackground)
+	}
 	applyReloadTimingSeams(&cfg)
 	rs := hotswap.NewReloadService(cfg)
 
@@ -535,7 +583,9 @@ func serveBridge(ctx context.Context, srv *mcp.Server) error {
 	// 必然 already_armed),未退位的进程照常退出。
 	autoCtx, cancelAuto := context.WithCancel(ctx)
 	defer cancelAuto()
-	rs.StartAutoSwap(autoCtx)
+	if os.Getenv("SSHMGR_UPDATE_SELFTEST") != "1" {
+		rs.StartAutoSwap(autoCtx)
+	}
 
 	serveErr := hotswap.ServeSession(ctx, srv, bio.Transport(), adoptState, func(ss *mcp.ServerSession) {
 		if !adopted {
@@ -553,6 +603,20 @@ func serveBridge(ctx context.Context, srv *mcp.Server) error {
 	close(sessionEnded)
 	rs.WaitTerminal()
 	return serveErr
+}
+
+// autoUpdateHandoverStop 构造换手成立时的后台停止回调。停止动作可能在等待
+// 当前一轮轮询或正在执行的自动升级，因此异步发起，避免阻塞换手；停止函数
+// 本身用 sync.Once 保证换手与进程退出两条路径只执行一次。
+func autoUpdateHandoverStop(autoUpdate AutoUpdateController, stopBackground func()) func() {
+	return func() {
+		switch {
+		case stopBackground != nil:
+			go stopBackground()
+		case autoUpdate != nil:
+			go autoUpdate.Stop()
+		}
+	}
 }
 
 // latestReleaseTag 是 reload_self 的「GitHub 最新版本」只读查询:复用

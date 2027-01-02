@@ -58,7 +58,9 @@ type ClientSummary struct {
 	ClientVersion string
 	// RecommendedVersion 是中心机推荐电脑使用的版本。
 	RecommendedVersion string
-	MachineName        string
+	// UpdateStatus 是电脑自动升级的固定枚举状态；空值表示没有失败。
+	UpdateStatus string
+	MachineName  string
 	// Paired 表示实例来自配对流程；否则是 owner 手动签发。
 	Paired bool
 	// Revoked 表示电脑已移除，只在历史数据需要回查时由来源给出。

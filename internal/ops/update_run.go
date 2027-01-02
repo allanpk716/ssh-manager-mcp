@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"ssh-manager-mcp/internal/updater"
 )
@@ -42,6 +43,14 @@ type UpdateRunRequest struct {
 	Instance string
 	// Source 记录这次升级从哪里来，写审计时使用。
 	Source Source
+	// BridgeSelfTest 是自动升级专用的桥自检。传入升级上下文、试运行文件路径
+	// 与目标版本；返回错误时不得替换盘上程序。上下文取消时子进程必须立即
+	// 终止。
+	BridgeSelfTest func(ctx context.Context, stagedPath, targetVersion string) error
+	// AutoUpdateDiskVersionCheck 只供客户端自动升级使用。为 true 时，Run 在
+	// 取得程序文件锁之后、发出任何网络请求之前读取盘上程序版本；已达到或
+	// 高于目标版本时按「未替换、无错误」返回，避免多个桥重复下载与替换。
+	AutoUpdateDiskVersionCheck bool
 	// Output 输出证据行；调用方决定写到终端还是其他位置。
 	Output func(format string, args ...any)
 	// Confirm 在替换前询问确认；为空表示已确认（例如命令行 --yes）。
@@ -69,6 +78,8 @@ func (s *UpdateService) Run(ctx context.Context, req UpdateRunRequest) (UpdateRu
 		return UpdateRunResult{}, ErrUpdateInProgress
 	}
 	defer s.running.Unlock()
+	s.inFlight.Add(1)
+	defer s.inFlight.Add(-1)
 
 	out := req.Output
 	say := func(format string, args ...any) {
@@ -119,6 +130,27 @@ func (s *UpdateService) Run(ctx context.Context, req UpdateRunRequest) (UpdateRu
 
 	curStr := status.CurrentVersion
 	curVer, curErr := updater.ParseVersion(curStr)
+
+	self, err := s.deps.SelfPath()
+	if err != nil {
+		return fail(UpdateStepCheck, fmt.Errorf("定位自身可执行文件: %w", err), status)
+	}
+	var programLock *updater.ProgramUpdateLock
+	if !req.CheckOnly {
+		programLock, err = s.deps.ProgramLock(self)
+		if err != nil {
+			return UpdateRunResult{CurrentVersion: curStr}, err
+		}
+		defer programLock.Unlock()
+		// 拿到锁后先清理本程序残留的陈旧临时目录：宿主直接杀掉升级进程时
+		// 会留下这类目录。只按固定前缀、真实目录、超过 1 小时匹配。
+		updater.CleanStaleUpdateTempDirs(self, time.Now())
+		if req.AutoUpdateDiskVersionCheck && req.WantTag != "" {
+			if done, result := s.autoUpdateDiskVersionReached(req, self, curStr, clientRole); done {
+				return result, nil
+			}
+		}
+	}
 
 	var (
 		rel        *updater.Release // nil on the --file path
@@ -211,11 +243,6 @@ func (s *UpdateService) Run(ctx context.Context, req UpdateRunRequest) (UpdateRu
 		if curErr != nil {
 			say("警告: 无法判定升降级(当前版本 %q 无法解析);目标版本以 staged 输出为准\n", curStr)
 		}
-	}
-
-	self, err := s.deps.SelfPath()
-	if err != nil {
-		return fail(UpdateStepCheck, fmt.Errorf("定位自身可执行文件: %w", err), status)
 	}
 
 	report(UpdateStepDownload)
@@ -328,6 +355,14 @@ func (s *UpdateService) Run(ctx context.Context, req UpdateRunRequest) (UpdateRu
 	}
 	say("%s\nstaged 自检: OK (%s)\n", shaLabel, stagedReport)
 
+	if req.BridgeSelfTest != nil {
+		report(UpdateStepSelfTest)
+		if serr := req.BridgeSelfTest(ctx, staged, targetVer); serr != nil {
+			return fail(UpdateStepSelfTest, fmt.Errorf("桥自检未通过(保留原文件,零变更): %w", serr), status)
+		}
+		say("桥自检: OK\n")
+	}
+
 	// --- 确认 + 降级提示 ---------------------------------------------------------
 	if downgrade {
 		// 降级 = 回滚通道:即使 --yes 也打印醒目行(spec §4.4)。
@@ -352,6 +387,9 @@ func (s *UpdateService) Run(ctx context.Context, req UpdateRunRequest) (UpdateRu
 	}
 
 	// --- 事务性替换 --------------------------------------------------------------
+	if err := ctx.Err(); err != nil {
+		return UpdateRunResult{CurrentVersion: curStr, TargetVersion: targetVer}, err
+	}
 	report(UpdateStepReplace)
 	replaceErr := s.deps.ReplaceBinary(staged, self)
 	if replaceErr != nil {
@@ -373,7 +411,8 @@ func (s *UpdateService) Run(ctx context.Context, req UpdateRunRequest) (UpdateRu
 	}
 
 	entry := UpdateAuditEntry{
-		Action: "update.apply", OldVersion: curStr, NewVersion: targetVer, Result: "ok",
+		Instance: req.Instance, Action: "update.apply",
+		OldVersion: curStr, NewVersion: targetVer, Result: "ok",
 	}
 	if err := s.writeAudit(req.Source, entry); err != nil {
 		say("警告: 写入升级审计失败: %v\n", err)
@@ -384,6 +423,31 @@ func (s *UpdateService) Run(ctx context.Context, req UpdateRunRequest) (UpdateRu
 	}, nil
 }
 
+// autoUpdateDiskVersionReached 在取得程序文件锁之后复核盘上程序版本。
+// StagedVersionCheck 在版本不一致时会同时返回实际版本和错误，所以判断的
+// 依据是返回的版本非空，而不是错误是否为空；盘上版本更高时错误正是
+// “与目标不一致”。
+func (s *UpdateService) autoUpdateDiskVersionReached(req UpdateRunRequest, self, currentVersion string, clientRole bool) (bool, UpdateRunResult) {
+	diskVersion, _ := s.deps.StagedVersionCheck(self, req.WantTag)
+	if diskVersion == "" {
+		return false, UpdateRunResult{}
+	}
+	disk, diskErr := updater.ParseVersion(diskVersion)
+	if diskErr != nil {
+		return false, UpdateRunResult{}
+	}
+	target, targetErr := updater.ParseVersion(req.WantTag)
+	if targetErr != nil {
+		return false, UpdateRunResult{}
+	}
+	if updater.CompareVersions(disk, target) < 0 {
+		return false, UpdateRunResult{}
+	}
+	return true, UpdateRunResult{
+		ClientRole: clientRole, CurrentVersion: currentVersion, TargetVersion: req.WantTag,
+	}
+}
+
 // auditFailure 给没有产生替换的失败留一条审计记录；这里记录的是目标已确定
 // 但未提交的失败，替换成功路径由 Run/Apply 各自写入。
 func (s *UpdateService) auditFailure(req UpdateRunRequest, status UpdateStatus, step UpdateStep) {
@@ -391,7 +455,8 @@ func (s *UpdateService) auditFailure(req UpdateRunRequest, status UpdateStatus, 
 		return
 	}
 	entry := UpdateAuditEntry{
-		Action: "update.apply", OldVersion: status.CurrentVersion, NewVersion: status.TargetVersion,
+		Instance: req.Instance, Action: "update.apply",
+		OldVersion: status.CurrentVersion, NewVersion: status.TargetVersion,
 		Result: "error", Detail: step.Text(),
 	}
 	_ = s.writeAudit(req.Source, entry)

@@ -502,6 +502,35 @@ type PullResult struct {
 func setAuthorityRequestHeaders(req *http.Request, deviceCode string) {
 	req.Header.Set("Authorization", "Bearer "+deviceCode)
 	req.Header.Set(buildinfo.ClientVersionHeader, buildinfo.Version)
+	req.Header.Set(buildinfo.UpdateStatusHeader, currentUpdateStatus())
+}
+
+var updateStatusMu sync.Mutex
+var updateStatusProvider func() string
+
+// SetUpdateStatusProvider 注册当前进程的客户端自动升级状态提供函数。
+// 返回值必须是固定枚举；未知值会被当作没有失败（none）。桥退出时应传入
+// nil 清理。
+func SetUpdateStatusProvider(provider func() string) {
+	updateStatusMu.Lock()
+	updateStatusProvider = provider
+	updateStatusMu.Unlock()
+}
+
+func currentUpdateStatus() string {
+	updateStatusMu.Lock()
+	provider := updateStatusProvider
+	updateStatusMu.Unlock()
+	if provider == nil {
+		return buildinfo.UpdateStatusNone
+	}
+	status := provider()
+	switch status {
+	case "no_permission", "download_failed", "verify_failed", "selftest_failed", "replace_failed":
+		return status
+	default:
+		return buildinfo.UpdateStatusNone
+	}
 }
 
 // DoPull fetches /snapshot from url with the device code and atomically writes

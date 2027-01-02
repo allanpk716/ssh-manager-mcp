@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"ssh-manager-mcp/internal/buildinfo"
 	"ssh-manager-mcp/internal/models"
 )
 
@@ -19,8 +20,11 @@ type DeviceCodeSummary struct {
 	ProfileName   string
 	LastPullAt    time.Time
 	ClientVersion string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// RecommendedVersion 是当前权威端推荐电脑使用的版本。
+	RecommendedVersion string
+	UpdateStatus       string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // DeviceCodeResult 是签发设备码的结果：一次性设备码、权威端证书公钥指纹
@@ -57,16 +61,18 @@ func (m *Manager) ListDeviceCodes() ([]DeviceCodeSummary, error) {
 	out := make([]DeviceCodeSummary, 0, len(devices))
 	for _, ct := range devices {
 		out = append(out, DeviceCodeSummary{
-			ID:            ct.ID,
-			Name:          ct.Name,
-			TokenPrefix:   ct.TokenPrefix,
-			Status:        ct.Status,
-			ProfileID:     ct.ProfileID,
-			ProfileName:   profileNames[ct.ProfileID],
-			LastPullAt:    ct.LastPullAt,
-			ClientVersion: ct.ClientVersion,
-			CreatedAt:     ct.CreatedAt,
-			UpdatedAt:     ct.UpdatedAt,
+			ID:                 ct.ID,
+			Name:               ct.Name,
+			TokenPrefix:        ct.TokenPrefix,
+			Status:             ct.Status,
+			ProfileID:          ct.ProfileID,
+			ProfileName:        profileNames[ct.ProfileID],
+			LastPullAt:         ct.LastPullAt,
+			ClientVersion:      ct.ClientVersion,
+			RecommendedVersion: buildinfo.Version,
+			UpdateStatus:       ct.UpdateStatus,
+			CreatedAt:          ct.CreatedAt,
+			UpdatedAt:          ct.UpdatedAt,
 		})
 	}
 	return out, nil

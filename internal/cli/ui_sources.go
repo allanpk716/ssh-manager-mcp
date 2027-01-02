@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"ssh-manager-mcp/internal/access"
-	"ssh-manager-mcp/internal/buildinfo"
 	"ssh-manager-mcp/internal/clientops"
 	"ssh-manager-mcp/internal/machineinit"
 	"ssh-manager-mcp/internal/models"
@@ -16,7 +15,6 @@ import (
 	"ssh-manager-mcp/internal/servermanage"
 	"ssh-manager-mcp/internal/softwareinventory"
 	"ssh-manager-mcp/internal/store"
-	"ssh-manager-mcp/internal/updater"
 	"ssh-manager-mcp/internal/webui"
 	"ssh-manager-mcp/internal/webuiaccess"
 	"ssh-manager-mcp/internal/webuiops"
@@ -316,7 +314,5 @@ func uiVersionHintSource(instance string) string {
 	if err != nil || !state.IsClient || state.Snapshot == nil {
 		return ""
 	}
-	return updater.VersionMismatchHint(
-		buildinfo.Version, state.Snapshot.RecommendedVersion, state.AuthorityTooOld(),
-	)
+	return clientVersionHint(state, instance)
 }

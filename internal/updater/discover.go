@@ -50,6 +50,11 @@ func ReleaseByTag(ctx context.Context, tag string) (*Release, error) {
 	if err := ValidateTag(tag); err != nil {
 		return nil, err
 	}
+	// 权威端快照里的推荐版本来自 goreleaser 的 Version 字段，没有前导 v；
+	// GitHub 的发布标签有前导 v。两处形态都是合法版本，统一按站点标签补齐。
+	if !strings.HasPrefix(tag, "v") {
+		tag = "v" + tag
+	}
 	base, _, err := baseAndHost()
 	if err != nil {
 		return nil, err

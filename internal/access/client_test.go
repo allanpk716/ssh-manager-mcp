@@ -19,7 +19,7 @@ func TestListClientsIncludesProfileServersAndMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.TouchCacheToken(clientID, "v0.22.0"); err != nil {
+	if err := st.TouchCacheToken(clientID, "v0.22.0", ""); err != nil {
 		t.Fatal(err)
 	}
 	device, err := st.AddDevice("工作站", "", "laptop-client")

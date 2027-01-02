@@ -412,7 +412,7 @@ func runUpdateWithStderr(t *testing.T, args ...string) (string, string, error) {
 }
 
 // assertSelfUntouched asserts the fixture binary is byte-identical and the
-// temp HOME holds nothing but it (no tmpdir residue, no .old generations).
+// temp HOME holds nothing but it and the reusable update lock file.
 func assertSelfUntouched(t *testing.T, home, self string, oldBytes []byte) {
 	t.Helper()
 	b, err := os.ReadFile(self)
@@ -426,12 +426,23 @@ func assertSelfUntouched(t *testing.T, home, self string, oldBytes []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != filepath.Base(self) {
+	lockPath, err := updater.ProgramUpdateLockPath(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockName := filepath.Base(lockPath)
+	var unexpected []string
+	for _, entry := range entries {
+		if entry.Name() != filepath.Base(self) && entry.Name() != lockName {
+			unexpected = append(unexpected, entry.Name())
+		}
+	}
+	if len(unexpected) > 0 {
 		names := make([]string, 0, len(entries))
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		t.Errorf("home dir residue: want only %q, got %v", filepath.Base(self), names)
+		t.Errorf("home dir residue: unexpected %v, all %v", unexpected, names)
 	}
 }
 

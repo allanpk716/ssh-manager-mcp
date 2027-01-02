@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,6 +41,10 @@ func resolveMaxOffline(dir string) (time.Duration, error) {
 // envSnapshotPollInterval 是快照修订号轮询间隔的环境变量覆盖入口,
 // 写法与 SSHMGR_CACHE_MAX_OFFLINE 相同:进程在场时压过实例配置文件。
 const envSnapshotPollInterval = "SSHMGR_CACHE_SNAPSHOT_POLL_INTERVAL"
+
+// testAutoUpdateIntervalEnv 缩短自动升级端到端测试里的快照轮询间隔。生产
+// 不设置；正值以毫秒生效。
+const testAutoUpdateIntervalEnv = "SSHMGR_TEST_AUTO_UPDATE_INTERVAL_MS"
 
 // DefaultSnapshotPollInterval 是快照修订号轮询的默认间隔(5 分钟)。
 const DefaultSnapshotPollInterval = 5 * time.Minute
@@ -89,6 +94,13 @@ func readCacheConfigFile(dir string) (cacheConfigFile, error) {
 // 来源标签("default" / "file" / "env"),供 `cache config` 显示与桥启动读取。
 // 环境变量在场时压过文件;两者都未设置时用默认值 5 分钟。
 func EffectiveSnapshotPollInterval(dir string) (time.Duration, string, error) {
+	if raw := strings.TrimSpace(os.Getenv(testAutoUpdateIntervalEnv)); raw != "" {
+		milliseconds, err := strconv.Atoi(raw)
+		if err != nil || milliseconds <= 0 {
+			return 0, "test", fmt.Errorf("invalid %s %q: must be positive milliseconds", testAutoUpdateIntervalEnv, raw)
+		}
+		return time.Duration(milliseconds) * time.Millisecond, "test", nil
+	}
 	envValue := strings.TrimSpace(os.Getenv(envSnapshotPollInterval))
 	if envValue != "" {
 		d, err := parseSnapshotPollInterval(envValue, envSnapshotPollInterval)

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"ssh-manager-mcp/internal/autoupdate"
 	"ssh-manager-mcp/internal/buildinfo"
 	"ssh-manager-mcp/internal/clientops"
 	"ssh-manager-mcp/internal/mcpserver"
@@ -789,10 +790,17 @@ func checkClientVersions() []doctorCheck {
 		recommended = "权威端过旧，未提供推荐版本"
 	}
 	detail := fmt.Sprintf("客户端版本 %s；推荐版本 %s", buildinfo.Version, recommended)
-	if hint := updater.VersionMismatchHint(
-		buildinfo.Version, state.Snapshot.RecommendedVersion, state.AuthorityTooOld(),
-	); hint != "" {
+	if hint := clientVersionHint(state, ""); hint != "" {
 		detail += "；" + hint
+	}
+	if state.Snapshot.ClientAutoUpdate {
+		if failure := autoupdate.FailureTextForInstance(state.Instance); failure != "" {
+			detail += "；自动升级状态：失败——" + failure
+		} else {
+			detail += "；自动升级状态：开启，没有失败记录"
+		}
+	} else {
+		detail += "；自动升级状态：关闭或旧权威端不支持"
 	}
 	return []doctorCheck{{
 		Name:   "client-versions",
