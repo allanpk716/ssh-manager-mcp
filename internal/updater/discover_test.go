@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -207,6 +210,186 @@ func TestReleaseByTagAddsVForBareRecommendedVersion(t *testing.T) {
 	}
 	if rel.Tag != releaseTag {
 		t.Fatalf("Tag = %q, want %q", rel.Tag, releaseTag)
+	}
+}
+
+// TestReleaseByTagRateLimitFallback — a 403 or 429 from the release lookup
+// API falls back to deriving asset and checksum URLs from the known tag; a
+// custom update base still replaces the download host.
+func TestReleaseByTagRateLimitFallback(t *testing.T) {
+	tag := "v0.29.0"
+	asset := wantAssetFor(t, tag)
+	githubDir := "https://github.com/" + buildinfo.Owner + "/" + buildinfo.Repo + "/releases/download/" + tag
+
+	for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests} {
+		t.Run(fmt.Sprintf("default base HTTP %d", status), func(t *testing.T) {
+			t.Setenv(updateBaseEnv, "")
+			orig := httpDo
+			defer func() { httpDo = orig }()
+			httpDo = func(c *http.Client, req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: status,
+					Body:       io.NopCloser(strings.NewReader(`{"message":"API rate limit exceeded"}`)),
+					Header:     http.Header{},
+					Request:    req,
+				}, nil
+			}
+
+			// Pass a bare version (no leading v) to verify the fallback tag
+			// carries the leading v as well.
+			rel, err := ReleaseByTag(context.Background(), strings.TrimPrefix(tag, "v"))
+			if err != nil {
+				t.Fatalf("ReleaseByTag on HTTP %d: %v", status, err)
+			}
+			if rel.Tag != tag || rel.AssetName != asset {
+				t.Errorf("rel = %+v, want Tag %q AssetName %q", rel, tag, asset)
+			}
+			if rel.AssetURL != githubDir+"/"+asset {
+				t.Errorf("AssetURL = %q, want %q", rel.AssetURL, githubDir+"/"+asset)
+			}
+			if rel.ChecksumsURL != githubDir+"/checksums.txt" {
+				t.Errorf("ChecksumsURL = %q, want %q", rel.ChecksumsURL, githubDir+"/checksums.txt")
+			}
+		})
+	}
+
+	t.Run("custom base swaps host", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+		}))
+		defer srv.Close()
+		t.Setenv(updateBaseEnv, srv.URL)
+
+		rel, err := ReleaseByTag(context.Background(), tag)
+		if err != nil {
+			t.Fatalf("ReleaseByTag: %v", err)
+		}
+		wantAsset := srv.URL + "/" + buildinfo.Owner + "/" + buildinfo.Repo + "/releases/download/" + tag + "/" + asset
+		wantChecksums := srv.URL + "/" + buildinfo.Owner + "/" + buildinfo.Repo + "/releases/download/" + tag + "/checksums.txt"
+		if rel.AssetURL != wantAsset {
+			t.Errorf("AssetURL = %q, want %q", rel.AssetURL, wantAsset)
+		}
+		if rel.ChecksumsURL != wantChecksums {
+			t.Errorf("ChecksumsURL = %q, want %q", rel.ChecksumsURL, wantChecksums)
+		}
+	})
+
+	t.Run("404 and 500 still fail without inference", func(t *testing.T) {
+		for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				w.Write([]byte("failure body"))
+			}))
+			t.Setenv(updateBaseEnv, srv.URL)
+			rel, err := ReleaseByTag(context.Background(), tag)
+			srv.Close()
+			if err == nil || rel != nil {
+				t.Fatalf("HTTP %d: want error and nil release, got rel=%+v err=%v", status, rel, err)
+			}
+			var httpErr *releaseHTTPError
+			if !errors.As(err, &httpErr) || httpErr.statusCode != status {
+				t.Errorf("HTTP %d: errors.As releaseHTTPError failed: %v", status, err)
+			}
+			wantMsg := fmt.Sprintf("HTTP %d: failure body", status)
+			if !strings.Contains(err.Error(), wantMsg) || !strings.Contains(err.Error(), "release lookup ") {
+				t.Errorf("HTTP %d: error text = %q, want release lookup ... %q", status, err.Error(), wantMsg)
+			}
+		}
+	})
+
+	t.Run("LatestRelease on 403 still fails", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+		}))
+		defer srv.Close()
+		t.Setenv(updateBaseEnv, srv.URL)
+
+		rel, err := LatestRelease(context.Background())
+		if err == nil || rel != nil || !strings.Contains(err.Error(), "HTTP 403") {
+			t.Fatalf("LatestRelease on 403 = (%+v, %v), want HTTP 403 error", rel, err)
+		}
+	})
+}
+
+// TestReleaseByTagRateLimitFallbackDownloadAndVerify runs the fallback through
+// the real download and checksum chain against a loopback server.
+func TestReleaseByTagRateLimitFallbackDownloadAndVerify(t *testing.T) {
+	tag := "v0.29.1"
+	asset := wantAssetFor(t, tag)
+	content := []byte("release archive bytes downloaded after rate-limit fallback")
+	sum := testSHA256(content)
+	badSum := testSHA256([]byte("different bytes"))
+
+	for _, tc := range []struct {
+		name    string
+		sumLine string
+		wantErr bool
+	}{
+		{"matching checksum", sum, false},
+		{"mismatching checksum", badSum, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/" + buildinfo.Owner + "/" + buildinfo.Repo + "/releases/tags/" + tag:
+					w.WriteHeader(http.StatusForbidden)
+					w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+				default:
+					if strings.HasSuffix(r.URL.Path, "/"+checksumsName) {
+						fmt.Fprintf(w, "%s  %s\n", tc.sumLine, asset)
+						return
+					}
+					if strings.HasSuffix(r.URL.Path, "/"+asset) {
+						w.Write(content)
+						return
+					}
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			t.Setenv(updateBaseEnv, srv.URL)
+
+			ctx := context.Background()
+			rel, err := ReleaseByTag(ctx, tag)
+			if err != nil {
+				t.Fatalf("ReleaseByTag: %v", err)
+			}
+			dir := t.TempDir()
+			checksumsFile, err := DownloadAsset(ctx, rel.ChecksumsURL, "", dir)
+			if err != nil {
+				t.Fatalf("download checksums.txt: %v", err)
+			}
+			rawChecksums, err := os.ReadFile(checksumsFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantSHA, err := ParseChecksums(rawChecksums, rel.AssetName)
+			if err != nil {
+				t.Fatalf("ParseChecksums: %v", err)
+			}
+			gotPath, err := DownloadAsset(ctx, rel.AssetURL, wantSHA, dir)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("want checksum mismatch error, got nil")
+				}
+				if _, statErr := os.Stat(filepath.Join(dir, asset)); !os.IsNotExist(statErr) {
+					t.Errorf("mismatched asset must not remain on disk, stat err = %v", statErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("download asset: %v", err)
+			}
+			got, err := os.ReadFile(gotPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != string(content) {
+				t.Errorf("downloaded content mismatch")
+			}
+		})
 	}
 }
 

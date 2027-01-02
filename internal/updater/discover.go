@@ -3,6 +3,7 @@ package updater
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -59,7 +60,44 @@ func ReleaseByTag(ctx context.Context, tag string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fetchRelease(ctx, releasesAPIURL(base, "tags/"+url.PathEscape(tag)))
+	rel, err := fetchRelease(ctx, releasesAPIURL(base, "tags/"+url.PathEscape(tag)))
+	if err != nil {
+		var httpErr *releaseHTTPError
+		if errors.As(err, &httpErr) &&
+			(httpErr.statusCode == http.StatusForbidden || httpErr.statusCode == http.StatusTooManyRequests) {
+			// 匿名查询接口限速（HTTP 403 或 429）时，目标标签已知，资产名和
+			// 下载目录固定，无需再依赖查询接口；其余失败保持原行为。
+			return releaseByTagDirect(tag, base)
+		}
+		return nil, err
+	}
+	return rel, nil
+}
+
+// releaseByTagDirect builds the release locations from the known tag alone,
+// following the same download-address and custom-base host rules as a normal
+// API lookup (HTTPS host whitelist, redirect cap and SHA-256 check unchanged).
+func releaseByTagDirect(tag string, base *url.URL) (*Release, error) {
+	asset, err := AssetName(tag, runtime.GOOS, runtime.GOARCH)
+	if err != nil {
+		return nil, err
+	}
+	rawAssetURL := "https://github.com/" + buildinfo.Owner + "/" + buildinfo.Repo +
+		"/releases/download/" + tag + "/" + asset
+	assetU, err := resolveAssetURL(rawAssetURL, base)
+	if err != nil {
+		return nil, err
+	}
+	checksumsURL, err := checksumsURLFor(assetU)
+	if err != nil {
+		return nil, err
+	}
+	return &Release{
+		Tag:          tag,
+		AssetName:    asset,
+		AssetURL:     assetU.String(),
+		ChecksumsURL: checksumsURL,
+	}, nil
 }
 
 // releasesAPIURL rebuilds the releases API endpoint onto base: GitHub's path
@@ -88,6 +126,15 @@ type releasePayload struct {
 	} `json:"assets"`
 }
 
+// releaseHTTPError carries the HTTP status of a failed release lookup while
+// keeping the exact error text callers already see.
+type releaseHTTPError struct {
+	statusCode int
+	msg        string
+}
+
+func (e *releaseHTTPError) Error() string { return e.msg }
+
 func fetchRelease(ctx context.Context, apiURL *url.URL) (*Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
@@ -110,7 +157,10 @@ func fetchRelease(ctx context.Context, apiURL *url.URL) (*Release, error) {
 		if len(snippet) > 0 {
 			detail = ": " + truncateForLog(string(snippet))
 		}
-		return nil, fmt.Errorf("release lookup %s: HTTP %d%s", apiURL.Redacted(), resp.StatusCode, detail)
+		return nil, &releaseHTTPError{
+			statusCode: resp.StatusCode,
+			msg:        fmt.Sprintf("release lookup %s: HTTP %d%s", apiURL.Redacted(), resp.StatusCode, detail),
+		}
 	}
 	body, err := readLimited(resp.Body, apiMaxBodyBytes)
 	if err != nil {
