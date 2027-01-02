@@ -191,6 +191,7 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 		Audit:      opsManager.WriteRestartAudit,
 	})
 	remoteTasks := webuishares.RemoteTasksFromStoreWithContext(openServeWebUIStore, ctx)
+	shareReachCheck := webuishares.ReachCheckerFromStore(openServeWebUIStore)
 	// 采集轮次管理器与每日定时采集共享每设备互斥，随 serve 上下文退出。
 	inventoryRounds := softwareinventory.NewRoundManager(openServeWebUIStore)
 	inventoryRounds.DeviceLocks = softwareCollectionDeviceLocks
@@ -210,6 +211,8 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 		Shares:                 webuishares.FromStore(openServeWebUIStore),
 		SharesWriter:           webuishares.WriterFromStore(openServeWebUIStore),
 		SharesRemoteTasks:      remoteTasks,
+		SharesReachCheck:       shareReachCheck,
+		ShareLatestReach:       remoteTasks,
 		ShareLatestChecks:      remoteTasks,
 		ShareUnmountRunner:     webuishares.UnmountTasksFromStoreWithContext(openServeWebUIStore, ctx),
 		ShareRevokeRunner:      webuishares.RevokeTasksFromStoreWithContext(openServeWebUIStore, ctx),
@@ -217,8 +220,17 @@ func startWebUIListenerManager(ctx context.Context, st *store.Store, tlsCert, tl
 		ShareResidueRunner:     webuishares.ResidueTasksFromStoreWithContext(openServeWebUIStore, ctx, remoteTasks),
 		SoftwareInventory:      webuisoftwareinventory.FromOpenerWithRoundManager(openServeWebUIStore, inventoryRounds),
 		Topology:               webuitopology.FromStore(st),
+		TopologyIssues:         webuitopology.IssuesFromData(),
 		TopologyWriter:         webuitopology.WriterFromStore(st),
-		TopologyProbe:          webuitopology.ProbeFromStore(st),
+		TopologyRouteMeasure:   webuitopology.RouteMeasurerFromStore(st),
+		TopologyOrganizer: webuitopology.NewOrganizer(webuitopology.OrganizerDeps{
+			OpenStore:  openServeWebUIStore,
+			Context:    ctx,
+			LocalLabel: "这台中心机",
+			Logf: func(format string, args ...any) {
+				fmt.Fprintf(os.Stderr, "sshmgr serve: 机器地图自动整理："+format+"\n", args...)
+			},
+		}),
 		Access: webuiaccess.FromManager(access.New(st, access.WithServeCertFingerprint(func() (string, error) {
 			return fingerprint, nil
 		}))),

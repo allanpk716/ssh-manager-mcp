@@ -145,6 +145,11 @@ type Config struct {
 	// SharesRemoteTasks 启动并读取共享存储现场探测与单台挂载任务。单机
 	// 与中心机提供；电脑不提供，任务路由不存在。
 	SharesRemoteTasks ShareRemoteTasks
+	// SharesReachCheck 从每台所选服务器实测到网络硬盘 445 端口的连通
+	// 性。单机与中心机提供；电脑不提供，检查入口不出现。
+	SharesReachCheck ShareReachChecker
+	// ShareLatestReach 读取一处共享存储最近一次完成的连通检查结果。
+	ShareLatestReach ShareLatestReachSource
 	// ShareLatestChecks 读取一处共享存储最近一次完成的现场探测或残留检
 	// 查结果，供撤销授权页与取消勾选联动卸载使用。提供撤销授权任务的可
 	// 写角色必须提供；电脑不提供。
@@ -164,17 +169,22 @@ type Config struct {
 	// SoftwareInventory 是软件清单页来源。单机与中心机提供；电脑不提
 	// 供，导航与路由都不出现。
 	SoftwareInventory SoftwareInventorySource
-	// Topology 是网络拓扑页来源。三种角色都提供；初始化向导等没有拓扑
+	// Topology 是机器地图页来源。三种角色都提供；初始化向导等没有机器
 	// 数据的构造不提供，导航与路由都不出现。
 	Topology TopologySource
-	// TopologyWriter 是网络拓扑页写操作来源：布局保存与重置、拖动归类与
-	// 网络成员编辑。单机与中心机提供；电脑不提供，写路由也不注册。
+	// TopologyIssues 计算登记问题。三种角色都提供。
+	TopologyIssues TopologyIssueSource
+	// TopologyWriter 是地点、网络与互通登记的写操作来源。单机与中心机
+	// 提供；电脑不提供，写路由也不注册。
 	TopologyWriter TopologyWriter
-	// TopologyProbe 是网络拓扑页按需触发连通探测与读取本地探测结果的来
-	// 源。三种角色都提供；电脑适配层固定本机起点。
-	TopologyProbe TopologyProbe
-	Access        AccessStore
-	Ops           OpsStore
+	// TopologyRouteMeasure 实测两台机器怎么连并读取历史实测。三种角色
+	// 都提供；电脑适配层固定本机起点。
+	TopologyRouteMeasure TopologyRouteMeasurer
+	// TopologyOrganizer 是自动整理与登记建议应用来源。单机与中心机提
+	// 供；电脑不提供，相关路由不注册。
+	TopologyOrganizer TopologyOrganizer
+	Access            AccessStore
+	Ops               OpsStore
 	// MachineInit 是单机页面探测中心机服务的适配器。页面不写角色文件，
 	// 也不创建数据；安装动作统一交给 `serve setup` 命令。
 	MachineInit MachineInitializer
@@ -363,17 +373,17 @@ type capabilities struct {
 	// ShowSoftwareInventoryArea 控制是否显示「软件清单」区域入口；只有
 	// 单机或中心机配置软件清单来源时才显示。
 	ShowSoftwareInventoryArea bool
-	// ShowTopologyArea 控制是否显示「网络拓扑」区域入口；三种角色只要提
-	// 供拓扑来源就显示，电脑入口同样可见但页面只读。
+	// ShowTopologyArea 控制是否显示「机器地图」区域入口；三种角色只要
+	// 提供机器地图来源就显示，电脑入口同样可见但页面只读。
 	ShowTopologyArea bool
-	// CanEditTopology 控制拓扑页的拖动归类入口与网络成员编辑表单；只有
-	// 提供拓扑写来源的角色为真。
+	// CanEditTopology 控制地点与网络页的写入口；只有提供写来源的角色
+	// 为真。
 	CanEditTopology bool
-	// ShowTopologyProbe 控制拓扑页的探测起点选择与叠加入口；只有提供探测
-	// 来源时显示。
+	// ShowTopologyProbe 控制机器地图的「测一下」入口；只有提供实测来
+	// 源时显示。
 	ShowTopologyProbe bool
-	// CanChooseProbeServerOrigin 控制拓扑页能否选择受管服务器作为探测起
-	// 点；电脑固定本机。
+	// CanChooseProbeServerOrigin 控制机器地图能否选择受管服务器作为实
+	// 测起点；电脑固定本机。
 	CanChooseProbeServerOrigin bool
 	// CanManageProfiles 控制是否显示权限分组页入口与写操作。
 	CanManageProfiles bool
@@ -515,7 +525,7 @@ func capabilitiesForConfig(cfg Config) capabilities {
 	caps.ShowSoftwareInventoryArea = cfg.Role != RoleClient && cfg.SoftwareInventory != nil
 	caps.ShowTopologyArea = cfg.Topology != nil
 	caps.CanEditTopology = cfg.Topology != nil && cfg.TopologyWriter != nil
-	caps.ShowTopologyProbe = cfg.Topology != nil && cfg.TopologyProbe != nil
+	caps.ShowTopologyProbe = cfg.Topology != nil && cfg.TopologyRouteMeasure != nil
 	caps.CanChooseProbeServerOrigin = caps.ShowTopologyProbe && cfg.Role != RoleClient
 	return caps
 }
@@ -681,14 +691,6 @@ func newLoopbackHandler(cfg Config, registerRoutes func(*handler)) (http.Handler
 func (h *handler) requireSession(page http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if h.currentSession(r) == nil {
-			if isTopologyAPIRequest(r) {
-				message := "本页需要有效会话。请重新登录。"
-				if h.cfg.Role != RoleServer {
-					message = "本页需要有效会话。请重新运行 `sshmgr ui` 获取新的启动链接。"
-				}
-				h.writeTopologyJSONError(w, http.StatusUnauthorized, message)
-				return
-			}
 			if h.cfg.Role == RoleServer {
 				http.Redirect(w, r, loginPath, http.StatusSeeOther)
 				return
@@ -757,11 +759,7 @@ func (h *handler) writeRequestAllowed(w http.ResponseWriter, r *http.Request) bo
 	}
 	sess := h.currentSession(r)
 	if sess == nil {
-		if isTopologyAPIRequest(r) {
-			h.writeTopologyJSONError(w, http.StatusUnauthorized, "本页需要有效会话。请重新运行 `sshmgr ui` 获取新的启动链接。")
-		} else {
-			h.renderSessionRequired(w, r)
-		}
+		h.renderSessionRequired(w, r)
 		return false
 	}
 	token := r.Header.Get("X-CSRF-Token")
@@ -791,18 +789,8 @@ func (h *handler) writeRequestAllowed(w http.ResponseWriter, r *http.Request) bo
 	return true
 }
 
-// isTopologyAPIRequest 判断请求是否访问拓扑图页面的内部 JSON 接口。
-func isTopologyAPIRequest(r *http.Request) bool {
-	return r != nil && (r.URL.Path == topologyAPIPath || strings.HasPrefix(r.URL.Path, topologyAPIPath+"/"))
-}
-
-// writeRequestError 给普通页面渲染错误页；拓扑内部 JSON 接口始终得到 JSON
-// 错误体，浏览器脚本才能显示其中的中文提示。
+// writeRequestError 给写请求渲染错误页。
 func (h *handler) writeRequestError(w http.ResponseWriter, r *http.Request, status int, title, message string) {
-	if isTopologyAPIRequest(r) {
-		h.writeTopologyJSONError(w, status, message)
-		return
-	}
 	h.renderError(w, r, status, title, message)
 }
 

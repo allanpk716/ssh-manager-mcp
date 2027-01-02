@@ -242,3 +242,26 @@ func TestCurrentLocalDevice(t *testing.T) {
 		t.Fatalf("cleared local current device = %+v, want unset unknown", current)
 	}
 }
+
+func TestCurrentNamedInstanceTakesPrecedenceOnAuthorityMachine(t *testing.T) {
+	redirectClientConfig(t)
+	if err := roles.Save(roles.State{Role: roles.RoleServer, SetupComplete: true}); err != nil {
+		t.Fatal(err)
+	}
+	st := withSnapshotStore(t,
+		store.SnapshotDevice{ID: "device-authority", Name: "authority workstation"},
+		store.SnapshotDevice{ID: "device-client", Name: "agent laptop"},
+	)
+	if err := roles.SetLocalDeviceID("device-authority"); err != nil {
+		t.Fatal(err)
+	}
+	writeClientMeta(t, "agent", "device-client")
+
+	current, err := Current(st, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !current.Known || current.Device == nil || current.Device.ID != "device-client" {
+		t.Fatalf("named instance on an authority machine = %+v, want device-client", current)
+	}
+}

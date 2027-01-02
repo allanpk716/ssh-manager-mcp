@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/sshbroker"
 )
 
 // StaleObservationAge 是一次观察被判为「旧」的时间阈值。
@@ -38,8 +39,8 @@ func ObservationAgeLabel(now, observedAt time.Time) string {
 	return label
 }
 
-// Text 渲染紧凑文本：一个目标一组，每个共同网络的每个地址一行；地址用
-// 网络名加第几个地址指称，不暴露 IP 或域名。
+// Text 渲染紧凑文本：一个目标一组，每条线路的每个地址一行；地址用网络
+// 名加第几个地址指称，不暴露 IP 或域名。
 func (r *Report) Text() string {
 	now := time.Now()
 	lines := make([]string, 0, len(r.Targets)*2+2)
@@ -53,7 +54,7 @@ func (r *Report) Text() string {
 		header := target.Label + ":" + strconv.Itoa(target.Port)
 		switch {
 		case target.NoCommonNetwork:
-			lines = append(lines, header+"  无共同网络，未探测")
+			lines = append(lines, header+"  没有已知线路，未探测")
 		case target.UnprobedNote != "":
 			lines = append(lines, header+"  "+target.UnprobedNote)
 		default:
@@ -64,8 +65,17 @@ func (r *Report) Text() string {
 					marker = "✓"
 					detail = ""
 					if line.Duration >= 0 {
-						detail = fmt.Sprintf("%dms", line.Duration.Milliseconds())
+						detail = models.FormatDurationMillisecondsCompact(line.Duration)
 					}
+				}
+				if line.source == sshbroker.DialAddressFallback {
+					ageSuffix := ""
+					if line.Category != models.ProbeErrorIncomplete {
+						ageSuffix = " " + ObservationAgeLabel(now, line.ObservedAt)
+					}
+					lines = append(lines, fmt.Sprintf("%s  登录地址  %s%s%s", header,
+						marker, detail, ageSuffix))
+					continue
 				}
 				if line.Category == models.ProbeErrorIncomplete {
 					// 被总时限打断的行没有观察时间，不显示「刚刚」或

@@ -235,16 +235,13 @@ func (environment *relayLocalCopyEnv) serveCommand(
 		effectiveCommand = strings.Join(scripts, "\n")
 	}
 
-	switch {
-	case strings.Contains(effectiveCommand, "probe-one "):
-		probeCommand := effectiveCommand
-		if probeCommand == "" {
-			probeCommand = command
-		}
-		for _, match := range driveProbeInvocationPattern.FindAllStringSubmatch(probeCommand, -1) {
-			fmt.Fprintf(stdout, "SSHMGR-PROBE %s ok 2 \n", match[1])
+	if entries, ok := driveProbeEntries(effectiveCommand); ok {
+		for _, entry := range entries {
+			fmt.Fprintf(stdout, "SSHMGR-PROBE %d ok 2 \n", entry.Index)
 		}
 		return 0
+	}
+	switch {
 	case strings.Contains(effectiveCommand, "WNetAddConnection2") || strings.Contains(effectiveCommand, "-EncodedCommand "):
 		return environment.serveWindowsCopyCommand(effectiveCommand, mapStatus, stdout, stderr)
 	case strings.TrimSpace(command) == "uname -s":

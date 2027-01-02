@@ -22,6 +22,10 @@ export type testSSHServer = {
 
 export type testSSHServerOptions = {
   handshakeDelayMilliseconds?: number;
+  // extraEnvironment 额外传给测试 SSH 服务进程；机器地图自动整理用例用
+  // 它注入固定识别输出。
+  extraEnvironment?: Record<string, string>;
+  shareReachTargetPort?: number;
 };
 
 let testSSHServerBuild: Promise<void> | undefined;
@@ -63,9 +67,15 @@ export async function startTestSSHServer(
     stdio: ["pipe", "pipe", "pipe"],
     env: {
       ...process.env,
+      ...options.extraEnvironment,
       ...(options.handshakeDelayMilliseconds === undefined
         ? {}
         : { SSHMGR_E2E_TEST_SSHD_DELAY_MS: String(options.handshakeDelayMilliseconds) }),
+      ...(options.shareReachTargetPort === undefined
+        ? {}
+        : {
+            SSHMGR_E2E_TEST_SSHD_SHARE_REACH_TARGET_PORT: String(options.shareReachTargetPort),
+          }),
     },
   });
   // 关闭标准输入时进程若已退出，写端管道可能已坏；挂空错误处理，避免未
@@ -249,7 +259,12 @@ export type authorityUI = {
 async function launchUIProcess(
   runDir: string,
   environment: Record<string, string> = {},
-): Promise<{ process: ReturnType<typeof spawn>; startupURL: string }> {
+): Promise<{
+  process: ReturnType<typeof spawn>;
+  startupURL: string;
+  backupDir: string;
+  passphraseFile: string;
+}> {
   const backupDir = path.join(runDir, "backups");
   const passFile = path.join(runDir, "backup.pass");
   const ui = spawn(binaryPath, ["ui"], {
@@ -413,6 +428,30 @@ export async function startStandaloneUIWithTopology(
     throw new Error(`准备拓扑临时加密库失败：${seed.stdout}\n${seed.stderr}`);
   }
   return startUIProcess(runDir, environment);
+}
+
+// startFreshOrganizeUI 用「全新数据 + 4 台可登录服务器」种子启动单机 Web
+// UI：没有地点、没有网络，也没有本机设备设定，供首次自动整理用例使用。
+export async function startFreshOrganizeUI(
+  ports: number[],
+  keyPaths: string[],
+): Promise<standaloneUI> {
+  const runDir = mkdtempSync(path.join(os.tmpdir(), "sshmgr-e2e-fresh-organize-"));
+  const seed = spawnSync("go", ["run", "./e2e/tools/seedvault", runDir], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: {
+      ...seedVaultEnvironment(runDir),
+      SSHMGR_E2E_FRESH_ORGANIZE: "1",
+      SSHMGR_E2E_FRESH_PORTS: ports.join(","),
+      SSHMGR_E2E_FRESH_KEYS: keyPaths.join(","),
+    },
+  });
+  if (seed.status !== 0) {
+    await rm(runDir, { recursive: true, force: true });
+    throw new Error(`准备全新自动整理种子失败：${seed.stdout}\n${seed.stderr}`);
+  }
+  return startUIProcess(runDir);
 }
 
 // startStandaloneUIWithSoftwareInventory 用设备优先软件清单测试数据启动
@@ -743,6 +782,9 @@ type standaloneUIFixture = { standaloneUI: standaloneUI };
 // sharesStandaloneUIFixture 给共享存储用例额外种入挂载密码与登记数据。
 type sharesStandaloneUIFixture = { sharesStandaloneUI: standaloneUI };
 type softwareInventoryUIFixture = { softwareInventoryUI: standaloneUI };
+// softwareInventoryScheduleUIFixture 给自动检查时间用例种入带定时任务
+// 的软件清单数据。
+type softwareInventoryScheduleUIFixture = { softwareInventoryScheduleUI: standaloneUI };
 type clientUIFixture = { clientUI: clientUI };
 type authorityUIFixture = { authorityUI: authorityUI };
 
@@ -750,6 +792,7 @@ export const test = base.extend<
   standaloneUIFixture &
     sharesStandaloneUIFixture &
     softwareInventoryUIFixture &
+    softwareInventoryScheduleUIFixture &
     clientUIFixture &
     authorityUIFixture
 >({
@@ -795,8 +838,6 @@ export {
   startAuthorityUI,
   startClientUI,
   startStandaloneUI,
-  startStandaloneUIWithEnvironment,
-  startStandaloneUIWithSoftwareInventory,
   startEmptyMachineUI,
 };
 

@@ -1,0 +1,4 @@
+{{define "content"}}
+{{if .ShareForm.Error}}<div class="operation-refusal"><p>{{.ShareForm.Error}}</p></div>{{end}}
+{{template "share-reach-results" .}}
+{{end}}

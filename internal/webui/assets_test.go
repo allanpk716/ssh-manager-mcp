@@ -25,14 +25,13 @@ func TestStaticAssetsServedWithHashedURLsAndLongCache(t *testing.T) {
 	root := h.(*handler)
 
 	for name, urlPath := range map[string]string{
-		"htmx.min.js":      root.assets["htmx.min.js"],
-		"app.css":          root.assets["app.css"],
-		"app.js":           root.assets["app.js"],
-		"topology.css":     root.assets["topology.css"],
-		"advanced.css":     root.assets["advanced.css"],
-		"cytoscape.min.js": root.assets["cytoscape.min.js"],
-		"topology.js":      root.assets["topology.js"],
-		"inventory.css":    root.assets["inventory.css"],
+		"htmx.min.js":     root.assets["htmx.min.js"],
+		"app.css":         root.assets["app.css"],
+		"app.js":          root.assets["app.js"],
+		"machine-map.css": root.assets["machine-map.css"],
+		"advanced.css":    root.assets["advanced.css"],
+		"machine-map.js":  root.assets["machine-map.js"],
+		"inventory.css":   root.assets["inventory.css"],
 	} {
 		want, err := staticFS.ReadFile("static/" + name)
 		if err != nil {
@@ -92,8 +91,8 @@ func TestPagesReferenceHashedAssetURLs(t *testing.T) {
 		}
 	}
 
-	// 拓扑图专用的 Cytoscape.js 与页面脚本只在拓扑页加载，避免其它页面背
-	// 上无关的静态资源。
+	// 机器地图专用的样式与脚本只在机器地图页加载，避免其它页面背上无关
+	// 的静态资源。
 	session := exchangeStartupToken(t, h, startup.URL("127.0.0.1:18080"))
 	sessionCookies := session.Cookies()
 	session.Body.Close()
@@ -106,15 +105,15 @@ func TestPagesReferenceHashedAssetURLs(t *testing.T) {
 	topologyBody, _ := io.ReadAll(topologyResp.Body)
 	topologyResp.Body.Close()
 	topologyPage := string(topologyBody)
-	for _, name := range []string{"topology.css", "cytoscape.min.js", "topology.js"} {
+	for _, name := range []string{"machine-map.css", "machine-map.js"} {
 		urlPath := root.assets[name]
 		if !strings.Contains(topologyPage, urlPath) {
-			t.Fatalf("拓扑页应引用带哈希的静态资源地址 %q：\n%s", urlPath, topologyPage)
+			t.Fatalf("机器地图页应引用带哈希的静态资源地址 %q：\n%s", urlPath, topologyPage)
 		}
 	}
 	for _, banned := range []string{"https://cdn", "http://cdn", "unpkg.com", "googleapis.com", "jsdelivr.net"} {
 		if strings.Contains(topologyPage, banned) {
-			t.Fatalf("拓扑页不得引用外部内容分发网络 %q", banned)
+			t.Fatalf("机器地图页不得引用外部内容分发网络 %q", banned)
 		}
 	}
 }

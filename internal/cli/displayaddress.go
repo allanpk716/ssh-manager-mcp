@@ -34,17 +34,23 @@ func entryPreferredAddress(s *store.Store, srv *models.Server) string {
 	if target == nil {
 		return ""
 	}
+	networkLinks, err := s.ListNetworkLinks()
+	if err != nil {
+		return ""
+	}
 	local, err := dialdevice.Current(s, "")
 	if err != nil || !local.Known || local.Device == nil {
 		return ""
 	}
-	return preferredAddressFromMemberships(target.Memberships, local.Device.Memberships)
+	return preferredAddressFromMemberships(target.Memberships, local.Device.Memberships, networkLinks)
 }
 
 // preferredAddressFromMemberships 用统一拨号入口的共同网络规划（物理局域
 // 网优先、虚拟局域网其次）排候选，再取第一个局域网成员地址。
-func preferredAddressFromMemberships(targetMemberships, dialerMemberships []*models.NetworkMembership) string {
-	plan := sshbroker.PlanCommonNetworkAddresses(targetMemberships, dialerMemberships)
+func preferredAddressFromMemberships(
+	targetMemberships, dialerMemberships []*models.NetworkMembership, networkLinks []*models.NetworkLink,
+) string {
+	plan := sshbroker.PlanDirectAddresses(targetMemberships, dialerMemberships, networkLinks)
 	candidates := make([]models.NetworkAddressCandidate, 0, len(plan.Candidates))
 	for _, candidate := range plan.Candidates {
 		candidates = append(candidates, models.NetworkAddressCandidate{

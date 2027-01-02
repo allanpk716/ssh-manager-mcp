@@ -93,6 +93,47 @@ func TestNetworksRegistrationAndFilters(t *testing.T) {
 	}
 }
 
+func TestNetworksLinkCommands(t *testing.T) {
+	withCliStoreEnv(t)
+	seedTopologySites(t, "家A", "公司")
+	runCli(t, "networks", "add", "家A局域网", "--type", "physical", "--site", "家A")
+	runCli(t, "networks", "add", "公司局域网", "--type", "physical", "--site", "公司")
+	runCli(t, "networks", "add", "虚拟网", "--type", "virtual")
+
+	errText := runCliErr(t, "networks", "link", "add", "--from", "家A局域网", "--to", "虚拟网")
+	if !strings.Contains(errText, "互通目标必须是物理局域网") {
+		t.Fatalf("link target must be a physical network, got:\n%s", errText)
+	}
+
+	runCli(t, "networks", "link", "add", "--from", "家A局域网", "--to", "公司局域网", "--note", "专线")
+	out := runCli(t, "networks", "link", "ls")
+	if !strings.Contains(out, "家A局域网 → 公司局域网") || !strings.Contains(out, "备注：专线") ||
+		strings.Contains(out, "公司局域网 → 家A局域网") {
+		t.Fatalf("link list must preserve direction:\n%s", out)
+	}
+
+	errText = runCliErr(t, "networks", "link", "add", "--both", "--from", "公司局域网", "--to", "家A局域网")
+	if !strings.Contains(errText, "这条互通的局域网登记已存在") {
+		t.Fatalf("duplicate link must be refused, got:\n%s", errText)
+	}
+	out = runCli(t, "networks", "link", "ls")
+	if strings.Contains(out, "公司局域网 → 家A局域网") {
+		t.Fatalf("--both must roll back the whole transaction when one direction exists:\n%s", out)
+	}
+
+	runCli(t, "networks", "link", "rm", "--from", "家A局域网", "--to", "公司局域网")
+	runCli(t, "networks", "link", "add", "--both", "--from", "公司局域网", "--to", "家A局域网")
+	out = runCli(t, "networks", "link", "ls")
+	if !strings.Contains(out, "公司局域网 → 家A局域网") || !strings.Contains(out, "家A局域网 → 公司局域网") {
+		t.Fatalf("--both must register both directions:\n%s", out)
+	}
+	runCli(t, "networks", "link", "rm", "--both", "--from", "公司局域网", "--to", "家A局域网")
+	out = runCli(t, "networks", "link", "ls")
+	if !strings.Contains(out, "没有互通的局域网登记") {
+		t.Fatalf("--both must remove both directions:\n%s", out)
+	}
+}
+
 // TestNetworksRangeValidationAndClearing 覆盖命令行新增与编辑网络时网段的
 // 输入契约：空值、合法 IPv4 与 IPv6、非法输入和清空语义。
 func TestNetworksRangeValidationAndClearing(t *testing.T) {

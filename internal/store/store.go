@@ -1123,6 +1123,22 @@ CREATE TABLE IF NOT EXISTS network_memberships (
   PRIMARY KEY (device_id, network_id),
   UNIQUE (network_id, address_lower)
 );
+CREATE TABLE IF NOT EXISTS network_links (
+  from_network_id TEXT NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  to_network_id TEXT NOT NULL REFERENCES networks(id) ON DELETE CASCADE,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (from_network_id, to_network_id)
+);
+CREATE TRIGGER IF NOT EXISTS network_links_target_type_guard
+BEFORE UPDATE OF type ON networks
+FOR EACH ROW WHEN
+  OLD.type='physical' AND NEW.type='virtual' AND
+  EXISTS(SELECT 1 FROM network_links WHERE to_network_id=OLD.id)
+BEGIN
+  SELECT RAISE(ABORT, '物理局域网已是互通的局域网目标，不能改成虚拟局域网');
+END;
 CREATE TABLE IF NOT EXISTS servers (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,

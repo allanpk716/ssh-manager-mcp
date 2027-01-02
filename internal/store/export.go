@@ -36,6 +36,7 @@ type Snapshot struct {
 	// 地址。全量快照全部携带；profile 裁剪快照按设备授权范围裁剪。
 	Devices                 []SnapshotDevice                 `json:"devices,omitempty"`
 	NetworkMemberships      []SnapshotNetworkMembership      `json:"network_memberships,omitempty"`
+	NetworkLinks            []SnapshotNetworkLink            `json:"network_links,omitempty"`
 	DeviceLayoutCoordinates []SnapshotDeviceLayoutCoordinate `json:"device_layout_coordinates,omitempty"`
 	// ContainerLayoutCoordinates 是站点区域与网络分组框在各视图里的坐标。
 	// 全量快照与 profile 裁剪快照都携带；旧快照没有该段时导入零行。
@@ -193,6 +194,16 @@ type SnapshotNetworkMembership struct {
 	RegistrationOrder int64  `json:"registration_order"`
 	CreatedAt         int64  `json:"created_at"`
 	UpdatedAt         int64  `json:"updated_at"`
+}
+
+// SnapshotNetworkLink 是快照里的互通局域网登记段。旧快照没有这段时解码
+// 为空，导入后保持零行。
+type SnapshotNetworkLink struct {
+	FromNetworkID string `json:"from_network_id"`
+	ToNetworkID   string `json:"to_network_id"`
+	Note          string `json:"note"`
+	CreatedAt     int64  `json:"created_at"`
+	UpdatedAt     int64  `json:"updated_at"`
 }
 
 type SnapshotServer struct {
@@ -533,6 +544,7 @@ func (s *Store) ExportSnapshot() (*Snapshot, error) {
 	snap.Networks = topology.Networks
 	snap.Devices = topology.Devices
 	snap.NetworkMemberships = topology.NetworkMemberships
+	snap.NetworkLinks = topology.NetworkLinks
 	snap.DeviceLayoutCoordinates = topology.DeviceLayoutCoordinates
 	snap.ContainerLayoutCoordinates = topology.ContainerLayoutCoordinates
 
@@ -914,6 +926,7 @@ func (s *Store) ExportSnapshotForProfile(profileID string, clientDeclaredVersion
 	snap.Networks = topology.Networks
 	snap.Devices = topology.Devices
 	snap.NetworkMemberships = topology.NetworkMemberships
+	snap.NetworkLinks = topology.NetworkLinks
 	snap.DeviceLayoutCoordinates = topology.DeviceLayoutCoordinates
 	snap.ContainerLayoutCoordinates = topology.ContainerLayoutCoordinates
 
@@ -1050,18 +1063,19 @@ func (s *Store) ExportSnapshotForProfile(profileID string, clientDeclaredVersion
 	return snap, nil
 }
 
-// snapshotTopologySection 是快照里的六段网络拓扑数据。全量快照与按 profile
+// snapshotTopologySection 是快照里的七段网络拓扑数据。全量快照与按 profile
 // 裁剪的快照都用这个结构承载，避免两类导出的字段读取方式漂移。
 type snapshotTopologySection struct {
 	Sites                      []SnapshotSite
 	Networks                   []SnapshotNetwork
 	Devices                    []SnapshotDevice
 	NetworkMemberships         []SnapshotNetworkMembership
+	NetworkLinks               []SnapshotNetworkLink
 	DeviceLayoutCoordinates    []SnapshotDeviceLayoutCoordinate
 	ContainerLayoutCoordinates []SnapshotContainerLayoutCoordinate
 }
 
-// readSnapshotTopologySection 读取快照需要的六段网络拓扑数据。profileID
+// readSnapshotTopologySection 读取快照需要的七段网络拓扑数据。profileID
 // 非空时按该 profile 的授权范围裁剪设备，并把客户端实例关联只保留给发起
 // 拉取的客户端实例；为空时读取全量拓扑。站点与网络始终全部读取。
 func (s *Store) readSnapshotTopologySection(profileID, initiatingClientTokenID string) (snapshotTopologySection, error) {
@@ -1172,6 +1186,34 @@ func (s *Store) readSnapshotTopologySection(profileID, initiatingClientTokenID s
 		return snapshotTopologySection{}, err
 	}
 
+	networkIDs := make(map[string]bool, len(networks))
+	for _, network := range networks {
+		networkIDs[network.ID] = true
+	}
+	var links []SnapshotNetworkLink
+	linkRows, err := s.db.Query(`
+		SELECT from_network_id,to_network_id,note,created_at,updated_at
+		FROM network_links ORDER BY from_network_id,to_network_id`)
+	if err != nil {
+		return snapshotTopologySection{}, err
+	}
+	for linkRows.Next() {
+		var link SnapshotNetworkLink
+		if err := linkRows.Scan(
+			&link.FromNetworkID, &link.ToNetworkID, &link.Note, &link.CreatedAt, &link.UpdatedAt,
+		); err != nil {
+			linkRows.Close()
+			return snapshotTopologySection{}, err
+		}
+		if networkIDs[link.FromNetworkID] && networkIDs[link.ToNetworkID] {
+			links = append(links, link)
+		}
+	}
+	linkRows.Close()
+	if err := linkRows.Err(); err != nil {
+		return snapshotTopologySection{}, err
+	}
+
 	allCoordinates, err := s.snapshotDeviceLayoutCoordinates()
 	if err != nil {
 		return snapshotTopologySection{}, err
@@ -1193,6 +1235,7 @@ func (s *Store) readSnapshotTopologySection(profileID, initiatingClientTokenID s
 		Networks:                   networks,
 		Devices:                    devices,
 		NetworkMemberships:         memberships,
+		NetworkLinks:               links,
 		DeviceLayoutCoordinates:    coordinates,
 		ContainerLayoutCoordinates: containerCoordinates,
 	}, nil
@@ -1344,6 +1387,15 @@ func (s *Store) importSnapshot(snap *Snapshot, ownerImport bool) error {
 			membership.CreatedAt, membership.UpdatedAt,
 		); err != nil {
 			return fmt.Errorf("insert network membership %s/%s: %w", membership.DeviceID, membership.NetworkID, err)
+		}
+	}
+	for _, link := range snap.NetworkLinks {
+		if _, err := tx.Exec(`
+			INSERT INTO network_links(from_network_id,to_network_id,note,created_at,updated_at)
+			VALUES(?,?,?,?,?)`,
+			link.FromNetworkID, link.ToNetworkID, link.Note, link.CreatedAt, link.UpdatedAt,
+		); err != nil {
+			return fmt.Errorf("insert network link %s/%s: %w", link.FromNetworkID, link.ToNetworkID, err)
 		}
 	}
 	if err := importDeviceLayoutCoordinatesTx(tx, snap.DeviceLayoutCoordinates); err != nil {

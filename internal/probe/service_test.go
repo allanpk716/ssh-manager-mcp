@@ -18,6 +18,7 @@ import (
 	"ssh-manager-mcp/internal/models"
 	"ssh-manager-mcp/internal/proberesults"
 	"ssh-manager-mcp/internal/roles"
+	"ssh-manager-mcp/internal/sshbroker"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/testsshd"
 )
@@ -100,7 +101,7 @@ type dialResult struct {
 func (f *fakeLocalDial) dial(_ context.Context, address string, port int, timeout time.Duration) (time.Duration, error) {
 	current := f.inFlight.Add(1)
 	for {
-		peak := f.peak
+		peak := atomic.LoadInt64(&f.peak)
 		if current <= peak || atomic.CompareAndSwapInt64(&f.peak, peak, current) {
 			break
 		}
@@ -161,7 +162,7 @@ func TestServiceSelfProbeGroupsResultsByText(t *testing.T) {
 	}
 	text := report.Text()
 	for _, want := range []string{
-		"NAS:445  家A局域网 第1个地址  ✓3ms 刚刚",
+		"NAS:445  家A局域网 第1个地址  ✓3.0ms 刚刚",
 		"NAS:445  NetBird 第1个地址  ✗连接超时 刚刚",
 	} {
 		if !strings.Contains(text, want) {
@@ -188,7 +189,7 @@ func (*timeoutError) Temporary() bool { return true }
 
 // TestServiceTargetParsingDefaultsAndLimits: 目标按服务器编号优先解析；端口
 // 缺省用服务器条目端口或 22；重复目标只探测一次；超过 10 个目标报错并写
-// 明上限；写错的设备名给出「拓扑中没有这台设备」。
+// 明上限；写错的设备名给出「机器地图里没有这台设备」。
 func TestServiceTargetParsingDefaultsAndLimits(t *testing.T) {
 	fixture := newServiceFixture(t)
 	credentialID, err := fixture.store.SetCredential(&models.Credential{Type: models.CredPassword, Secret: []byte("pw")})
@@ -219,7 +220,7 @@ func TestServiceTargetParsingDefaultsAndLimits(t *testing.T) {
 	if !strings.Contains(text, serverResult.ServerID+":2202") {
 		t.Fatalf("server target must use the entry port:\n%s", text)
 	}
-	if !strings.Contains(text, "NAS:22  家A局域网 第1个地址  ✓4ms 刚刚") {
+	if !strings.Contains(text, "NAS:22  家A局域网 第1个地址  ✓4.0ms 刚刚") {
 		t.Fatalf("device target must default to port 22:\n%s", text)
 	}
 	if strings.Count(text, serverResult.ServerID+":2202") != 2 {
@@ -234,12 +235,12 @@ func TestServiceTargetParsingDefaultsAndLimits(t *testing.T) {
 		t.Fatalf("more than 10 targets must fail with the limit, got %v", err)
 	}
 	if _, err := service.Probe(context.Background(), Request{From: "self", Targets: []string{"不存在的设备"}}); err == nil ||
-		!strings.Contains(err.Error(), "拓扑中没有这台设备") {
+		!strings.Contains(err.Error(), "机器地图里没有这台设备") {
 		t.Fatalf("unknown device error = %v", err)
 	}
 }
 
-// TestServiceNoCommonNetworkAndMismatchNotes: 没有共同网络时写「无共同网络，
+// TestServiceNoCommonNetworkAndMismatchNotes: 没有已知线路时写「没有已知线路，
 // 未探测」；物理局域网全部失败且虚拟局域网可达时，两条说明都要出现。
 func TestServiceNoCommonNetworkAndMismatchNotes(t *testing.T) {
 	fixture := newServiceFixture(t)
@@ -258,7 +259,7 @@ func TestServiceNoCommonNetworkAndMismatchNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := report.Text()
-	if !strings.Contains(text, "云端机器:22  无共同网络，未探测") {
+	if !strings.Contains(text, "云端机器:22  没有已知线路，未探测") {
 		t.Fatalf("text missing the no-common-network line:\n%s", text)
 	}
 	if !strings.Contains(text, "登记与实际不一致：家A局域网（连接被拒绝）") {
@@ -504,7 +505,7 @@ func TestServiceRemoteProbeUsesFixedCommandAndParsesOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := report.Text()
-	if !strings.Contains(text, "NAS:445  家A局域网 第1个地址  ✓3ms 刚刚") ||
+	if !strings.Contains(text, "NAS:445  家A局域网 第1个地址  ✓3.0ms 刚刚") ||
 		!strings.Contains(text, "NAS:445  NetBird 第1个地址  ✗连接超时 刚刚") {
 		t.Fatalf("remote probe text =\n%s", text)
 	}
@@ -703,7 +704,41 @@ func TestServiceRemoteOriginWithoutDeviceFails(t *testing.T) {
 	}
 	service, _ := fixture.service((&fakeLocalDial{}).dial)
 	if _, err := service.Probe(context.Background(), Request{From: serverID, Targets: []string{"NAS"}}); err == nil ||
-		!strings.Contains(err.Error(), "起点服务器未关联拓扑设备") {
+		!strings.Contains(err.Error(), "起点服务器未关联机器地图里的设备") {
 		t.Fatalf("origin without device error = %v", err)
+	}
+}
+
+func TestServiceProbeCoversLinkedNetwork(t *testing.T) {
+	fixture := newServiceFixture(t)
+	if _, err := fixture.store.AddSite("公司", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddNetwork(models.Network{
+		Name: "公司局域网", Type: models.NetworkPhysical, SiteName: "公司",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddDevice("公司设备", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddNetworkMembership("公司设备", "公司局域网", "192.0.2.20"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddNetworkLink("家A局域网", "公司局域网", "", store.WriteSource{}); err != nil {
+		t.Fatal(err)
+	}
+
+	dial := &fakeLocalDial{outcomes: map[string]dialResult{
+		"192.0.2.20:22": {duration: 3 * time.Millisecond},
+	}}
+	service, _ := fixture.service(dial.dial)
+	report, err := service.Probe(context.Background(), Request{From: "self", Targets: []string{"公司设备"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Targets[0].NoCommonNetwork || len(report.Targets[0].Lines) != 1 ||
+		report.Targets[0].Lines[0].source != sshbroker.DialAddressLinked {
+		t.Fatalf("probe must cover the linked network: %+v", report.Targets[0])
 	}
 }

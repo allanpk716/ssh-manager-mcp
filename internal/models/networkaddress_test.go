@@ -2,8 +2,9 @@ package models
 
 import "testing"
 
-// TestPreferredNetworkAddress 覆盖首选网络地址的选取规则：只认物理或虚拟
-// 局域网候选，按列表顺序取第一个；兜底主机候选与空列表都不产生结果。
+// TestPreferredNetworkAddress 覆盖首选网络地址的选取规则：只认物理、互通
+// 或虚拟局域网候选，按列表顺序取第一个；兜底主机候选与空列表都不产生结
+// 果。
 func TestPreferredNetworkAddress(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -23,6 +24,13 @@ func TestPreferredNetworkAddress(t *testing.T) {
 				{Address: "100.64.0.10", Source: DialAddressSourceVirtual},
 			},
 			want: "100.64.0.10",
+		},
+		{
+			name: "互通的局域网候选",
+			candidates: []NetworkAddressCandidate{
+				{Address: "198.51.100.10", Source: DialAddressSourceLinked},
+			},
+			want: "198.51.100.10",
 		},
 		{
 			name: "物理局域网候选排在虚拟局域网候选之前",

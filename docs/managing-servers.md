@@ -87,7 +87,7 @@ understands what each box is and how to act safely:
 `--description` is supplementary free-text; `--tags` is free-form labels. Both are also
 shown to the agent.
 
-「这台机器在哪里」不再用元数据字段表达——由网络拓扑里机器直接登记的地点
+「这台机器在哪里」不再用元数据字段表达——由「机器地图」里机器直接登记的地点
 决定，`list_servers` 以只读 `site` 完整路径返回（见 ADR 0021）。
 
 > ⚠️ **Do not put secrets in any of these fields.** Keys, tokens, and PII entered here

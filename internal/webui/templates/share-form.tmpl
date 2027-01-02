@@ -4,6 +4,7 @@
 <p class="page-note">填完这一页就能给选中的服务器用。地址和密码会一起保存；密码不会显示。</p>
 {{if .ShareForm.Error}}<div class="operation-refusal"><p>{{.ShareForm.Error}}</p></div>{{end}}
 {{if .ShareForm.NeedsReverify}}<div class="operation-refusal"><p>保存前需要重新验证管理密码。<a href="{{.ShareForm.ReverifyPath}}">先重新验证</a></p></div>{{end}}
+{{if .ShareForm.ReachNotice}}<div class="notice notice-warning"><p>{{.ShareForm.ReachNotice}}</p></div>{{end}}
 <section class="resource-prerequisites">
 <h2>开始前要确认</h2>
 <ul>
@@ -41,6 +42,15 @@
 </label>
 {{else}}<p class="empty-inline">还没有服务器。先添加服务器，再来登记。</p>{{end}}
 </fieldset>
+{{template "share-reach-results" .}}
+{{if .Caps.CanManageShares}}
+<div class="form-field">
+<button type="submit" formaction="/ui/shares/new/reach" class="secondary-button" data-share-reach-check
+hx-post="/ui/shares/new/reach" hx-trigger="click" hx-target="#share-reach-results" hx-swap="outerHTML"
+hx-params="not password" hx-disabled-elt="this">检查能不能连上</button>
+<p class="form-help">从每台勾选的服务器实测连到网络硬盘 445 端口，每个地址测 3 次取中位数。检查不会发送共享账号或密码，也不会修改登记。</p>
+</div>
+{{end}}
 <details class="resource-more-options">
 <summary>更多选项</summary>
 <div class="form-field"><label for="share-drive">Windows 盘符（Windows 上的盘符）</label>
@@ -55,7 +65,7 @@
 <option value="">不指定，按地址自动登记</option>
 {{range .ShareForm.DeviceOptions}}<option value="{{.}}"{{if eq $.ShareForm.Device .}} selected{{end}}>{{.}}</option>{{end}}
 </select>
-<p class="form-help">只有你已经在「地点与网络」登记过这台网络硬盘时才需要选。</p></div>
+<p class="form-help">只有你已经在「机器地图」登记过这台网络硬盘时才需要选。</p></div>
 {{end}}
 {{if .ShareForm.PasswordSecrets}}
 <div class="form-field"><label for="share-password-secret">改用已保存的挂载密码</label>
@@ -68,7 +78,11 @@
 </details>
 <div class="form-actions">
 <a class="button-link" href="/ui/shares/">取消</a>
-<button type="submit" class="primary-button" data-note-submit disabled>保存</button>
+<button type="submit" class="primary-button" data-note-submit>保存</button>
+{{if and .ShareForm.Reach .ShareForm.Reach.Blocked}}
+<button type="submit" class="primary-button" name="force_save" value="1" data-note-submit>仍然保存</button>
+<button type="submit" class="secondary-button" name="reachable_only" value="1" data-note-submit>只给能连上的服务器用</button>
+{{end}}
 </div>
 </form>
 </section>

@@ -50,11 +50,60 @@ type fakePowerShellDriveServer struct {
 	commandDelay    time.Duration
 }
 
-var driveProbeInvocationPattern = regexp.MustCompile(`probe-one (\d+) (\S+) 445 (\d+)`)
+var driveProbeTablePattern = regexp.MustCompile(`\$a='([^']+)'`)
 var driveStatusMarkerPattern = regexp.MustCompile(`SSHMGR-SMBMAP:([0-9a-f]+):`)
 var driveEncodedStatusPattern = regexp.MustCompile(`SSHMGR-SMBMAP:([0-9a-f]+):(\d+):`)
 var driveArgumentPattern = regexp.MustCompile(`AddArgument\('([A-Z]):'\)`)
 var encodedCommandPattern = regexp.MustCompile(`powershell -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)`)
+
+type driveProbeEntry struct {
+	Index   int
+	Address string
+	Port    int
+	Timeout int
+}
+
+// driveProbeEntries 从固定探测命令里取回紧凑地址表。cmd 分支先解码
+// -EncodedCommand；PowerShell 分支直接读脚本。找不到 SSHMGR-PROBE 或地址
+// 表时返回 false，供测试区分探测命令与其他命令。
+func driveProbeEntries(command string) ([]driveProbeEntry, bool) {
+	script := command
+	if strings.Contains(command, "-EncodedCommand ") {
+		scripts := encodedCommandScripts(command)
+		if len(scripts) == 0 {
+			return nil, false
+		}
+		script = strings.Join(scripts, "\n")
+	}
+	if !strings.Contains(script, "SSHMGR-PROBE") {
+		return nil, false
+	}
+	match := driveProbeTablePattern.FindStringSubmatch(script)
+	if match == nil {
+		return nil, false
+	}
+	entries := make([]driveProbeEntry, 0)
+	for index, raw := range strings.Split(match[1], ";") {
+		fields := strings.Fields(raw)
+		if len(fields) != 3 {
+			return nil, false
+		}
+		port, portErr := strconv.Atoi(fields[1])
+		timeout, timeoutErr := strconv.Atoi(fields[2])
+		if portErr != nil || timeoutErr != nil {
+			return nil, false
+		}
+		entries = append(entries, driveProbeEntry{
+			Index: index, Address: fields[0], Port: port, Timeout: timeout,
+		})
+	}
+	return entries, len(entries) > 0
+}
+
+func isDriveProbeCommand(command string) bool {
+	_, ok := driveProbeEntries(command)
+	return ok
+}
 
 func (f *fakePowerShellDriveServer) handler(command string, stdin io.Reader) (string, string, int) {
 	stdinBytes, err := io.ReadAll(stdin)
@@ -80,14 +129,13 @@ func (f *fakePowerShellDriveServer) handler(command string, stdin io.Reader) (st
 		}
 		decodedCommand = strings.Join(bootstrapAndScripts, "\n")
 	}
-	if strings.Contains(decodedCommand, "probe-one ") {
+	if entries, ok := driveProbeEntries(decodedCommand); ok {
 		output := strings.Builder{}
-		for _, match := range driveProbeInvocationPattern.FindAllStringSubmatch(decodedCommand, -1) {
-			index, address := match[1], match[2]
-			if reachable[address] {
-				fmt.Fprintf(&output, "SSHMGR-PROBE %s ok 2 \n", index)
+		for _, entry := range entries {
+			if reachable[entry.Address] {
+				fmt.Fprintf(&output, "SSHMGR-PROBE %d ok 2 \n", entry.Index)
 			} else {
-				fmt.Fprintf(&output, "SSHMGR-PROBE %s fail 2 no-route\n", index)
+				fmt.Fprintf(&output, "SSHMGR-PROBE %d fail 2 no-route\n", entry.Index)
 			}
 		}
 		return output.String(), "", 0
@@ -273,7 +321,7 @@ func execNetworkDriveCommand(t *testing.T, fixture networkDriveFixture, command 
 func countNetworkDriveProbeCommands(commands []string) int {
 	count := 0
 	for _, command := range commands {
-		if strings.Contains(command, "probe-one ") {
+		if isDriveProbeCommand(command) {
 			count++
 		}
 	}
@@ -333,7 +381,7 @@ func TestNetworkDriveInjectionSkipsSilentlyWhenAuthorityTooOld(t *testing.T) {
 		NetworkDrivePreviewNote string                   `json:"network_drive_preview_note"`
 	}
 	unmarshalToolJSON(t, contextResult, &contextOutput)
-	wantNote := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	wantNote := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 	if len(contextOutput.UninjectedNetworkDrives) != 0 || contextOutput.NetworkDrivePreviewNote != wantNote {
 		t.Fatalf("旧权威端盘符预览 = %#v，说明 = %q", contextOutput.UninjectedNetworkDrives, contextOutput.NetworkDrivePreviewNote)
 	}
@@ -429,7 +477,7 @@ func TestNetworkDriveInjectionNetworkFailureSelectsNextCandidate(t *testing.T) {
 	}
 	fixture.fake.setMapStatus("ok")
 	stdout = execNetworkDriveCommand(t, fixture, "Get-ChildItem S:\\")
-	want := "user-command-output\n共享 datasets 的网络盘符 S：已使用虚拟局域网：办公虚拟局域网 第1个地址，性能可能下降；物理局域网地址不通：办公物理局域网 第1个地址（网络类映射失败）\n"
+	want := "user-command-output\n共享 datasets 的网络盘符 S：已使用虚拟局域网：办公虚拟局域网 第1个地址，性能可能下降；更高优先级直连线路不通：办公物理局域网 第1个地址（网络类映射失败）\n"
 	if stdout != want {
 		t.Fatalf("second command stdout = %q, want %q", stdout, want)
 	}
@@ -441,7 +489,8 @@ func TestNetworkDriveInjectionNetworkFailureSelectsNextCandidate(t *testing.T) {
 	if strings.Contains(commands[2], "192.0.2.10") {
 		t.Fatalf("second probe still covered the marked-unavailable address: %q", commands[2])
 	}
-	if !strings.Contains(commands[2], "probe-one 0 100.64.10.10 445 ") {
+	entries, ok := driveProbeEntries(commands[2])
+	if !ok || len(entries) != 1 || entries[0].Address != "100.64.10.10" || entries[0].Port != 445 {
 		t.Fatalf("second probe did not cover the next candidate: %q", commands[2])
 	}
 	if !strings.Contains(commands[3], `AddArgument('\\100.64.10.10\datasets')`) {
@@ -713,7 +762,7 @@ func seedNetworkDriveVault(t *testing.T, setup func(*networkDriveSeedSetup)) net
 	if err := st.AddPolicyRule(policy.CustomRule{
 		ID:          "DRIVE-INJECTION-LEAK",
 		Shells:      []models.ShellType{shellType},
-		Regex:       `WNetAddConnection2|probe-one|SSHMGR-SMBMAP`,
+		Regex:       `WNetAddConnection2|probe-one|SSHMGR-PROBE|SSHMGR-SMBMAP`,
 		Disposition: policy.DispositionBlock,
 		Explanation: "test rule that catches an injection step leaked into policy",
 	}); err != nil {
@@ -814,8 +863,10 @@ func TestNetworkDriveInjectionExecCommandPowerShell(t *testing.T) {
 	if len(commands) != 2 {
 		t.Fatalf("remote commands = %#v, want one probe and one wrapped command", commands)
 	}
-	if !strings.Contains(commands[0], "probe-one 0 192.0.2.10 445 ") ||
-		!strings.Contains(commands[0], "probe-one 1 100.64.10.10 445 ") {
+	entries, ok := driveProbeEntries(commands[0])
+	if !ok || len(entries) != 2 ||
+		entries[0].Address != "192.0.2.10" || entries[0].Port != 445 ||
+		entries[1].Address != "100.64.10.10" || entries[1].Port != 445 {
 		t.Fatalf("probe command does not cover both common networks in order: %q", commands[0])
 	}
 	wrapped := commands[1]
@@ -980,9 +1031,9 @@ func TestNetworkDriveInjectionBackgroundStreamingRemovesStatusLines(t *testing.T
 			standardInputs = append(standardInputs, append([]byte(nil), stdinBytes...))
 			commandMu.Unlock()
 
-			if strings.Contains(command, "probe-one ") {
-				for _, match := range driveProbeInvocationPattern.FindAllStringSubmatch(command, -1) {
-					_, _ = fmt.Fprintf(stdout, "SSHMGR-PROBE %s ok 2 \n", match[1])
+			if entries, ok := driveProbeEntries(command); ok {
+				for _, entry := range entries {
+					_, _ = fmt.Fprintf(stdout, "SSHMGR-PROBE %d ok 2 \n", entry.Index)
 				}
 				return 0
 			}
@@ -1065,7 +1116,7 @@ func TestNetworkDriveInjectionBackgroundStreamingRemovesStatusLines(t *testing.T
 	commandMu.Lock()
 	gotCommands, gotInputs := append([]string(nil), commands...), append([][]byte(nil), standardInputs...)
 	commandMu.Unlock()
-	if len(gotCommands) != 2 || !strings.Contains(gotCommands[0], "probe-one ") ||
+	if len(gotCommands) != 2 || !isDriveProbeCommand(gotCommands[0]) ||
 		!strings.Contains(gotCommands[1], "WNetAddConnection2") {
 		t.Fatalf("background commands = %#v, want one probe and one wrapped command", gotCommands)
 	}
@@ -1153,7 +1204,7 @@ func TestNetworkDriveInjectionContextPreviewDoesNotProbe(t *testing.T) {
 }
 
 // TestNetworkDriveInjectionContextPreviewReasons 覆盖执行前预览里的未注入
-// 原因：认证失败暂停、读不到合法密码、没有共同网络。
+// 原因：认证失败暂停、读不到合法密码、没有已知直连线路。
 func TestNetworkDriveInjectionContextPreviewReasons(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -1174,7 +1225,7 @@ func TestNetworkDriveInjectionContextPreviewReasons(t *testing.T) {
 			setup:     func(setup *networkDriveSeedSetup) { setup.disjointNetworks = true },
 			wantShare: "datasets",
 			wantDrive: "S",
-			wantTexts: []string{"没有共同网络", "未探测"},
+			wantTexts: []string{"没有已知直连线路", "未探测"},
 		},
 	}
 	for _, test := range tests {
@@ -1546,6 +1597,7 @@ func TestNetworkDriveToolDescriptionsExplainVisibility(t *testing.T) {
 		for _, want := range []string{
 			"Windows network drives are mapped before each command in that command's SSH session",
 			"the mapping password never appears in a target process command line",
+			"Drive selection uses only a registered common physical network, registered linked network, or common virtual network",
 			"Desktop sessions, Windows services, scheduled tasks, upload_file, upload_content, download_file, streaming relay sessions, port forwarding, and processes that keep running after the command ends cannot see those drives; relay_file Windows local-copy tasks are the exception because they run in one injected command session",
 		} {
 			if !strings.Contains(descriptions[name], want) {
@@ -1574,7 +1626,8 @@ func TestNetworkDriveToolDescriptionsExplainVisibility(t *testing.T) {
 	}
 	if !strings.Contains(descriptions["list_shares"],
 		"For Windows servers the fixed drive letter is mapped before each exec_command or exec_background command in that command's SSH session; relay_file Windows local-copy tasks create the same kind of injected command session") ||
-		!strings.Contains(descriptions["list_shares"], "Desktop sessions, Windows services, scheduled tasks, separate file-transfer sessions, and processes that outlive the command cannot see it") {
+		!strings.Contains(descriptions["list_shares"], "Desktop sessions, Windows services, scheduled tasks, separate file-transfer sessions, and processes that outlive the command cannot see it") ||
+		!strings.Contains(descriptions["list_shares"], "the registered route code same-lan, linked-lan, virtual-lan, or none") {
 		t.Fatalf("list_shares description missing Windows drive usage: %s", descriptions["list_shares"])
 	}
 	if !strings.Contains(descriptions["exec_context"], "planned_network_drives") ||
@@ -2063,7 +2116,7 @@ func TestNetworkDriveInjectionSkipsServerOutsideWritableList(t *testing.T) {
 	if len(commands) != 1 {
 		t.Fatalf("remote commands = %#v, want only the user command", commands)
 	}
-	if strings.Contains(commands[0], "WNetAddConnection2") || strings.Contains(commands[0], "probe-one") {
+	if strings.Contains(commands[0], "WNetAddConnection2") || isDriveProbeCommand(commands[0]) {
 		t.Fatalf("server outside the writable list received an injection step: %q", commands[0])
 	}
 	if len(inputs[0]) != 0 {
@@ -2133,7 +2186,7 @@ func TestNetworkDriveInjectionStopsAfterServerLeavesWritableList(t *testing.T) {
 	if len(commands) != 3 {
 		t.Fatalf("remote commands = %#v, want one probe and one mapping before revoke, then only the user command", commands)
 	}
-	if strings.Contains(commands[2], "probe-one") || strings.Contains(commands[2], "WNetAddConnection2") ||
+	if isDriveProbeCommand(commands[2]) || strings.Contains(commands[2], "WNetAddConnection2") ||
 		strings.Contains(commands[2], "SSHMGR-SMBMAP") {
 		t.Fatalf("command after revoke still contains an injection step: %q", commands[2])
 	}
@@ -2182,7 +2235,7 @@ func TestNetworkDriveInjectionLeavesPosixServerUnchanged(t *testing.T) {
 	if len(commands) != 1 {
 		t.Fatalf("remote commands = %#v, want only the user command", commands)
 	}
-	if strings.Contains(commands[0], "WNetAddConnection2") || strings.Contains(commands[0], "probe-one") {
+	if strings.Contains(commands[0], "WNetAddConnection2") || isDriveProbeCommand(commands[0]) {
 		t.Fatalf("POSIX server received a Windows injection step: %q", commands[0])
 	}
 	if len(inputs[0]) != 0 {
@@ -2428,7 +2481,7 @@ func TestNetworkDriveInjectionAuthenticationPauseCoversAllServers(t *testing.T) 
 	if len(commands) != 3 {
 		t.Fatalf("remote commands = %#v, want one probe and one mapping on the first server only", commands)
 	}
-	if strings.Contains(commands[2], "WNetAddConnection2") || strings.Contains(commands[2], "probe-one") {
+	if strings.Contains(commands[2], "WNetAddConnection2") || isDriveProbeCommand(commands[2]) {
 		t.Fatalf("second server received the paused share mapping:\n%s", commands[2])
 	}
 	if len(inputs[2]) != 0 {
@@ -2501,7 +2554,7 @@ func TestNetworkDriveInjectionAuthenticationPauseRecoversAfterVersionChange(t *t
 }
 
 // TestNetworkDriveInjectionNoCommonNetworkWarnsWithoutProbe 钉住拓扑缺口
-// 呈现：目标设备与提供方设备没有共同网络时不探测、不盲试全部地址，警告
+// 呈现：目标设备与提供方设备没有已知直连线路时不探测、不盲试全部地址，警告
 // 说明原因并列出双方各自所在的网络名。
 func TestNetworkDriveInjectionNoCommonNetworkWarnsWithoutProbe(t *testing.T) {
 	useManualNetworkDriveClock(t)
@@ -2511,7 +2564,7 @@ func TestNetworkDriveInjectionNoCommonNetworkWarnsWithoutProbe(t *testing.T) {
 
 	stdout := execNetworkDriveCommand(t, fixture, "Get-Location")
 	wantParts := []string{
-		"共享 datasets 的网络盘符 S：未注入：目标服务器所属设备与共享存储提供方设备没有共同网络，未探测",
+		"共享 datasets 的网络盘符 S：未注入：目标服务器所属设备与共享存储提供方设备没有已知直连线路，未探测",
 		"共享存储提供方设备所在网络：办公物理局域网、办公虚拟局域网",
 		"目标服务器所属设备所在网络：办公管理网络",
 	}
@@ -2526,7 +2579,7 @@ func TestNetworkDriveInjectionNoCommonNetworkWarnsWithoutProbe(t *testing.T) {
 		}
 	}
 	commands, inputs := fixture.fake.recorded()
-	if len(commands) != 1 || strings.Contains(commands[0], "probe-one") ||
+	if len(commands) != 1 || isDriveProbeCommand(commands[0]) ||
 		strings.Contains(commands[0], "WNetAddConnection2") {
 		t.Fatalf("disjoint topology must not probe or inject: %#v", commands)
 	}
@@ -2545,7 +2598,7 @@ func TestNetworkDriveInjectionNoDeviceWarnsWithoutProbe(t *testing.T) {
 
 	stdout := execNetworkDriveCommand(t, fixture, "Get-Location")
 	wantParts := []string{
-		"共享 datasets 的网络盘符 S：未注入：目标服务器未关联拓扑设备，未探测",
+		"共享 datasets 的网络盘符 S：未注入：目标服务器未关联机器地图里的设备，未探测",
 		"共享存储提供方设备所在网络：办公物理局域网、办公虚拟局域网",
 		"目标服务器所属设备所在网络：（无）",
 	}
@@ -2555,7 +2608,7 @@ func TestNetworkDriveInjectionNoDeviceWarnsWithoutProbe(t *testing.T) {
 		}
 	}
 	commands, inputs := fixture.fake.recorded()
-	if len(commands) != 1 || strings.Contains(commands[0], "probe-one") ||
+	if len(commands) != 1 || isDriveProbeCommand(commands[0]) ||
 		strings.Contains(commands[0], "WNetAddConnection2") {
 		t.Fatalf("server without a device must not probe or inject: %#v", commands)
 	}
@@ -2576,8 +2629,8 @@ func TestNetworkDriveInjectionAllCandidatesUnreachableWarnsSafely(t *testing.T) 
 	stdout := execNetworkDriveCommand(t, fixture, "Get-Location")
 	wantParts := []string{
 		"全部候选地址在目标服务器上探测失败，登记与实际不一致：",
-		"办公物理局域网 第1个地址  ✗无路由 2ms",
-		"办公虚拟局域网 第1个地址  ✗无路由 2ms",
+		"办公物理局域网（同一物理局域网）第1个地址  ✗无路由 2.0ms",
+		"办公虚拟局域网（虚拟局域网）第1个地址  ✗无路由 2.0ms",
 	}
 	for _, want := range wantParts {
 		if !strings.Contains(stdout, want) {
@@ -2611,7 +2664,7 @@ func TestNetworkDriveInjectionUsesVirtualNetworkWithNote(t *testing.T) {
 	})
 
 	stdout := execNetworkDriveCommand(t, fixture, "Get-ChildItem S:\\")
-	want := "user-command-output\n共享 datasets 的网络盘符 S：已使用虚拟局域网：办公虚拟局域网 第1个地址，性能可能下降；物理局域网地址不通：办公物理局域网 第1个地址  ✗无路由 2ms\n"
+	want := "user-command-output\n共享 datasets 的网络盘符 S：已使用虚拟局域网：办公虚拟局域网 第1个地址，性能可能下降；更高优先级直连线路不通：办公物理局域网（同一物理局域网）第1个地址  ✗无路由 2.0ms\n"
 	if stdout != want {
 		t.Fatalf("stdout = %q, want %q", stdout, want)
 	}

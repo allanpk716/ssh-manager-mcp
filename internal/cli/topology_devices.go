@@ -85,14 +85,12 @@ func devicesListCmd() *cobra.Command {
 					}
 				}
 				fmt.Fprintln(out, "已归类设备：")
-				printDeviceSection(out, categorized, tree)
+				printDeviceSection(out, s, categorized, tree)
 				fmt.Fprintln(out, "未归类设备：")
-				printDeviceSection(out, withoutMembership, tree)
+				printDeviceSection(out, s, withoutMembership, tree)
 				return nil
 			}
-			for _, device := range devices {
-				printDevice(out, device, nil, device.Memberships, tree)
-			}
+			printDeviceSection(out, s, devices, tree)
 			return nil
 		},
 	}
@@ -103,13 +101,15 @@ func devicesListCmd() *cobra.Command {
 	return c
 }
 
-func printDeviceSection(out io.Writer, devices []*models.Device, tree *models.SiteTree) {
+func printDeviceSection(out io.Writer, s *store.Store, devices []*models.Device, tree *models.SiteTree) {
 	if len(devices) == 0 {
 		fmt.Fprintln(out, "  无")
 		return
 	}
 	for _, device := range devices {
-		printDevice(out, device, nil, device.Memberships, tree)
+		// 读不到服务器条目时按没有条目显示，不影响其余内容。
+		entries, _ := s.ListServersForDevice(device.Name)
+		printDevice(out, device, entries, device.Memberships, tree)
 	}
 }
 

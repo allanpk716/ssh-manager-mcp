@@ -70,8 +70,7 @@ func TestMoreMenuShowsGroupsSummariesAndAccountActions(t *testing.T) {
 		"下面这些不设置也能正常使用。",
 		"更安全", "危险命令保护", `/ui/command-policy/`, "权限分组（Profile）", `/ui/authorization/profiles`,
 		"管理更多服务器", "软件清单", `/ui/software-inventory/`,
-		"地点与网络", `/ui/more/locations-networks/`,
-		"网络拓扑图", `/ui/topology/`,
+		"机器地图", `/ui/topology/`,
 		"给高级用户", "设置", `/ui/ops/settings`, "手动管理访问令牌", `/ui/ops/access-tokens`,
 		"手动添加电脑", `/ui/ops/clients/new`,
 		`action="/ui/logout"`, "退出登录",
@@ -113,7 +112,7 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 	for _, want := range []string{
 		"常用", "备份", "把服务器资料存一份", "检查更新", "操作记录", "看 AI 助手执行过什么",
 		"下面这些不设置也能正常使用。",
-		"权限分组（Profile）", "更安全", "管理更多服务器", "地点与网络", "网络拓扑图",
+		"权限分组（Profile）", "更安全", "管理更多服务器", "机器地图",
 		"给高级用户", "手动管理访问令牌",
 	} {
 		if !strings.Contains(standaloneBody, want) {
@@ -127,7 +126,7 @@ func TestMoreMenuHidesUnavailableRowsByRole(t *testing.T) {
 	}
 
 	clientBody := standalone(RoleClient)
-	for _, want := range []string{"连接详情", "重新加入中心机", "网络拓扑", "操作记录"} {
+	for _, want := range []string{"连接详情", "重新加入中心机", "机器地图", "操作记录"} {
 		if !strings.Contains(clientBody, want) {
 			t.Fatalf("电脑“更多”菜单应显示 %q：\n%s", want, clientBody)
 		}

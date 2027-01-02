@@ -166,7 +166,7 @@ func TestMountShareClientOldAuthoritySnapshotRefuses(t *testing.T) {
 	if !isError {
 		t.Fatalf("旧权威端快照应报错，实际返回：%#v", output)
 	}
-	want := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	want := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 	if strings.Join(texts, "\n") != want {
 		t.Fatalf("报错文本 = %q，期待 %q", strings.Join(texts, "\n"), want)
 	}

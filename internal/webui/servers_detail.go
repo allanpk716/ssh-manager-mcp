@@ -2,6 +2,7 @@ package webui
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -135,6 +136,11 @@ type serverDetailTopologyView struct {
 	HasDevice    bool
 	DeviceName   string
 	LocationPath string
+	// LocalConnection 是「从本机连接」行：走哪条线路、耗时与测量时间；
+	// 没有本机实测时不显示。
+	LocalConnection *serverDetailLocalConnectionView
+	// MachineMapHref 预选这台机器为起点跳到机器地图。
+	MachineMapHref string
 	// PreferredNetworkAddress 来自设备连接候选；列表卡片与详情页页头共用
 	// 同一选取规则，只取物理或虚拟局域网候选，不把其他地址当成网络成员地
 	// 址。
@@ -149,6 +155,12 @@ type serverDetailTopologyView struct {
 	CanEditAddresses        bool
 	LocationOpen            bool
 	NewLocationHref         string
+}
+
+// serverDetailLocalConnectionView 是地址卡片里「从本机连接」的展示行。
+type serverDetailLocalConnectionView struct {
+	LineText       string
+	MeasuredAtText string
 }
 
 // serverDetailSoftwareView 是软件清单入口卡片的数据；摘要与清单明细都来
@@ -522,6 +534,27 @@ func (h *handler) serverDetailTopologyView(
 	}
 	if device == nil {
 		return view
+	}
+	view.MachineMapHref = "/ui/topology/?from=" + url.QueryEscape(detail.ID)
+	if h.cfg.TopologyRouteMeasure != nil {
+		result, err := h.cfg.TopologyRouteMeasure.MeasureRoute(
+			h.requestClientInstance(r), TopologyProbeOriginSelf, device.Name, false)
+		if err == nil && result != nil {
+			for _, line := range result.Lines {
+				if !line.OK {
+					continue
+				}
+				lineText := fmt.Sprintf("走%s「%s」，%s", line.TypeLabel, line.NetworkName, line.DurationText)
+				if line.IsLoginAddress {
+					lineText = fmt.Sprintf("走%s，%s", line.TypeLabel, line.DurationText)
+				}
+				view.LocalConnection = &serverDetailLocalConnectionView{
+					LineText:       lineText,
+					MeasuredAtText: result.MeasuredAtText,
+				}
+				break
+			}
+		}
 	}
 	view.PreferredNetworkAddress = preferredNetworkAddress(device.Candidates)
 	view.LocationPath = device.LocationPath

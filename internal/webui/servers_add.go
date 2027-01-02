@@ -197,10 +197,10 @@ func applyAddFormContext(form *ServerAddForm, query url.Values, topology *Topolo
 		return "", ""
 	}
 	if topology == nil {
-		return "新增上下文不存在", "读取不到选择的网络或设备，请回到网络拓扑后重新进入。"
+		return "新增上下文不存在", "读取不到选择的网络或设备，请回到机器地图后重新进入。"
 	}
 	if networkName != "" && deviceName != "" {
-		return "新增上下文无效", "不能同时预选网络与设备，请回到网络拓扑后重新进入。"
+		return "新增上下文无效", "不能同时预选网络与设备，请回到机器地图后重新进入。"
 	}
 	if networkName != "" {
 		for _, network := range topology.Networks {
@@ -215,11 +215,11 @@ func applyAddFormContext(form *ServerAddForm, query url.Values, topology *Topolo
 				form.VirtualNetworkNames = []string{network.Name}
 				form.SiteName = network.SiteName
 			default:
-				return "新增上下文无效", "选择的网络类型不支持预选，请回到网络拓扑后重新进入。"
+				return "新增上下文无效", "选择的网络类型不支持预选，请回到机器地图后重新进入。"
 			}
 			return "", ""
 		}
-		return "网络不存在", "选择的物理局域网或虚拟局域网不存在，请回到网络拓扑后重新进入。"
+		return "网络不存在", "选择的物理局域网或虚拟局域网不存在，请回到机器地图后重新进入。"
 	}
 	if deviceOnly {
 		return "新增上下文无效", "设备详情入口只能新增服务器条目，请从类型选择页新增其他设备。"
@@ -231,7 +231,7 @@ func applyAddFormContext(form *ServerAddForm, query url.Values, topology *Topolo
 			return "", ""
 		}
 	}
-	return "设备不存在", "选择的设备不存在，请回到网络拓扑后重新进入。"
+	return "设备不存在", "选择的设备不存在，请回到机器地图后重新进入。"
 }
 
 func defaultServerAddForm() *ServerAddForm {

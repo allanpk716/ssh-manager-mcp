@@ -30,8 +30,8 @@ const (
 var (
 	ErrUnsupportedSystem   = errors.New("目标服务器操作系统不支持共享存储挂载")
 	ErrNoSudo              = errors.New("服务器条目没有配置 sudo 凭据，请先由 owner 配置 sudo")
-	ErrTargetWithoutDevice = errors.New("目标服务器未关联拓扑设备，请 owner 先把服务器归到设备上")
-	ErrNoCandidate         = errors.New("目标服务器与提供方设备没有可连通的共同网络候选地址")
+	ErrTargetWithoutDevice = errors.New("目标服务器还没有归到机器，请 owner 先把服务器归到机器上")
+	ErrNoCandidate         = errors.New("目标服务器与共享存储提供方设备没有已知直连线路")
 	ErrUnsafeShareName     = errors.New("共享名不能作为 Linux 挂载点使用")
 	ErrUnsafeDarwinName    = errors.New("共享名不能作为 macOS 挂载点使用")
 )
@@ -68,21 +68,22 @@ type Request struct {
 	Password []byte
 }
 
-// Candidate 是一个已按共同网络规则排好序的候选地址。Address 只在进程内
+// Candidate 是一个已按直连规则排好序的候选地址。Address 只在进程内
 // 使用，输出与审计只带网络名和登记序号。
 type Candidate struct {
 	Address           string
 	Network           string
 	Sequence          int
 	Physical          bool
+	Linked            bool
 	RegistrationOrder int64
 }
 
-// Selection 是一次候选地址探测的安全结论。Reachable 保持共同网络规划里
+// Selection 是一次候选地址探测的安全结论。Reachable 保持直连候选规划里
 // 的连通顺序；Attempts 保留逐地址探测结论，供成功降级与整体失败呈现使
 // 用。
 type Selection struct {
-	// Reachable 保持共同网络规划里的连通顺序。重复挂载要把全部连通地址
+	// Reachable 保持直连候选规划里的连通顺序。重复挂载要把全部连通地址
 	// 交给远端固定命令，才能在锁内优先保留现有地址。
 	Reachable []*Candidate
 	Attempts  []ProbeAttempt
@@ -96,6 +97,7 @@ type Result struct {
 	Action          string
 	Notices         []string
 	Physical        bool
+	Linked          bool
 	Attempts        []ProbeAttempt
 }
 
@@ -272,7 +274,7 @@ func (s *Service) mountWithSystem(
 	return &Result{
 		MountPoint: flow.mountPoint(request.Share.Name), Network: selected.Network,
 		NetworkSequence: selected.Sequence, Action: action, Notices: notices,
-		Physical: selected.Physical, Attempts: selection.Attempts,
+		Physical: selected.Physical, Linked: selected.Linked, Attempts: selection.Attempts,
 	}, nil
 }
 
@@ -315,7 +317,11 @@ func (s *Service) selectCandidate(
 	if err != nil {
 		return nil, err
 	}
-	plan := sshbroker.PlanCommonNetworkAddresses(providerMemberships, targetMemberships)
+	networkLinks, err := s.Store.ListNetworkLinks()
+	if err != nil {
+		return nil, err
+	}
+	plan := sshbroker.PlanDirectAddresses(providerMemberships, targetMemberships, networkLinks)
 	if len(plan.Candidates) == 0 {
 		return nil, &SelectionFailure{
 			Reason:           SelectionErrorNoCommonNetwork,
@@ -344,22 +350,44 @@ func (s *Service) selectCandidate(
 			"候选地址探测失败：%w", sanitizedExecError(execErr)))
 	}
 	results := probe.ParseShellProbeOutput(result.Stdout, len(items))
+	type probeResultKey struct {
+		network string
+		address string
+	}
+	resultByCandidate := make(map[probeResultKey]probe.ShellProbeResult, len(results))
+	observations := make([]sshbroker.DialObservation, 0, len(results))
+	observedAt := time.Now()
+	for index, probeResult := range results {
+		candidate := plan.Candidates[index]
+		key := probeResultKey{network: candidate.NetworkName, address: candidate.Address}
+		resultByCandidate[key] = probeResult
+		observations = append(observations, sshbroker.DialObservation{
+			Network: candidate.NetworkName, Address: candidate.Address, OK: probeResult.OK,
+			Duration: probeResult.Duration, ObservedAt: observedAt,
+			Source: sshbroker.DialObservationSourceProbe,
+		})
+	}
+	plan = sshbroker.OrderDialPlanByMeasuredResults(plan, observations, observedAt)
 	reachable := make([]*Candidate, 0, len(results))
 	attempts := make([]ProbeAttempt, 0, len(results))
-	for index, probeResult := range results {
+	for _, candidate := range plan.Candidates {
+		probeResult := resultByCandidate[probeResultKey{
+			network: candidate.NetworkName, address: candidate.Address,
+		}]
 		attempts = append(attempts, ProbeAttempt{
-			NetworkName:     plan.Candidates[index].NetworkName,
-			NetworkSequence: plan.Candidates[index].NetworkSequence,
-			Physical:        plan.Candidates[index].Source == sshbroker.DialAddressPhysical,
+			NetworkName:     candidate.NetworkName,
+			NetworkSequence: candidate.NetworkSequence,
+			Physical:        candidate.Source == sshbroker.DialAddressPhysical,
+			Linked:          candidate.Source == sshbroker.DialAddressLinked,
 			OK:              probeResult.OK,
 			ErrorCategory:   probeResult.Category,
 			DurationMilli:   probeResult.Duration.Milliseconds(),
 		})
 		if probeResult.OK {
-			candidate := plan.Candidates[index]
 			reachable = append(reachable, &Candidate{
 				Address: candidate.Address, Network: candidate.NetworkName,
 				Sequence: candidate.NetworkSequence, Physical: candidate.Source == sshbroker.DialAddressPhysical,
+				Linked:            candidate.Source == sshbroker.DialAddressLinked,
 				RegistrationOrder: candidate.RegistrationOrder,
 			})
 		}

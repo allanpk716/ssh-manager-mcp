@@ -7,7 +7,7 @@ import (
 )
 
 func TestDefaultHintTopologyChanges(t *testing.T) {
-	const topologyChangedText = "网络拓扑已变化，list_servers 的 site、networks、device 字段可能不同"
+	const topologyChangedText = "机器地图已变化，list_servers 的 site、networks、device 字段可能不同"
 	baseSnapshot := func(revision int64) *store.Snapshot {
 		return &store.Snapshot{
 			SnapshotRevision: revision,
@@ -29,6 +29,10 @@ func TestDefaultHintTopologyChanges(t *testing.T) {
 			NetworkMemberships: []store.SnapshotNetworkMembership{{
 				DeviceID: "device-1", NetworkID: "network-1", Address: "192.0.2.10",
 				CreatedAt: 1000, UpdatedAt: 1001,
+			}},
+			NetworkLinks: []store.SnapshotNetworkLink{{
+				FromNetworkID: "network-1", ToNetworkID: "network-2",
+				Note: "原互通备注", CreatedAt: 1000, UpdatedAt: 1001,
 			}},
 		}
 	}
@@ -67,6 +71,12 @@ func TestDefaultHintTopologyChanges(t *testing.T) {
 			},
 		},
 		{
+			name: "互通的局域网变化",
+			fresh: func(snap *store.Snapshot) {
+				snap.NetworkLinks[0].Note = "新互通备注"
+			},
+		},
+		{
 			name: "只改布局坐标",
 			fresh: func(snap *store.Snapshot) {
 				snap.DeviceLayoutCoordinates = []store.SnapshotDeviceLayoutCoordinate{{
@@ -87,6 +97,8 @@ func TestDefaultHintTopologyChanges(t *testing.T) {
 				snap.Devices[0].CreatedAt, snap.Devices[0].UpdatedAt = 2000, 2001
 				snap.NetworkMemberships[0].CreatedAt = 2000
 				snap.NetworkMemberships[0].UpdatedAt = 2001
+				snap.NetworkLinks[0].CreatedAt = 2000
+				snap.NetworkLinks[0].UpdatedAt = 2001
 			},
 		},
 	}
@@ -123,7 +135,7 @@ func TestDefaultHintMergesServerAndTopologyChanges(t *testing.T) {
 		Devices: []store.SnapshotDevice{{ID: "device-1", Name: "工作站"}},
 	}
 	got := Default().Hint(old, fresh)
-	want := "权威端配置已更新（修订号 10 → 11）：新增服务器 extra；网络拓扑已变化，list_servers 的 site、networks、device 字段可能不同"
+	want := "权威端配置已更新（修订号 10 → 11）：新增服务器 extra；机器地图已变化，list_servers 的 site、networks、device 字段可能不同"
 	if got != want {
 		t.Fatalf("服务器与拓扑差异应合并成一条提示，实际 = %q，应为 %q", got, want)
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -142,8 +143,12 @@ func TestCacheExecSelectsPhysicalNetworkAddress(t *testing.T) {
 			t.Fatalf("connection notes must be absent when no address was skipped: %s", text.Text)
 		}
 	}
-	if connections.Load() != 1 {
-		t.Fatalf("fixture connections = %d, want exactly the physical address attempt", connections.Load())
+	deadline := time.Now().Add(2 * time.Second)
+	for connections.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if connections.Load() != 2 {
+		t.Fatalf("fixture connections = %d, want the SSH attempt plus one background TCP probe", connections.Load())
 	}
 }
 

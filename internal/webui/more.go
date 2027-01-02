@@ -14,9 +14,10 @@ const (
 // 好，模板只负责排版；读取单项摘要失败时显示固定提示，不影响其余入口。
 type moreView struct {
 	SoftwareInventorySummary string
-	LocationsNetworksSummary string
-	TopologySummary          string
-	BackupSummary            string
+	// MachineMapSummary 是「机器地图」行的右侧摘要，例如
+	// 「23 台机器 · 5 个网络 · 7 处要看一下」。
+	MachineMapSummary string
+	BackupSummary     string
 }
 
 // registerMoreRoutes 注册“更多”菜单页与地点网络管理页。客户端只注册只读
@@ -70,14 +71,13 @@ func (h *handler) buildMoreView(r *http.Request) (*moreView, error) {
 		data, err := h.cfg.Topology.Topology(h.requestClientInstance(r), "")
 		switch {
 		case err != nil:
-			view.LocationsNetworksSummary = "读取失败"
+			view.MachineMapSummary = "读取失败"
 		default:
-			view.LocationsNetworksSummary = fmt.Sprintf("%d 个地点 · %d 个网络", len(data.Sites), len(data.Networks))
-		}
-		if h.caps.CanEditTopology {
-			view.TopologySummary = "电脑可编辑"
-		} else {
-			view.TopologySummary = "仅查看"
+			view.MachineMapSummary = fmt.Sprintf("%d 台机器 · %d 个网络",
+				len(data.Devices), len(data.Networks))
+			if issueCount := h.machineMapIssueCount(r, data); issueCount > 0 {
+				view.MachineMapSummary += fmt.Sprintf(" · %d 处要看一下", issueCount)
+			}
 		}
 	}
 	if h.cfg.Ops != nil && h.caps.CanManageBackups {
@@ -92,4 +92,16 @@ func (h *handler) buildMoreView(r *http.Request) (*moreView, error) {
 		}
 	}
 	return view, nil
+}
+
+// machineMapIssueCount 统计还没被「不再提示」的登记问题数量。
+func (h *handler) machineMapIssueCount(r *http.Request, data *TopologyData) int {
+	if h.cfg.TopologyIssues == nil {
+		return 0
+	}
+	issues, _, err := h.machineMapIssues(r, data)
+	if err != nil {
+		return 0
+	}
+	return len(issues)
 }

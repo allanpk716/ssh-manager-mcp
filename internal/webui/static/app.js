@@ -117,14 +117,17 @@
     }
   }
 
-  // 备注必填表单：备注为空时保持创建按钮禁用；服务端存储层仍会再校验。
+  // 备注必填表单：页面脚本加载后再禁用空备注时的提交按钮；无脚本环境
+  // 直接提交，由服务端校验，避免按钮永远不可点。
   function updateRequiredNoteForm(form) {
     var note = form.querySelector("[data-required-note]");
-    var submit = form.querySelector("[data-note-submit]");
-    if (note === null || submit === null) {
+    var submits = form.querySelectorAll("[data-note-submit]");
+    if (note === null || submits.length === 0) {
       return;
     }
-    submit.disabled = note.value.trim() === "";
+    submits.forEach(function (submit) {
+      submit.disabled = note.value.trim() === "";
+    });
   }
 
   // 共享存储新建页：把 Windows 网络路径或 smb:// 地址拆成「地址」与「共
@@ -189,6 +192,43 @@
       });
     });
   }
+
+  // 共享存储新建页：检查与保存期间把按钮文字换成「正在检查…」，避免
+  // owner 以为页面卡住。检查按钮经 htmx 异步请求；保存按钮在整表提交
+  // 前改字，提交本身不受影响（这些按钮不带名字，禁用不会丢字段）。
+  function initShareReachButtons() {
+     document.querySelectorAll("[data-share-reach-check]").forEach(function (button) {
+       var original = button.textContent;
+       document.body.addEventListener("htmx:beforeRequest", function (event) {
+        var source = (event.detail && event.detail.elt) || event.target;
+        if (source !== button) {
+           return;
+         }
+         button.textContent = "正在检查…";
+       });
+       document.body.addEventListener("htmx:afterRequest", function (event) {
+        var source = (event.detail && event.detail.elt) || event.target;
+        if (source !== button) {
+           return;
+         }
+         button.textContent = original;
+         button.disabled = false;
+       });
+     });
+     document.querySelectorAll("[data-share-address-form]").forEach(function (form) {
+       form.addEventListener("submit", function () {
+         var active = document.activeElement;
+         var submitter = active !== null && active.form === form ? active : null;
+         if (submitter === null || !submitter.hasAttribute("data-note-submit")) {
+           return;
+         }
+         window.setTimeout(function () {
+           submitter.textContent = "正在检查…";
+           submitter.disabled = true;
+         }, 0);
+       });
+     });
+   }
 
   // 加入中心机页：搜索结果出来前「申请加入」保持不可点；手动填写了加入
   // 地址时立即可提交。无脚本环境不输出 disabled 属性，原生表单仍可提交，
@@ -1344,6 +1384,7 @@
   initShareAddressForms();
   initResourcePasswordToggles();
   initRequiredNoteForms();
+  initShareReachButtons();
   initJoinForms();
   // 服务器详情分区编辑弹层：打开时聚焦第一个控件并限制焦点；Escape 与遮
   // 罩关闭；无弹层但带卡片锚点时把焦点还给对应卡片的编辑按钮。

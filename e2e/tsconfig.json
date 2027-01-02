@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "helpers.ts",
+    "global-setup.ts",
+    "tests/**/*.ts",
+    "tools/seedclient/**/*.ts",
+    "tools/seedpairing/**/*.ts"
+  ]
+}

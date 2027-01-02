@@ -122,7 +122,7 @@ func TestPlanDesktopAddressesPrefersCommonPhysicalNetwork(t *testing.T) {
 		},
 	}
 
-	got := PlanDesktopAddresses(provider, desktop, true)
+	got := PlanDesktopAddresses(provider, desktop, nil, true)
 	if !got.DesktopInTopology {
 		t.Fatalf("已选择拓扑设备时不得按不在拓扑处理：%+v", got)
 	}
@@ -147,7 +147,7 @@ func TestPlanDesktopAddressesExplainsNoCommonNetwork(t *testing.T) {
 		NetworkType: models.NetworkPhysical, Address: "192.168.1.20", RegistrationOrder: 2,
 	}}
 
-	got := PlanDesktopAddresses(provider, desktop, true)
+	got := PlanDesktopAddresses(provider, desktop, nil, true)
 	if got.RecommendedAddress != nil || len(got.ProviderAddresses) != 0 {
 		t.Fatalf("没有共同网络时不得推荐地址：%+v", got)
 	}
@@ -171,7 +171,7 @@ func TestPlanDesktopAddressesListsProviderMembersWhenDesktopNotInTopology(t *tes
 		},
 	}
 
-	got := PlanDesktopAddresses(provider, nil, false)
+	got := PlanDesktopAddresses(provider, nil, nil, false)
 	if got.DesktopInTopology || got.RecommendedAddress != nil || got.Reason != "" {
 		t.Fatalf("电脑不在拓扑里时不得推算推荐地址：%+v", got)
 	}

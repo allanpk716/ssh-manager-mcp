@@ -10,6 +10,7 @@ import (
 	"ssh-manager-mcp/internal/clientfeatures"
 	"ssh-manager-mcp/internal/models"
 	"ssh-manager-mcp/internal/sharemount"
+	"ssh-manager-mcp/internal/sharereach"
 	"ssh-manager-mcp/internal/sshbroker"
 	"ssh-manager-mcp/internal/store"
 )
@@ -76,6 +77,12 @@ type SharedStorageServerInfo struct {
 	ServerID   string `json:"server_id" jsonschema:"stable server id — reuse this across tools"`
 	Name       string `json:"name" jsonschema:"server entry name"`
 	MountPoint string `json:"mount_point" jsonschema:"agreed mount point for this server's shell type"`
+	// Route 是这台服务器到共享存储提供方设备按登记数据算出的最佳线
+	// 路：same-lan、linked-lan、virtual-lan 或 none；只读登记，不联网。
+	Route string `json:"route" jsonschema:"best registered route to the provider device: same-lan, linked-lan, virtual-lan, or none (registration only, no network access)"`
+	// RouteNotes 只在 route 为 none 时出现，给 agent 一句英文说明与下一
+	// 步建议。
+	RouteNotes []string `json:"route_notes,omitempty" jsonschema:"present only when route is none: safe explanation and next step; never an IP address, domain name, or secret"`
 	// MountStatus 与 MountNotes 只在现场检测开启时填写。
 	MountStatus string   `json:"mount_status,omitempty" jsonschema:"present only with live_check: mounted, not-mounted, config-missing, unreachable, or not-checked"`
 	MountNotes  []string `json:"mount_notes,omitempty" jsonschema:"safe follow-up notes for the mount status; never an IP address, domain name, or secret"`
@@ -125,6 +132,7 @@ func ListSharesForProfile(
 	}
 	out := ListSharesOutput{Shares: []SharedStorageInfo{}}
 	views := []sharedStorageShareView{}
+	routes := newSharedStorageRouteTable(st)
 	for _, share := range shares {
 		servers := []SharedStorageServerInfo{}
 		entries := []models.SharedStorageServer{}
@@ -132,9 +140,11 @@ func ListSharesForProfile(
 			if !visible[mountable.ID] {
 				continue
 			}
-			servers = append(servers, SharedStorageServerInfo{
+			entry := SharedStorageServerInfo{
 				ServerID: mountable.ID, Name: mountable.Name, MountPoint: mountable.MountPoint,
-			})
+			}
+			entry.Route, entry.RouteNotes = routes.route(share.DeviceName, mountable.ID)
+			servers = append(servers, entry)
 			entries = append(entries, mountable)
 		}
 		if len(servers) == 0 {
@@ -165,6 +175,91 @@ func ListSharesForProfile(
 	}
 	return out, nil
 }
+
+// sharedStorageRouteTable caches the topology reads needed to classify each
+// server's best registered route to a provider device. It performs no
+// network access.
+type sharedStorageRouteTable struct {
+	st            *store.Store
+	networkLinks  []*models.NetworkLink
+	providerPlans map[string][]*models.NetworkMembership
+	serverPlans   map[string][]*models.NetworkMembership
+}
+
+func newSharedStorageRouteTable(st *store.Store) *sharedStorageRouteTable {
+	return &sharedStorageRouteTable{
+		st:            st,
+		providerPlans: map[string][]*models.NetworkMembership{},
+		serverPlans:   map[string][]*models.NetworkMembership{},
+	}
+}
+
+// route returns the best registered route code for one server to one provider
+// device, plus the English note when there is no known route.
+func (t *sharedStorageRouteTable) route(providerDevice, serverID string) (string, []string) {
+	providerMemberships, err := t.providerMemberships(providerDevice)
+	if err != nil || len(providerMemberships) == 0 {
+		return "none", []string{sharedStorageNoRouteNote}
+	}
+	server, err := t.st.GetServer(serverID)
+	if err != nil || server == nil || server.DeviceID == "" {
+		return "none", []string{sharedStorageNoRouteNote}
+	}
+	serverMemberships, err := t.serverMemberships(server.DeviceID)
+	if err != nil {
+		return "none", []string{sharedStorageNoRouteNote}
+	}
+	route := sharereach.BestRoute(providerMemberships, serverMemberships, t.links())
+	switch route {
+	case sharereach.RouteSameLAN:
+		return "same-lan", nil
+	case sharereach.RouteLinkedLAN:
+		return "linked-lan", nil
+	case sharereach.RouteVirtualLAN:
+		return "virtual-lan", nil
+	default:
+		return "none", []string{sharedStorageNoRouteNote}
+	}
+}
+
+func (t *sharedStorageRouteTable) providerMemberships(deviceName string) ([]*models.NetworkMembership, error) {
+	if cached, ok := t.providerPlans[deviceName]; ok {
+		return cached, nil
+	}
+	memberships, err := t.st.ListNetworkMembershipsByRegistration(deviceName)
+	if err != nil {
+		return nil, err
+	}
+	t.providerPlans[deviceName] = memberships
+	return memberships, nil
+}
+
+func (t *sharedStorageRouteTable) serverMemberships(deviceID string) ([]*models.NetworkMembership, error) {
+	if cached, ok := t.serverPlans[deviceID]; ok {
+		return cached, nil
+	}
+	device, err := t.st.GetDeviceByID(deviceID)
+	if err != nil || device == nil {
+		return nil, err
+	}
+	memberships, err := t.st.ListNetworkMembershipsByRegistration(device.Name)
+	if err != nil {
+		return nil, err
+	}
+	t.serverPlans[deviceID] = memberships
+	return memberships, nil
+}
+
+func (t *sharedStorageRouteTable) links() []*models.NetworkLink {
+	if t.networkLinks == nil {
+		t.networkLinks, _ = t.st.ListNetworkLinks()
+	}
+	return t.networkLinks
+}
+
+// sharedStorageNoRouteNote is the fixed English explanation when a server has
+// no known route to the share provider device.
+const sharedStorageNoRouteNote = "No known direct route from this server to the share provider device; ask the owner to register a common network, a network link, or install the same virtual LAN software on both sides."
 
 // sharedStorageShareView 把一个进入输出的共享与它实际可见的服务器条目
 // 放在一起；现场检测的索引必须基于裁剪后的输出顺序，不能基于登记里的

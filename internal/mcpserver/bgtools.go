@@ -130,7 +130,7 @@ func ExecBackgroundForProfile(ctx context.Context, st *store.Store, projectID, p
 	// Start 编排门外的全部启动链 (spec §1): Reserve (超限/closed 原样上抛——
 	// 超限行归本层) → 按服务器条目拨号的统一入口 (connect 三态行由 Start 落) → Insert
 	// (start(ok) 行在持锁段内、goroutine 启动前) → runTask goroutine。
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	prepareExec := func(ctx context.Context, cli *sshbroker.Client, _ sshbroker.ExecOption) BgExecPreparation {
 		driveExecution := prepareNetworkDriveExecution(ctx, st, profileID, srv, sudo, cli, injectionPlan)
 		drivePlan := driveExecution.plan

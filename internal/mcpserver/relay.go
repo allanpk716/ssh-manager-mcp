@@ -242,7 +242,7 @@ func relayForProfile(ctx context.Context, st *store.Store, tm *TaskManager, proj
 			err = aerr
 			return
 		}
-		dialSource := dialplan.NewStoreSource(st, "")
+		dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 		cli, sourceNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 			Server: srv, Auth: auth, HostKeys: hostKeyStoreFor(st, hk), KeepAlive: true,
 			SuccessCache: dialSource, Topology: dialSource,
@@ -318,7 +318,7 @@ func relayForProfile(ctx context.Context, st *store.Store, tm *TaskManager, proj
 		err = aerr
 		return
 	}
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	dstCli, dstConnectionNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: dstSrv, Auth: dstAuth, HostKeys: hostKeyStoreFor(st, hk), KeepAlive: true,
 		SuccessCache: dialSource,

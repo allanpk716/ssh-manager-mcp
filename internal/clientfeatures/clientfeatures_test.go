@@ -5,7 +5,7 @@ import "testing"
 func TestClientVersionLabel(t *testing.T) {
 	injected := []feature{
 		{Name: "机密项", SinceVersion: "v2.0.0"},
-		{Name: "网络拓扑", SinceVersion: "v3.0.0"},
+		{Name: "机器地图", SinceVersion: "v3.0.0"},
 		{Name: "共享存储", SinceVersion: "v4.0.0"},
 	}
 	tests := []struct {
@@ -18,19 +18,19 @@ func TestClientVersionLabel(t *testing.T) {
 			name:          "未声明版本列出全部功能",
 			clientVersion: "",
 			features:      injected,
-			want:          "旧版客户端:不支持机密项、网络拓扑、共享存储",
+			want:          "旧版客户端:不支持机密项、机器地图、共享存储",
 		},
 		{
 			name:          "低于全部起始版本",
 			clientVersion: "1.9.0",
 			features:      injected,
-			want:          "1.9.0（旧版客户端:不支持机密项、网络拓扑、共享存储）",
+			want:          "1.9.0（旧版客户端:不支持机密项、机器地图、共享存储）",
 		},
 		{
 			name:          "介于两个起始版本之间",
 			clientVersion: "v2.5.0",
 			features:      injected,
-			want:          "v2.5.0（旧版客户端:不支持网络拓扑、共享存储）",
+			want:          "v2.5.0（旧版客户端:不支持机器地图、共享存储）",
 		},
 		{
 			name:          "等于最后一个起始版本",
@@ -54,14 +54,14 @@ func TestClientVersionLabel(t *testing.T) {
 			name:          "同代预发布版本具备该版本能力",
 			clientVersion: "v2.0.0-rc.1",
 			features:      injected,
-			want:          "v2.0.0-rc.1（旧版客户端:不支持网络拓扑、共享存储）",
+			want:          "v2.0.0-rc.1（旧版客户端:不支持机器地图、共享存储）",
 		},
 		{
 			name:          "候选版本与正式版本同代",
 			clientVersion: "0.22.0-rc6",
 			features: []feature{
 				{Name: "机密项", SinceVersion: "v0.22.0"},
-				{Name: "网络拓扑", SinceVersion: "v0.22.0"},
+				{Name: "机器地图", SinceVersion: "v0.22.0"},
 				{Name: "共享存储", SinceVersion: "v0.22.0"},
 			},
 			want: "0.22.0-rc6",
@@ -70,7 +70,7 @@ func TestClientVersionLabel(t *testing.T) {
 			name:          "旧版本的预发布仍是旧版",
 			clientVersion: "v2.9.0-rc.1",
 			features:      injected,
-			want:          "v2.9.0-rc.1（旧版客户端:不支持网络拓扑、共享存储）",
+			want:          "v2.9.0-rc.1（旧版客户端:不支持机器地图、共享存储）",
 		},
 	}
 	for _, test := range tests {
@@ -86,7 +86,7 @@ func TestClientVersionLabel(t *testing.T) {
 func TestDefaultFeaturesAreCentralOrderedConfiguration(t *testing.T) {
 	want := []feature{
 		{Name: "机密项", SinceVersion: "v0.22.0"},
-		{Name: "网络拓扑", SinceVersion: "v0.22.0"},
+		{Name: "机器地图", SinceVersion: "v0.22.0"},
 		{Name: "共享存储", SinceVersion: "v0.22.0"},
 	}
 	if len(defaultFeatures) != len(want) {
@@ -97,7 +97,7 @@ func TestDefaultFeaturesAreCentralOrderedConfiguration(t *testing.T) {
 			t.Fatalf("默认功能表第 %d 项 = %#v，期待 %#v", i, defaultFeatures[i], want[i])
 		}
 	}
-	if got := ClientVersionLabel(""); got != "旧版客户端:不支持机密项、网络拓扑、共享存储" {
+	if got := ClientVersionLabel(""); got != "旧版客户端:不支持机密项、机器地图、共享存储" {
 		t.Fatalf("默认表展示文字 = %q", got)
 	}
 }

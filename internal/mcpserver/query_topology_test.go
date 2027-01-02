@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -275,14 +276,16 @@ func TestQueryTopologySelfGroups(t *testing.T) {
 		"所属网络：家A物理（物理局域网，覆盖地点：家A）、虚拟A（虚拟局域网）",
 		"同在物理局域网：",
 		"  家A物理",
-		"    工作设备 [入口一、入口二] ✓4ms 4分钟前",
+		"    工作设备 [入口一、入口二] ✓4.0ms 4分钟前",
 		"    授权外设备",
 		"    无观察设备",
-		"    旧观察设备 ✓4ms 3天前 旧",
+		"    旧观察设备 ✓4.0ms 3天前 旧",
+		"互通的局域网里的机器：",
+		"  无",
 		"只能经虚拟局域网到达：",
 		"  虚拟A",
-		"    NAS ✓4ms 2小时前 旧",
-		"无共同网络不可达：隔离设备",
+		"    NAS ✓4.0ms 2小时前 旧",
+		"没有已知线路不可达：隔离设备",
 		"未登记服务器：" + fixture.unregisteredID + "（未登记入口）",
 		"本工具不主动探测；需要现场结论请调用 probe_connectivity。",
 		"",
@@ -360,8 +363,7 @@ func TestQueryTopologyOriginRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, isError = fixture.callQuery(t, map[string]any{"from": "self"})
-	if !isError || !strings.Contains(text, "本机未设定设备") ||
-		!strings.Contains(text, "sshmgr devices local set") {
+	if !isError || text != "还不知道这台电脑是机器地图里的哪台设备。请 owner 打开管理页面的「机器地图」点「自动整理」，或运行 sshmgr devices local set。" {
 		t.Fatalf("self 未设定本机设备时的错误 = %q error=%v", text, isError)
 	}
 
@@ -452,15 +454,14 @@ func TestQueryTopologyPairDetailsDefault(t *testing.T) {
 	want := strings.Join([]string{
 		"出发点：笔记本",
 		"目标：工作设备 [入口一、入口二]",
-		"  家A物理（物理局域网，覆盖地点：家A，实际会选） ✓4ms 4分钟前",
-		"  虚拟A（虚拟局域网）",
+		"  家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，实际会选） ✓4.0ms 4分钟前",
+		"  虚拟A（虚拟局域网，线路依据：虚拟局域网）",
 		"目标：NAS",
-		"  只能经虚拟局域网到达：虚拟A",
-		"  虚拟A（虚拟局域网） ✓4ms 2小时前 旧",
+		"  虚拟A（虚拟局域网，线路依据：虚拟局域网，推荐线路） ✓4.0ms 2小时前 旧",
 		"目标：隔离设备",
-		"  无共同网络，不可达",
+		"  没有已知线路，不可达。可以让 owner 在机器地图里点自动整理",
 		"目标：" + fixture.unregisteredID + "（未登记入口）",
-		"  服务器未关联拓扑设备，未登记",
+		"  服务器未关联机器地图里的设备，未登记",
 		"本工具不主动探测；需要现场结论请调用 probe_connectivity。",
 		"",
 	}, "\n")
@@ -487,6 +488,69 @@ func TestQueryTopologyPairDetailsDefault(t *testing.T) {
 	}
 	if len(auditAfter) != len(auditBefore) {
 		t.Fatalf("逐对查询不应写审计：查询前 %d 行，查询后 %d 行", len(auditBefore), len(auditAfter))
+	}
+}
+
+// TestQueryTopologyPairActualLoginAddressSelection: 实测结果显示真正拨号
+// 会先用服务器条目的登录地址时，写「实际会选：服务器的登录地址」，且不
+// 因 ExposeHost 关闭泄露地址。
+func TestQueryTopologyPairActualLoginAddressSelection(t *testing.T) {
+	fixture := newQueryTopologyFixture(t)
+	workServer, err := fixture.store.GetServerByName("入口一")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.store.SaveEntryPin(workServer, []byte("anchor")); err != nil {
+		t.Fatal(err)
+	}
+	fixture.recordObservation(t, "工作设备", "家A物理", "192.0.2.2", time.Minute, false)
+	fixture.recordObservation(t, "工作设备", "虚拟A", "100.64.0.2", time.Minute, false)
+	fixture.recordObservation(
+		t, "工作设备", models.LoginAddressObservationNetwork, "192.0.2.100", time.Minute, true,
+	)
+
+	text, isError := fixture.callQuery(t, map[string]any{
+		"from": "self", "detail": true, "to": []string{workServer.ID},
+	})
+	if isError {
+		t.Fatalf("query_topology 失败：%s", text)
+	}
+	if !strings.Contains(text, "  实际会选：服务器的登录地址") {
+		t.Fatalf("实际先拨登录地址时应写出实际会选：\n%s", text)
+	}
+	if strings.Contains(text, "192.0.2.100") {
+		t.Fatalf("ExposeHost 关闭时不得泄露登录地址：\n%s", text)
+	}
+
+	// 没有登记线路时，已有主机密钥锚的服务器目标同样标出实际会选登录地址。
+	added, err := fixture.store.AddServerWithCredentialsToDevice(&models.Server{
+		Name: "隔离入口", Host: "192.0.2.150", Port: 22, User: "deploy",
+	}, nil, nil, "隔离设备")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.store.GrantServers(fixture.profileID, []string{added.ServerID}); err != nil {
+		t.Fatal(err)
+	}
+	isolated, err := fixture.store.GetServer(added.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.store.SaveEntryPin(isolated, []byte("anchor")); err != nil {
+		t.Fatal(err)
+	}
+	text, isError = fixture.callQuery(t, map[string]any{
+		"from": "self", "detail": true, "to": []string{isolated.ID},
+	})
+	if isError {
+		t.Fatalf("query_topology 失败：%s", text)
+	}
+	if !strings.Contains(text, "没有已知线路，不可达。可以让 owner 在机器地图里点自动整理") ||
+		!strings.Contains(text, "  实际会选：服务器的登录地址") {
+		t.Fatalf("没有已知线路时也应标出实际会选登录地址：\n%s", text)
+	}
+	if strings.Contains(text, "192.0.2.150") {
+		t.Fatalf("ExposeHost 关闭时不得泄露登录地址：\n%s", text)
 	}
 }
 
@@ -718,8 +782,8 @@ func TestQueryTopologyPairActualSelectionUsesDialSuccessCache(t *testing.T) {
 	if isError {
 		t.Fatalf("query_topology 失败：%s", text)
 	}
-	if !strings.Contains(text, "家B物理（物理局域网，覆盖地点：家B，实际会选）") ||
-		strings.Contains(text, "家A物理（物理局域网，覆盖地点：家A，实际会选）") {
+	if !strings.Contains(text, "家B物理（物理局域网，线路依据：同一局域网，覆盖地点：家B，实际会选）") ||
+		strings.Contains(text, "家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，实际会选）") {
 		t.Fatalf("成功地址缓存应让同级网络家B物理排在前面：\n%s", text)
 	}
 	after, err := os.ReadFile(cachePath)
@@ -750,8 +814,8 @@ func TestQueryTopologyPairUnanchoredEntryPrefersVirtualLan(t *testing.T) {
 	if isError {
 		t.Fatalf("query_topology 失败：%s", text)
 	}
-	if !strings.Contains(text, "虚拟A（虚拟局域网，实际会选）") ||
-		strings.Contains(text, "家A物理（物理局域网，覆盖地点：家A，实际会选）") {
+	if !strings.Contains(text, "虚拟A（虚拟局域网，线路依据：虚拟局域网，实际会选）") ||
+		strings.Contains(text, "家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，实际会选）") {
 		t.Fatalf("未锚定条目应只标虚拟局域网为实际会选：\n%s", text)
 	}
 }
@@ -808,10 +872,10 @@ func TestQueryTopologyPairUnanchoredWithoutCommonVirtualLanContinues(t *testing.
 	want := strings.Join([]string{
 		"出发点：笔记本",
 		"目标：工作设备 [入口一、入口二]",
-		"  家A物理（物理局域网，覆盖地点：家A，实际会选）",
-		"  虚拟A（虚拟局域网）",
+		"  家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，实际会选）",
+		"  虚拟A（虚拟局域网，线路依据：虚拟局域网）",
 		"目标：未锚定物理设备 [未锚定物理入口]",
-		"  家A物理（物理局域网，覆盖地点：家A）",
+		"  家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A）",
 		"  真正拨号会失败：这个服务器条目还没有主机密钥锚，首次连接只能经虚拟局域网，而出发点与它没有共同虚拟局域网",
 		"本工具不主动探测；需要现场结论请调用 probe_connectivity。",
 		"",
@@ -919,8 +983,8 @@ func TestQueryTopologyPairSkipsSuccessCacheForOtherOrigin(t *testing.T) {
 	if isError {
 		t.Fatalf("query_topology 失败：%s", text)
 	}
-	if !strings.Contains(text, "家A物理（物理局域网，覆盖地点：家A，实际会选）") ||
-		strings.Contains(text, "家B物理（物理局域网，覆盖地点：家B，实际会选）") {
+	if !strings.Contains(text, "家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，实际会选）") ||
+		strings.Contains(text, "家B物理（物理局域网，线路依据：同一局域网，覆盖地点：家B，实际会选）") {
 		t.Fatalf("非本实例出发点不应使用本实例成功地址缓存：\n%s", text)
 	}
 }
@@ -977,10 +1041,10 @@ func TestQueryTopologyPairDetail(t *testing.T) {
 	}
 	for _, wanted := range []string{
 		"角色：受管设备（入口一、入口二）",
-		"家A物理（物理局域网，覆盖地点：家A，实际会选） 地址：hidden；标称带宽：1000 Mbit/s；不按流量计费",
-		"虚拟A（虚拟局域网） 地址：hidden；标称带宽：未登记；按流量计费",
+		"家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，实际会选） 地址：hidden；标称带宽：1000 Mbit/s；不按流量计费",
+		"虚拟A（虚拟局域网，线路依据：虚拟局域网） 地址：hidden；标称带宽：未登记；按流量计费",
 		"角色：不受管设备",
-		"家A物理（物理局域网，覆盖地点：家A，实际会选） 地址：192.0.2.21；标称带宽：1000 Mbit/s；不按流量计费",
+		"家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，实际会选） 地址：192.0.2.21；标称带宽：1000 Mbit/s；不按流量计费",
 	} {
 		if !strings.Contains(text, wanted) {
 			t.Fatalf("detail=true 展开参数输出缺少 %q：\n%s", wanted, text)
@@ -1064,7 +1128,7 @@ func TestQueryTopologyPairTargetRejections(t *testing.T) {
 		"from": "self", "to": []string{"授权外设备"},
 	})
 	if isError || !strings.Contains(text, "目标：授权外设备\n") ||
-		!strings.Contains(text, "  家A物理（物理局域网，覆盖地点：家A）\n") {
+		!strings.Contains(text, "  家A物理（物理局域网，线路依据：同一局域网，覆盖地点：家A，推荐线路）\n") {
 		t.Fatalf("全部条目在授权外的设备应按设备名查询且不列条目：\n%s error=%v", text, isError)
 	}
 	if strings.Contains(text, "外部入口") || strings.Contains(text, external.ID) {
@@ -1079,6 +1143,142 @@ func TestQueryTopologyPairTargetRejections(t *testing.T) {
 	}
 	if strings.Count(text, "目标：工作设备 [入口一、入口二]") != 1 {
 		t.Fatalf("重复目标应去重后只呈现一次：\n%s", text)
+	}
+}
+
+func TestQueryTopologyLinkedNetworkGroupsAndPairRoutes(t *testing.T) {
+	fixture := newQueryTopologyFixture(t)
+	if _, err := fixture.store.AddSite("公司", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddNetwork(models.Network{
+		Name: "公司局域网", Type: models.NetworkPhysical, SiteName: "公司",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddDevice("互通设备", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddNetworkMembership("互通设备", "公司局域网", "192.0.2.30"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddNetworkLink("家A物理", "公司局域网", "专线", store.WriteSource{}); err != nil {
+		t.Fatal(err)
+	}
+
+	groupText, isError := fixture.callQuery(t, map[string]any{"from": "self"})
+	if isError {
+		t.Fatalf("query_topology 失败：%s", groupText)
+	}
+	if !strings.Contains(groupText, "互通的局域网里的机器：\n  公司局域网\n    互通设备") {
+		t.Fatalf("分组输出应包含互通的局域网里的机器：\n%s", groupText)
+	}
+
+	pairText, isError := fixture.callQuery(t, map[string]any{"from": "self", "to": []string{"互通设备"}})
+	if isError {
+		t.Fatalf("query_topology 失败：%s", pairText)
+	}
+	if !strings.Contains(pairText, "公司局域网（物理局域网，线路依据：互通的局域网，覆盖地点：公司，推荐线路）") {
+		t.Fatalf("逐对输出应说明互通线路依据：\n%s", pairText)
+	}
+
+	if err := fixture.store.RemoveNetworkLink("家A物理", "公司局域网", store.WriteSource{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.store.AddNetworkLink("公司局域网", "家A物理", "反向", store.WriteSource{}); err != nil {
+		t.Fatal(err)
+	}
+	reverseText, isError := fixture.callQuery(t, map[string]any{"from": "self", "to": []string{"互通设备"}})
+	if isError {
+		t.Fatalf("query_topology 失败：%s", reverseText)
+	}
+	if !strings.Contains(reverseText, "没有已知线路，不可达。可以让 owner 在机器地图里点自动整理") {
+		t.Fatalf("反向互通登记不应让目标可达：\n%s", reverseText)
+	}
+}
+
+func TestQueryTopologyUnreadableProbeResultsReturnsRegistrations(t *testing.T) {
+	fixture := newQueryTopologyFixture(t)
+	notDirectory := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(notDirectory, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSHMGR_MCP_INSTANCE", "agent")
+	t.Setenv("SSHMGR_CACHE_DIR", notDirectory)
+
+	text, isError := fixture.callQuery(t, map[string]any{"from": "self"})
+	if isError {
+		t.Fatalf("读不到本地探测记录不应让 query_topology 整体失败：%s", text)
+	}
+	if !strings.Contains(text, "本地探测记录读不到，以下只含登记内容") ||
+		!strings.Contains(text, "同在物理局域网：") {
+		t.Fatalf("读不到本地探测记录时应返回登记内容并附加说明：\n%s", text)
+	}
+}
+
+func TestQueryTopologyPermissionDeniedProbeResultsReturnsRegistrations(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("权限拒绝复现需要非管理员的类 Unix 系统")
+	}
+	fixture := newQueryTopologyFixture(t)
+	cacheDirectory := t.TempDir()
+	t.Setenv("SSHMGR_MCP_INSTANCE", "agent")
+	t.Setenv("SSHMGR_CACHE_DIR", cacheDirectory)
+	probePath := filepath.Join(cacheDirectory, "probe-results.json")
+	if err := os.WriteFile(probePath, []byte(`{"version":1,"observations":{}}`), 0o000); err != nil {
+		t.Fatal(err)
+	}
+
+	text, isError := fixture.callQuery(t, map[string]any{"from": "self"})
+	if isError {
+		t.Fatalf("探测结果权限拒绝不应让 query_topology 整体失败：%s", text)
+	}
+	if !strings.Contains(text, "本地探测记录读不到，以下只含登记内容") ||
+		!strings.Contains(text, "同在物理局域网：") {
+		t.Fatalf("权限拒绝时应返回登记内容并附加说明：\n%s", text)
+	}
+}
+
+func TestQueryTopologyNamedInstanceOnAuthorityMachineUsesInstanceDeviceAndResults(t *testing.T) {
+	fixture := newQueryTopologyFixture(t)
+	nas, err := fixture.store.GetDevice("NAS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	work, err := fixture.store.GetDevice("工作设备")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheDirectory := t.TempDir()
+	t.Setenv("SSHMGR_MCP_INSTANCE", "agent")
+	t.Setenv("SSHMGR_CACHE_DIR", cacheDirectory)
+	meta, err := json.Marshal(map[string]string{"device_id": nas.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cacheDirectory, "cache.meta.json"), meta, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	probePath, found, err := probeobserve.PathFor("agent")
+	if err != nil || !found {
+		t.Fatalf("解析客户端实例探测结果文件：%v found=%v", err, found)
+	}
+	if err := proberesults.NewFileProbeResults(probePath).Record(proberesults.Observation{
+		OriginDeviceID: nas.ID, TargetDeviceID: work.ID,
+		Network: "虚拟A", Address: "100.64.0.3", Port: 22,
+		OK: true, Duration: 4 * time.Millisecond,
+		ObservedAt: time.Now(), Source: proberesults.SourceProbe,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	text, isError := fixture.callQuery(t, map[string]any{"from": "self"})
+	if isError {
+		t.Fatalf("query_topology 失败：%s", text)
+	}
+	if !strings.Contains(text, "出发点：NAS") ||
+		!strings.Contains(text, "工作设备 [入口一、入口二] ✓4.0ms 刚刚") {
+		t.Fatalf("权威端机器上的命名实例应使用实例设备与实例探测结果：\n%s", text)
 	}
 }
 
@@ -1285,7 +1485,7 @@ func TestQueryTopologyClientCacheAndOldAuthority(t *testing.T) {
 			oldText += value.Text
 		}
 	}
-	want := "权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端"
+	want := "权威端版本过旧，不支持机器地图与共享存储，请先升级权威端"
 	if !result.IsError || oldText != want {
 		t.Fatalf("旧权威端错误 = %q error=%v，期待 %q", oldText, result.IsError, want)
 	}

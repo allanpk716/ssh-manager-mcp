@@ -9,10 +9,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"ssh-manager-mcp/internal/clientcache"
 	"ssh-manager-mcp/internal/dialdevice"
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/probeobserve"
+	"ssh-manager-mcp/internal/proberesults"
 	"ssh-manager-mcp/internal/sshbroker"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
@@ -52,7 +55,7 @@ func FromStore(st *store.Store) webui.TopologySource {
 
 // Topology 读取 vault 里的站点、网络、设备、网络成员、服务器条目摘要、共
 // 享存储、既有布局坐标，并按运行时状态解析本机设备。
-func (s storeSource) Topology(_, from string) (*webui.TopologyData, error) {
+func (s storeSource) Topology(instance, from string) (*webui.TopologyData, error) {
 	st := s.store
 	sites, err := st.ListSites()
 	if err != nil {
@@ -74,7 +77,11 @@ func (s storeSource) Topology(_, from string) (*webui.TopologyData, error) {
 	if err != nil {
 		return nil, err
 	}
-	local, err := dialdevice.Current(st, "")
+	networkLinks, err := st.ListNetworkLinks()
+	if err != nil {
+		return nil, err
+	}
+	local, err := dialdevice.Current(st, instance)
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +99,7 @@ func (s storeSource) Topology(_, from string) (*webui.TopologyData, error) {
 		Networks:          make([]webui.TopologyNetwork, 0, len(networks)),
 		Devices:           make([]webui.TopologyDevice, 0, len(devices)),
 		Memberships:       make([]webui.TopologyMembership, 0),
+		Links:             make([]webui.TopologyNetworkLink, 0, len(networkLinks)),
 		LayoutCoordinates: make([]webui.TopologyLayoutCoordinate, 0, len(coordinates)),
 		ContainerLayoutCoordinates: make(
 			[]webui.TopologyContainerLayoutCoordinate, 0, len(containerCoordinates)),
@@ -112,6 +120,12 @@ func (s storeSource) Topology(_, from string) (*webui.TopologyData, error) {
 		data.Networks = append(data.Networks, networkView(network, siteTree))
 	}
 	sort.Slice(data.Networks, func(i, j int) bool { return data.Networks[i].Name < data.Networks[j].Name })
+	for _, link := range networkLinks {
+		data.Links = append(data.Links, webui.TopologyNetworkLink{
+			FromNetworkID: link.FromNetworkID, ToNetworkID: link.ToNetworkID, Note: link.Note,
+		})
+	}
+	observations := localObservations(instance, local)
 
 	for _, device := range devices {
 		servers, err := st.ListServersForDevice(device.Name)
@@ -124,16 +138,20 @@ func (s storeSource) Topology(_, from string) (*webui.TopologyData, error) {
 		}
 		serverViews := make([]webui.TopologyDeviceServer, 0, len(servers))
 		for _, server := range servers {
+			host, hasCredential := serverDetail(st, server.ID)
 			serverViews = append(serverViews, webui.TopologyDeviceServer{
 				ID: server.ID, Name: server.Name, User: server.User,
-				Host: serverHost(st, server.ID), Port: server.Port, Pinned: server.Pinned,
+				Host: host, Port: server.Port, Pinned: server.Pinned,
+				HasCredential: hasCredential,
 			})
 		}
 		sharedViews := make([]webui.TopologySharedStorage, 0, len(shared))
 		for _, item := range shared {
 			sharedViews = append(sharedViews, webui.TopologySharedStorage{ID: item.ID, Name: item.Name})
 		}
-		candidates, notice := candidatesView(device.Memberships, dialer, serverViews, from)
+		candidates, notice := candidatesView(
+			device.Memberships, dialer, networkLinks, observations, device.ID, serverViews, from,
+		)
 		data.Devices = append(data.Devices, webui.TopologyDevice{
 			ID: device.ID, Name: device.Name, Note: device.Note,
 			Kind: deviceKind(len(serverViews), device.ClientName), ClientName: device.ClientName,
@@ -177,7 +195,7 @@ func FromClientSnapshot(load func(instance string) (*store.Snapshot, error)) web
 // Topology 把客户端快照里的拓扑段整理成与权威端一致的展示数据。
 func (s snapshotSource) Topology(instance, from string) (*webui.TopologyData, error) {
 	if from != "" && from != webui.TopologyProbeOriginSelf {
-		return nil, errors.New("客户端只能以本机为起点查看网络拓扑。")
+		return nil, errors.New("客户端只能以本机为起点查看机器地图。")
 	}
 	snapshot, err := s.load(instance)
 	if err != nil {
@@ -188,6 +206,7 @@ func (s snapshotSource) Topology(instance, from string) (*webui.TopologyData, er
 		Networks:          make([]webui.TopologyNetwork, 0, len(snapshot.Networks)),
 		Devices:           make([]webui.TopologyDevice, 0, len(snapshot.Devices)),
 		Memberships:       make([]webui.TopologyMembership, 0, len(snapshot.NetworkMemberships)),
+		Links:             make([]webui.TopologyNetworkLink, 0, len(snapshot.NetworkLinks)),
 		LayoutCoordinates: make([]webui.TopologyLayoutCoordinate, 0, len(snapshot.DeviceLayoutCoordinates)),
 		ContainerLayoutCoordinates: make(
 			[]webui.TopologyContainerLayoutCoordinate, 0, len(snapshot.ContainerLayoutCoordinates)),
@@ -255,6 +274,16 @@ func (s snapshotSource) Topology(instance, from string) (*webui.TopologyData, er
 	}
 
 	local := localDeviceFromSnapshot(snapshot, instance, membershipsByDevice)
+	networkLinks := make([]*models.NetworkLink, 0, len(snapshot.NetworkLinks))
+	for _, link := range snapshot.NetworkLinks {
+		networkLinks = append(networkLinks, &models.NetworkLink{
+			FromNetworkID: link.FromNetworkID, ToNetworkID: link.ToNetworkID, Note: link.Note,
+		})
+		data.Links = append(data.Links, webui.TopologyNetworkLink{
+			FromNetworkID: link.FromNetworkID, ToNetworkID: link.ToNetworkID, Note: link.Note,
+		})
+	}
+	observations := localObservations(instance, local)
 	data.LocalDevice = webui.TopologyLocalDevice{Known: false, Reason: string(local.Reason)}
 	if local.Known && local.Device != nil {
 		data.LocalDevice = webui.TopologyLocalDevice{Known: true, DeviceID: local.Device.ID, DeviceName: local.Device.Name}
@@ -278,7 +307,10 @@ func (s snapshotSource) Topology(instance, from string) (*webui.TopologyData, er
 			}
 		}
 		sort.Slice(sharedViews, func(i, j int) bool { return sharedViews[i].Name < sharedViews[j].Name })
-		candidates, notice := candidatesView(membershipsByDevice[device.ID], local, serverViews, from)
+		candidates, notice := candidatesView(
+			membershipsByDevice[device.ID], local, networkLinks, observations, device.ID,
+			serverViews, from,
+		)
 		data.Devices = append(data.Devices, webui.TopologyDevice{
 			ID: device.ID, Name: device.Name, Note: device.Note,
 			Kind: deviceKind(len(serverViews), device.ClientName), ClientName: device.ClientName,
@@ -448,12 +480,15 @@ func cacheDeviceID(instance string) string {
 	return meta.DeviceID
 }
 
-// candidatesView 复用统一拨号入口的共同网络规划：物理局域网优先、虚拟局
-// 域网其次、服务器条目兜底主机最后。返回的提示在人无法按共同网络排序时说
-// 明原因。
+// candidatesView 复用统一拨号入口的直连规划：物理局域网、互通的局域网、
+// 虚拟局域网在前，服务器条目兜底主机最后。返回的提示在人无法按已知线路
+// 排序时说明原因。
 func candidatesView(
 	targetMemberships []*models.NetworkMembership,
 	dialer dialdevice.Result,
+	networkLinks []*models.NetworkLink,
+	observations []proberesults.Observation,
+	targetDeviceID string,
 	servers []webui.TopologyDeviceServer,
 	from string,
 ) ([]webui.TopologyCandidate, string) {
@@ -470,11 +505,14 @@ func candidatesView(
 			candidates = append(candidates, fallbackCandidate(server))
 		}
 		if from != "" && from != webui.TopologyProbeOriginSelf {
-			return candidates, "找不到起点服务器 " + from + "，或它还未关联拓扑设备；无法按共同网络排序，以下只列出服务器条目地址。"
+			return candidates, "找不到起点服务器 " + from + "，或它还未关联机器地图里的机器；无法按已知直连线路排序，以下只列出服务器条目地址。"
 		}
 		return candidates, unknownDialerNotice(dialer.Reason, len(targetMemberships))
 	}
-	plan := sshbroker.PlanCommonNetworkAddresses(targetMemberships, dialer.Device.Memberships)
+	plan := sshbroker.PlanDirectAddresses(targetMemberships, dialer.Device.Memberships, networkLinks)
+	plan = sshbroker.OrderDialPlanByMeasuredResults(
+		plan, webuiDialObservations(observations, dialer.Device.ID, targetDeviceID), time.Now(),
+	)
 	for _, candidate := range plan.Candidates {
 		candidates = append(candidates, webui.TopologyCandidate{
 			Address: candidate.Address, NetworkName: candidate.NetworkName,
@@ -500,7 +538,7 @@ func candidatesView(
 	notice := ""
 	switch plan.FallbackOnlyReason {
 	case sshbroker.FallbackOnlyNoCommonNetwork:
-		notice = originLabel + "与这台设备没有共同网络，只能使用服务器条目地址；建议补登记共同网络。"
+		notice = originLabel + "与这台设备没有已知直连线路，只能使用服务器条目地址；可以让 owner 在机器地图里点自动整理。"
 	case sshbroker.FallbackOnlyDialerUnknown:
 		notice = unknownDialerNotice(dialer.Reason, len(targetMemberships))
 	}
@@ -514,27 +552,63 @@ func fallbackCandidate(server webui.TopologyDeviceServer) webui.TopologyCandidat
 	return webui.TopologyCandidate{Source: "fallback", ServerName: server.Name, Address: server.Host}
 }
 
-// serverHost 返回服务器条目的兜底主机地址。ListServersForDevice 的摘要不带
-// 主机字段，这里按内部标识读取一次详情；找不到时返回空串，页面跳过这一条。
-func serverHost(st *store.Store, id string) string {
+func localObservations(instance string, local dialdevice.Result) []proberesults.Observation {
+	if !local.Known || local.Device == nil {
+		return nil
+	}
+	results, found, err := probeobserve.ResultsFor(instance)
+	if err != nil || !found {
+		return nil
+	}
+	observations, err := results.ListReadOnly(local.Device.ID, "")
+	if err != nil {
+		return nil
+	}
+	return observations
+}
+
+func webuiDialObservations(
+	observations []proberesults.Observation, originDeviceID, targetDeviceID string,
+) []sshbroker.DialObservation {
+	out := make([]sshbroker.DialObservation, 0, len(observations))
+	for _, observation := range observations {
+		if observation.OriginDeviceID != originDeviceID ||
+			observation.TargetDeviceID != targetDeviceID {
+			continue
+		}
+		out = append(out, sshbroker.DialObservation{
+			Network: observation.Network, Address: observation.Address, OK: observation.OK,
+			Duration: observation.Duration, ObservedAt: observation.ObservedAt,
+			Source:              observation.Source,
+			LastProbeDuration:   observation.LastProbeDuration,
+			LastProbeObservedAt: observation.LastProbeObservedAt,
+		})
+	}
+	return out
+}
+
+// serverDetail 返回服务器条目的兜底主机地址与是否挂了登录方式。
+// ListServersForDevice 的摘要不带这两个字段，这里按内部标识读取一次详
+// 情；找不到时返回空串与假，页面跳过这一条。
+func serverDetail(st *store.Store, id string) (string, bool) {
 	server, err := st.GetServer(id)
 	if err != nil || server == nil {
-		return ""
+		return "", false
 	}
-	return server.Host
+	return server.Host, server.CredentialID != ""
 }
 
 func unknownDialerNotice(reason dialdevice.Reason, membershipCount int) string {
 	switch reason {
 	case dialdevice.ReasonLocalDeviceNotSet:
-		return "本机设备尚未登记，无法按共同网络排序；以下只列出服务器条目地址。"
+		return "本机设备尚未登记，无法按已知直连线路排序；以下只列出服务器条目地址。"
 	case dialdevice.ReasonLocalDeviceDeleted:
-		return "本机设备已从拓扑删除，无法按共同网络排序；以下只列出服务器条目地址。"
+		return "本机设备已从机器地图删除，无法按已知直连线路排序；以下只列出服务器条目地址。"
 	case dialdevice.ReasonDeviceMissingFromSnapshot:
-		return "本机设备不在当前快照里，无法按共同网络排序；以下只列出服务器条目地址。"
+		return "本机设备不在当前快照里，无法按已知直连线路排序；以下只列出服务器条目地址。"
 	case dialdevice.ReasonClientDeviceNotRecorded:
-		return "本机设备还没有随快照记录，无法按共同网络排序；以下只列出服务器条目地址。"
+		return "本机设备还没有随快照记录，无法按已知直连线路排序；以下只列出服务器条目地址。"
 	default:
-		return "本机设备无法识别，无法按共同网络排序；以下只列出服务器条目地址。"
+		return "本机设备无法识别，无法按已知直连线路排序；以下只列出服务器条目地址。"
 	}
 }

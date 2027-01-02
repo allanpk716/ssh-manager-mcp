@@ -4,10 +4,10 @@
 <h1>桌面手动添加 {{.Detail.Name}}</h1>
 {{if .Error}}<div class="operation-refusal">{{.Error}}</div>{{end}}
 <form class="filter-form" method="get" action="/ui/shares/{{.Detail.ID}}/desktop">
-<label for="share-desktop-device">这台电脑是拓扑里哪台设备</label>
+<label for="share-desktop-device">这台电脑是机器地图里哪台设备</label>
 <select id="share-desktop-device" name="device">
 <option value="">请选择这台电脑</option>
-<option value="none"{{if .DesktopNotInTopology}} selected{{end}}>这台电脑不在拓扑里</option>
+<option value="none"{{if .DesktopNotInTopology}} selected{{end}}>这台电脑不在机器地图里</option>
 {{range .DeviceOptions}}<option value="{{.ID}}"{{if eq $.ShareDesktopGuide.SelectedDeviceID .ID}} selected{{end}}>{{.Name}}</option>{{end}}
 </select>
 <button type="submit">显示引导</button>
@@ -60,7 +60,7 @@
 {{else if .Plan.ProviderAddresses}}
 <section class="share-desktop-addresses">
 <h2>网络硬盘的全部网络地址</h2>
-<p class="form-help">这台电脑不在拓扑里，无法按共同网络推荐地址。以下地址都来自共享存储网络硬盘，请按所属网络自行判断。</p>
+<p class="form-help">这台电脑不在机器地图里，无法按共同网络推荐地址。以下地址都来自共享存储网络硬盘，请按所属网络自行判断。</p>
 <table class="server-table">
 <thead><tr><th>地址</th><th>所属网络</th><th>网络类型</th><th>Windows 访问路径</th><th>macOS 连接地址</th></tr></thead>
 <tbody>

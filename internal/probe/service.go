@@ -1,5 +1,5 @@
 // Package probe 提供与界面无关的连通探测服务：从本机或某台受管服务器出
-// 发，按拓扑登记的共同网络逐个探测目标设备地址的传输控制协议端口连通与
+// 发，按拓扑登记的直连线路逐个探测目标设备地址的传输控制协议端口连通与
 // 建连耗时，并把观察写进本地探测结果文件。MCP 工具、命令行子命令与将来
 // 的 Web UI 按钮都只调用这里的入口。
 package probe
@@ -38,6 +38,10 @@ const (
 type Request struct {
 	From    string
 	Targets []string
+	// LoginAddresses 按目标设备标识额外追加一条服务器条目的登录地址候
+	// 选；机器地图「两台机器怎么连」在本机起点且条目已有主机密钥锚时填
+	// 写。普通连通探测不填，仍然不测服务器条目的主地址。
+	LoginAddresses map[string]string
 }
 
 // LocalDialFunc 是本机 TCP 拨号的可替换注入点：按地址、端口与逐地址超时
@@ -77,6 +81,7 @@ type AddressReport struct {
 	Sequence    int
 	address     string
 	physical    bool
+	source      sshbroker.DialAddressSource
 	OK          bool
 	Category    models.ProbeErrorCategory
 	Duration    time.Duration
@@ -89,7 +94,7 @@ type TargetReport struct {
 	Port  int
 	// DeviceID 是目标设备标识，供写探测结果使用。
 	DeviceID string
-	// NoCommonNetwork 表示起点与目标没有共同网络，未探测。
+	// NoCommonNetwork 表示起点与目标没有已知直连线路，未探测。
 	NoCommonNetwork bool
 	// UnprobedNote 表示起点服务器连接失败等原因导致未探测。
 	UnprobedNote string
@@ -110,7 +115,7 @@ type Report struct {
 	source       string
 }
 
-// Probe 解析起点与目标、规划共同网络地址、执行探测并写本地探测结果文件。
+// Probe 解析起点与目标、规划直连候选地址、执行探测并写本地探测结果文件。
 // 参数或授权错误整次返回；单个目标不通不算失败。
 func (s *Service) Probe(parent context.Context, request Request) (*Report, error) {
 	if s == nil || s.Store == nil {
@@ -144,6 +149,15 @@ func (s *Service) Probe(parent context.Context, request Request) (*Report, error
 	if err != nil {
 		return nil, err
 	}
+	networkLinks, err := s.Store.ListNetworkLinks()
+	if err != nil {
+		return nil, err
+	}
+	var storedObservations []proberesults.Observation
+	if s.Results != nil {
+		storedObservations, _ = s.Results.ListReadOnly(origin.device.ID, "")
+	}
+	now := s.now()
 	for index := range targets {
 		target := &targets[index]
 		report.Targets = append(report.Targets, TargetReport{
@@ -153,7 +167,16 @@ func (s *Service) Probe(parent context.Context, request Request) (*Report, error
 		if err != nil {
 			return nil, err
 		}
-		plan := sshbroker.PlanCommonNetworkAddresses(memberships, originMemberships)
+		plan := sshbroker.PlanDirectAddresses(memberships, originMemberships, networkLinks)
+		if loginAddress := strings.TrimSpace(request.LoginAddresses[target.device.ID]); loginAddress != "" &&
+			!planHasCandidateAddress(plan, loginAddress) {
+			plan.Candidates = append(plan.Candidates, sshbroker.DialAddress{
+				Address: loginAddress, Source: sshbroker.DialAddressFallback,
+			})
+		}
+		plan = sshbroker.OrderDialPlanByMeasuredResults(
+			plan, dialObservationsForTarget(storedObservations, target.device.ID), now,
+		)
 		if len(plan.Candidates) == 0 {
 			report.Targets[index].NoCommonNetwork = true
 			continue
@@ -162,6 +185,7 @@ func (s *Service) Probe(parent context.Context, request Request) (*Report, error
 			report.Targets[index].Lines = append(report.Targets[index].Lines, AddressReport{
 				NetworkName: candidate.NetworkName, Sequence: candidate.NetworkSequence,
 				address: candidate.Address, physical: candidate.Source == sshbroker.DialAddressPhysical,
+				source: candidate.Source,
 			})
 		}
 	}
@@ -175,6 +199,36 @@ func (s *Service) Probe(parent context.Context, request Request) (*Report, error
 		annotateTarget(&report.Targets[index])
 	}
 	return report, nil
+}
+
+// planHasCandidateAddress 判断规划里是否已经有等价地址；同一目标的候选
+// 共用目标端口，等价地址只列一次。
+func planHasCandidateAddress(plan sshbroker.DialAddressPlan, address string) bool {
+	normalized := store.NormalizeSSHHost(address)
+	for _, candidate := range plan.Candidates {
+		if store.NormalizeSSHHost(candidate.Address) == normalized {
+			return true
+		}
+	}
+	return false
+}
+
+func dialObservationsForTarget(
+	observations []proberesults.Observation, targetDeviceID string,
+) []sshbroker.DialObservation {
+	out := make([]sshbroker.DialObservation, 0, len(observations))
+	for _, observation := range observations {
+		if observation.TargetDeviceID != targetDeviceID {
+			continue
+		}
+		out = append(out, sshbroker.DialObservation{
+			Network: observation.Network, Address: observation.Address, OK: observation.OK,
+			Duration: observation.Duration, ObservedAt: observation.ObservedAt, Source: observation.Source,
+			LastProbeDuration:   observation.LastProbeDuration,
+			LastProbeObservedAt: observation.LastProbeObservedAt,
+		})
+	}
+	return out
 }
 
 // origin 是解析后的探测起点。
@@ -227,14 +281,14 @@ func (s *Service) resolveTargets(raw []string) ([]resolvedTarget, error) {
 				}
 			}
 			if server.DeviceID == "" {
-				return nil, fmt.Errorf("目标服务器 %s 未关联拓扑设备，请 owner 补登记", base)
+				return nil, fmt.Errorf("目标服务器 %s 未关联机器地图里的设备，请 owner 补登记", base)
 			}
 			device, err := dialdevice.ByID(s.Store, server.DeviceID)
 			if err != nil {
 				return nil, err
 			}
 			if device == nil {
-				return nil, fmt.Errorf("目标服务器 %s 关联的拓扑设备已不存在，请 owner 补登记", base)
+				return nil, fmt.Errorf("目标服务器 %s 关联的机器地图里的设备已不存在，请 owner 补登记", base)
 			}
 			target = resolvedTarget{label: base, device: device}
 			if !explicit {
@@ -256,7 +310,7 @@ func (s *Service) resolveTargets(raw []string) ([]resolvedTarget, error) {
 				return nil, deviceErr
 			}
 			if device == nil {
-				return nil, fmt.Errorf("拓扑中没有这台设备：%s", base)
+				return nil, fmt.Errorf("机器地图里没有这台设备：%s", base)
 			}
 			// 关联了服务器条目的设备是受管设备：按设备名当目标同样要过
 			// 服务器编号的授权检查，避免绕开范围限制。条目全部在范围外
@@ -427,15 +481,23 @@ func markUnprobed(report *Report, note string) {
 }
 
 func (s *Service) record(report *Report, target *TargetReport, line AddressReport) {
-	if line.Category == models.ProbeErrorIncomplete {
+	// 探测未完成与没有结果行都说明没有测到结论，不写成一次失败观察。
+	if line.Category == models.ProbeErrorIncomplete || line.Category == models.ProbeErrorNoResult {
 		return
 	}
-	if s.Results == nil || target.DeviceID == "" || line.NetworkName == "" || line.address == "" {
+	if s.Results == nil || target.DeviceID == "" || line.address == "" {
+		return
+	}
+	network := line.NetworkName
+	if line.source == sshbroker.DialAddressFallback {
+		network = models.LoginAddressObservationNetwork
+	}
+	if network == "" {
 		return
 	}
 	_ = s.Results.Record(proberesults.Observation{
 		OriginDeviceID: report.FromDeviceID(), TargetDeviceID: target.DeviceID,
-		Network: line.NetworkName, Address: line.address, Port: target.Port,
+		Network: network, Address: line.address, Port: target.Port,
 		OK: line.OK, Category: line.Category, Duration: line.Duration,
 		ObservedAt: line.ObservedAt, Source: report.source,
 	})
@@ -523,22 +585,29 @@ func ctxDeadline(ctx context.Context) time.Time {
 	return time.Now().Add(DefaultTotalDeadline)
 }
 
-// annotateTarget 给一个目标补充「登记与实际不一致」与物理局域网绕行说明。
+// annotateTarget 给一个目标补充「登记与实际不一致」与线路绕行说明。
 func annotateTarget(target *TargetReport) {
 	if target.NoCommonNetwork || target.UnprobedNote != "" {
 		return
 	}
 	type networkSummary struct {
-		name     string
-		physical bool
-		allFail  bool
-		anyOK    bool
-		reason   models.ProbeErrorCategory
+		name    string
+		source  sshbroker.DialAddressSource
+		allFail bool
+		anyOK   bool
+		reason  models.ProbeErrorCategory
 	}
 	byNetwork := map[string]*networkSummary{}
 	var order []string
 	incomplete := false
 	for _, line := range target.Lines {
+		networkName := line.NetworkName
+		if line.source == sshbroker.DialAddressFallback {
+			networkName = "登录地址"
+		}
+		if networkName == "" {
+			continue
+		}
 		if line.Category == models.ProbeErrorIncomplete {
 			incomplete = true
 			continue
@@ -548,11 +617,11 @@ func annotateTarget(target *TargetReport) {
 		if line.Category == models.ProbeErrorMissingTool || line.Category == models.ProbeErrorNoResult {
 			continue
 		}
-		summary, present := byNetwork[line.NetworkName]
+		summary, present := byNetwork[networkName]
 		if !present {
-			summary = &networkSummary{name: line.NetworkName, physical: line.physical, allFail: true}
-			byNetwork[line.NetworkName] = summary
-			order = append(order, line.NetworkName)
+			summary = &networkSummary{name: networkName, source: line.source, allFail: true}
+			byNetwork[networkName] = summary
+			order = append(order, networkName)
 		}
 		if line.OK {
 			summary.anyOK = true
@@ -562,19 +631,36 @@ func annotateTarget(target *TargetReport) {
 		}
 	}
 	physicalAllFail := false
+	linkedAllFail := false
 	for _, name := range order {
 		summary := byNetwork[name]
-		if summary.physical && summary.allFail {
-			physicalAllFail = true
+		if summary.source != sshbroker.DialAddressPhysical && summary.source != sshbroker.DialAddressLinked {
+			continue
+		}
+		if summary.allFail {
+			if summary.source == sshbroker.DialAddressLinked {
+				linkedAllFail = true
+			} else {
+				physicalAllFail = true
+			}
 			target.Notes = append(target.Notes, fmt.Sprintf("登记与实际不一致：%s（%s）", name, models.ProbeErrorCategoryLabel(summary.reason)))
 		}
 	}
 	if physicalAllFail {
 		for _, name := range order {
-			if byNetwork[name].physical || !byNetwork[name].anyOK {
+			if byNetwork[name].source == sshbroker.DialAddressPhysical || !byNetwork[name].anyOK {
 				continue
 			}
 			target.Notes = append(target.Notes, fmt.Sprintf("物理局域网不通，实际可经 %s 到达", name))
+			break
+		}
+	}
+	if linkedAllFail {
+		for _, name := range order {
+			if byNetwork[name].source == sshbroker.DialAddressLinked || !byNetwork[name].anyOK {
+				continue
+			}
+			target.Notes = append(target.Notes, fmt.Sprintf("互通的局域网不通，实际可经 %s 到达", name))
 			break
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -138,6 +139,14 @@ func serveSession(channel ssh.Channel, requests <-chan *ssh.Request) {
 				_ = request.Reply(request.Type == "exec" || request.Type == "shell", nil)
 			}
 			if request.Type == "exec" {
+				if output := fixedDetectOutput(request); output != "" {
+					_, _ = channel.Write([]byte(output))
+				} else {
+					var payload struct{ Command string }
+					if err := ssh.Unmarshal(request.Payload, &payload); err == nil {
+						writeProbeResponse(channel, payload.Command)
+					}
+				}
 				_, _ = channel.Write(nil)
 				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
 				close(done)
@@ -146,4 +155,94 @@ func serveSession(channel ssh.Channel, requests <-chan *ssh.Request) {
 		}
 	}()
 	<-done
+}
+
+// fixedDetectOutput 在环境变量 SSHMGR_E2E_TEST_SSHD_NET_OUTPUT 设置了固
+// 定识别输出时，对网络地址识别命令返回这份输出，供机器地图自动整理的
+// 浏览器测试使用。识别命令的固定输出协议以 SSHMGR-NET 标记开头，这里只
+// 识别这个标记，不解析命令内容。
+func fixedDetectOutput(request *ssh.Request) string {
+	output := strings.TrimSpace(os.Getenv("SSHMGR_E2E_TEST_SSHD_NET_OUTPUT"))
+	if output == "" {
+		return ""
+	}
+	var payload struct {
+		Command string
+	}
+	if err := ssh.Unmarshal(request.Payload, &payload); err != nil {
+		return ""
+	}
+	if !strings.Contains(payload.Command, "SSHMGR-NET") {
+		return ""
+	}
+	return output + "\n"
+}
+
+// writeProbeResponse lets browser tests exercise the real share-reach command
+// path without binding privileged TCP port 445. When the environment maps that
+// port to an unprivileged local listener, this minimal responder dials the
+// listener and emits the fixed probe protocol.
+func writeProbeResponse(channel ssh.Channel, command string) {
+	targetPort := strings.TrimSpace(os.Getenv("SSHMGR_E2E_TEST_SSHD_SHARE_REACH_TARGET_PORT"))
+	probeOK := strings.TrimSpace(os.Getenv("SSHMGR_E2E_TEST_SSHD_PROBE_OK")) == "1"
+	if (!probeOK && targetPort == "") ||
+		!strings.Contains(command, "sshmgr_probe_one ") {
+		return
+	}
+	var output strings.Builder
+	for _, line := range strings.Split(command, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 5 {
+			continue
+		}
+		var index, requestedPort, timeoutMilliseconds string
+		var host string
+		switch {
+		case fields[0] == "sshmgr_probe_one" && len(fields) >= 5:
+			index, host, requestedPort = fields[1], fields[2], fields[3]
+			timeoutMilliseconds = probeTimeoutMilliseconds(fields[4])
+		default:
+			continue
+		}
+		if probeOK {
+			fmt.Fprintf(&output, "SSHMGR-PROBE %s ok 1 \n", index)
+			continue
+		}
+		if requestedPort != "445" {
+			continue
+		}
+		if strings.HasPrefix(host, "127.") {
+			host = "127.0.0.1"
+		}
+		timeout, err := time.ParseDuration(timeoutMilliseconds + "ms")
+		if err != nil || timeout <= 0 {
+			timeout = time.Second
+		}
+		start := time.Now()
+		connection, dialErr := net.DialTimeout(
+			"tcp", net.JoinHostPort(host, targetPort), timeout,
+		)
+		if dialErr == nil {
+			_ = connection.Close()
+			fmt.Fprintf(&output, "SSHMGR-PROBE %s ok %d \n", index, time.Since(start).Milliseconds())
+			continue
+		}
+		category := "other"
+		if strings.Contains(dialErr.Error(), "connection refused") {
+			category = "connection-refused"
+		} else if strings.Contains(dialErr.Error(), "i/o timeout") {
+			category = "timeout"
+		}
+		fmt.Fprintf(&output, "SSHMGR-PROBE %s fail %d %s\n",
+			index, time.Since(start).Milliseconds(), category)
+	}
+	_, _ = channel.Write([]byte(output.String()))
+}
+
+func probeTimeoutMilliseconds(secondsText string) string {
+	seconds, err := strconv.ParseFloat(secondsText, 64)
+	if err != nil || seconds <= 0 {
+		return "1000"
+	}
+	return strconv.FormatInt(int64(seconds*1000), 10)
 }

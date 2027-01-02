@@ -21,7 +21,7 @@ func devicesProbeCmd() *cobra.Command {
 		Short: "Probe TCP connectivity to registered devices",
 		Long: "从本机或某台受管服务器出发，探测登记设备的传输控制协议端口连通与建连耗时。\n" +
 			"目标写服务器编号或设备名，可附「:端口」；端口缺省用服务器条目端口或 22。\n" +
-			"只探测拓扑登记的共同网络地址；结果只存在本机，不回传权威端。",
+			"只探测机器地图登记的共同网络地址；结果只存在本机，不回传权威端。",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			role, err := topologyRoleFor(instance)
 			if err != nil {

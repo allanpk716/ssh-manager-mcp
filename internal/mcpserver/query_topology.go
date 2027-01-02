@@ -88,13 +88,16 @@ type queryTopologyView struct {
 	// 出「公司 / 一厂区 / 3 号楼」这样的完整路径。
 	sites        *models.SiteTree
 	physical     map[string][]queryTopologyDevice
+	linked       map[string][]queryTopologyDevice
 	virtual      map[string][]queryTopologyDevice
 	unreachable  []string
 	unregistered []string
 	now          time.Time
 	observations map[queryTopologyObservationKey]proberesults.Observation
-	networks     map[string]*models.Network
-	detail       bool
+	// probeNotice 非空说明本地探测结果文件读不到；登记内容仍照常输出。
+	probeNotice string
+	networks    map[string]*models.Network
+	detail      bool
 }
 
 type queryTopologyPairTarget struct {
@@ -104,6 +107,10 @@ type queryTopologyPairTarget struct {
 	server       *models.Server
 	unregistered bool
 	selected     string
+	// selectedLoginAddress 表示按真实拨号规划，当前会先尝试服务器条目的
+	// 登录地址；此时输出固定说明，不暴露地址本身。
+	selectedLoginAddress bool
+	routes               []queryTopologyNetwork
 	// dialFailureReason 记录这一个目标按服务器条目规划拨号失败的简短原
 	// 因；查询仍继续输出其他目标。
 	dialFailureReason string
@@ -119,11 +126,24 @@ type queryTopologyPairView struct {
 	targets                     []queryTopologyPairTarget
 	now                         time.Time
 	observations                map[queryTopologyObservationKey]proberesults.Observation
+	probeNotice                 string
+	networkLinks                []*models.NetworkLink
 	networks                    map[string]*models.Network
 	detail                      bool
 }
 
 func resolveQueryTopologyOrigin(st *store.Store, profileID, from string) (*dialdevice.ResolvedOrigin, error) {
+	if from == "self" {
+		current, err := dialdevice.Current(st, bridgeCacheInstance())
+		if err != nil {
+			return nil, err
+		}
+		if !current.Known || current.Device == nil {
+			if current.Reason == dialdevice.ReasonLocalDeviceNotSet {
+				return nil, errors.New("还不知道这台电脑是机器地图里的哪台设备。请 owner 打开管理页面的「机器地图」点「自动整理」，或运行 sshmgr devices local set。")
+			}
+		}
+	}
 	origin, err := dialdevice.ResolveOrigin(st, bridgeCacheInstance(), from, func(serverID string) error {
 		return gateServer(st, profileID, serverID)
 	})
@@ -206,6 +226,17 @@ func buildQueryTopologyPairView(st *store.Store, profileID string, origin *model
 		sites:                       models.NewSiteTree(siteRows),
 		originUsesLocalSuccessCache: queryTopologyOriginUsesLocalSuccessCache(st, bridgeCacheInstance(), origin),
 	}
+	networkLinks, err := st.ListNetworkLinks()
+	if err != nil {
+		return nil, err
+	}
+	observations, probeNotice, err := queryTopologyObservations(origin.ID)
+	if err != nil {
+		return nil, err
+	}
+	view.networkLinks = networkLinks
+	view.observations = observations
+	view.probeNotice = probeNotice
 	seen := make(map[string]bool, len(rawTargets))
 	for _, raw := range rawTargets {
 		target := strings.TrimSpace(raw)
@@ -236,12 +267,17 @@ func buildQueryTopologyPairView(st *store.Store, profileID string, origin *model
 				return nil, err
 			}
 			if device == nil {
-				return nil, fmt.Errorf("目标服务器 %s 关联的拓扑设备已不存在，请 owner 补登记", target)
+				return nil, fmt.Errorf("目标服务器 %s 关联的机器地图里的设备已不存在，请 owner 补登记", target)
 			}
-			view.targets = append(view.targets, queryTopologyPairTarget{
+			target := queryTopologyPairTarget{
 				label: device.Name, device: device, server: server,
 				entries: deviceServerEntries(allServers, allowed, device.ID),
-			})
+				routes: directQueryRoutes(
+					origin, device, networkLinks,
+					queryTopologyObservationsForTarget(view.observations, device.ID), view.now,
+				),
+			}
+			view.targets = append(view.targets, target)
 			if err := view.setActualNetwork(st, &view.targets[len(view.targets)-1]); err != nil {
 				return nil, err
 			}
@@ -265,16 +301,16 @@ func buildQueryTopologyPairView(st *store.Store, profileID string, origin *model
 		}
 		// 设备上的服务器条目全部在授权外时，与不受管设备一样按设备名指
 		// 称；授权外条目的名字、编号与地址都不进入输出。
-		view.targets = append(view.targets, queryTopologyPairTarget{
+		pairTarget := queryTopologyPairTarget{
 			label: device.Name, device: device, entries: entries,
-		})
+			routes: directQueryRoutes(
+				origin, device, networkLinks,
+				queryTopologyObservationsForTarget(view.observations, device.ID), view.now,
+			),
+		}
+		view.targets = append(view.targets, pairTarget)
 	}
 
-	observations, err := queryTopologyObservations(origin.ID)
-	if err != nil {
-		return nil, err
-	}
-	view.observations = observations
 	if detail {
 		view.networks, err = queryTopologyNetworks(st)
 		if err != nil {
@@ -285,7 +321,7 @@ func buildQueryTopologyPairView(st *store.Store, profileID string, origin *model
 }
 
 // setActualNetwork 按真实拨号会使用的最终候选计划，标记当前会先尝试的
-// 共同网络。成功地址缓存读取失败时，真实拨号也会继续按登记顺序尝试；这
+// 直连网络。成功地址缓存读取失败时，真实拨号也会继续按登记顺序尝试；这
 // 里同样不让辅助缓存把只读查询变成失败。
 func (view *queryTopologyPairView) setActualNetwork(st *store.Store, target *queryTopologyPairTarget) error {
 	if target == nil || target.server == nil || target.device == nil {
@@ -300,8 +336,10 @@ func (view *queryTopologyPairView) setActualNetwork(st *store.Store, target *que
 		Topology: sshbroker.DialTopology{
 			TargetMemberships: target.device.Memberships,
 			DialerMemberships: view.origin.Memberships,
+			NetworkLinks:      view.networkLinks,
 			DialerKnown:       true,
 		},
+		Observations: queryTopologyObservationsForTarget(view.observations, target.device.ID),
 		SuccessCache: successCache,
 		Now:          view.now,
 	})
@@ -317,7 +355,12 @@ func (view *queryTopologyPairView) setActualNetwork(st *store.Store, target *que
 		return err
 	}
 	if len(planned.Plan.Candidates) > 0 {
-		target.selected = planned.Plan.Candidates[0].NetworkName
+		first := planned.Plan.Candidates[0]
+		if first.Source == sshbroker.DialAddressFallback {
+			target.selectedLoginAddress = true
+		} else {
+			target.selected = first.NetworkName
+		}
 	}
 	return nil
 }
@@ -404,9 +447,19 @@ func buildQueryTopologyView(st *store.Store, profileID string, origin *models.De
 	view := &queryTopologyView{
 		origin: origin, now: time.Now(), detail: detail, sites: siteTree,
 		physical: make(map[string][]queryTopologyDevice),
+		linked:   make(map[string][]queryTopologyDevice),
 		virtual:  make(map[string][]queryTopologyDevice),
 	}
-	originNetworks := networkSet(origin)
+	networkLinks, err := st.ListNetworkLinks()
+	if err != nil {
+		return nil, err
+	}
+	observations, probeNotice, err := queryTopologyObservations(origin.ID)
+	if err != nil {
+		return nil, err
+	}
+	view.observations = observations
+	view.probeNotice = probeNotice
 	view.originNets = networkLabels(origin, siteTree)
 
 	var candidates []queryTopologyDevice
@@ -428,28 +481,24 @@ func buildQueryTopologyView(st *store.Store, profileID string, origin *models.De
 	})
 
 	for _, candidate := range candidates {
-		var physical, virtual []string
-		for networkName := range candidate.networks {
-			if !originNetworks[networkName] {
-				continue
+		routes := directQueryRoutes(
+			origin, candidate.device, networkLinks,
+			queryTopologyObservationsForTarget(view.observations, candidate.device.ID), view.now,
+		)
+		if len(routes) > 0 {
+			source := routes[0].source
+			group := view.virtual
+			switch source {
+			case sshbroker.DialAddressPhysical:
+				group = view.physical
+			case sshbroker.DialAddressLinked:
+				group = view.linked
 			}
-			if candidate.networkTypes[networkName] == models.NetworkPhysical {
-				physical = append(physical, networkName)
-			} else if candidate.networkTypes[networkName] == models.NetworkVirtual {
-				virtual = append(virtual, networkName)
-			}
-		}
-		sort.Strings(physical)
-		sort.Strings(virtual)
-		if len(physical) > 0 {
-			for _, networkName := range physical {
-				view.physical[networkName] = append(view.physical[networkName], candidate)
-			}
-			continue
-		}
-		if len(virtual) > 0 {
-			for _, networkName := range virtual {
-				view.virtual[networkName] = append(view.virtual[networkName], candidate)
+			for _, route := range routes {
+				if route.source != source {
+					continue
+				}
+				group[route.name] = append(group[route.name], candidate)
 			}
 			continue
 		}
@@ -464,11 +513,6 @@ func buildQueryTopologyView(st *store.Store, profileID string, origin *models.De
 	}
 	sort.Slice(view.unregistered, func(i, j int) bool { return view.unregistered[i] < view.unregistered[j] })
 
-	observations, err := queryTopologyObservations(origin.ID)
-	if err != nil {
-		return nil, err
-	}
-	view.observations = observations
 	if detail {
 		view.networks, err = queryTopologyNetworks(st)
 		if err != nil {
@@ -513,30 +557,59 @@ func networkLabels(device *models.Device, tree *models.SiteTree) []string {
 	return append(physical, virtual...)
 }
 
-func queryTopologyObservations(originDeviceID string) (map[queryTopologyObservationKey]proberesults.Observation, error) {
+func queryTopologyObservations(
+	originDeviceID string,
+) (map[queryTopologyObservationKey]proberesults.Observation, string, error) {
 	out := make(map[queryTopologyObservationKey]proberesults.Observation)
 	results, found, err := probeobserve.ResultsFor(bridgeCacheInstance())
-	if err != nil || !found {
-		return out, err
-	}
-	observations, err := results.List(originDeviceID, "")
 	if err != nil {
-		return nil, err
+		return out, "本地探测记录读不到，以下只含登记内容", nil
+	}
+	if !found {
+		return out, "本地探测记录读不到，以下只含登记内容", nil
+	}
+	observations, err := results.ListReadOnly(originDeviceID, "")
+	if err != nil {
+		return out, "本地探测记录读不到，以下只含登记内容", nil
 	}
 	for _, observation := range observations {
-		key := queryTopologyObservationKey{TargetDeviceID: observation.TargetDeviceID, Network: observation.Network}
+		key := queryTopologyObservationKey{
+			TargetDeviceID: observation.TargetDeviceID, Network: observation.Network,
+			Address: store.NormalizeSSHHost(observation.Address),
+		}
 		if current, exists := out[key]; exists && current.ObservedAt.After(observation.ObservedAt) {
 			continue
 		}
 		out[key] = observation
 	}
-	return out, nil
+	return out, "", nil
 }
 
-// queryTopologyObservationKey 按「目标设备 + 网络」索引本实例保存的观察。
+func queryTopologyObservationsForTarget(
+	observations map[queryTopologyObservationKey]proberesults.Observation, targetDeviceID string,
+) []sshbroker.DialObservation {
+	out := make([]sshbroker.DialObservation, 0, len(observations))
+	for key, observation := range observations {
+		if key.TargetDeviceID != targetDeviceID {
+			continue
+		}
+		out = append(out, sshbroker.DialObservation{
+			Network: observation.Network, Address: observation.Address, OK: observation.OK,
+			Duration: observation.Duration, ObservedAt: observation.ObservedAt,
+			Source:              observation.Source,
+			LastProbeDuration:   observation.LastProbeDuration,
+			LastProbeObservedAt: observation.LastProbeObservedAt,
+		})
+	}
+	return out
+}
+
+// queryTopologyObservationKey 按「目标设备 + 网络 + 地址」索引本实例保存
+// 的观察。
 type queryTopologyObservationKey struct {
 	TargetDeviceID string
 	Network        string
+	Address        string
 }
 
 func renderQueryTopologyView(view *queryTopologyView) string {
@@ -546,66 +619,54 @@ func renderQueryTopologyView(view *queryTopologyView) string {
 	}
 	lines = append(lines, queryTopologyMismatchLines(view.origin, view.sites)...)
 	lines = appendGroup(lines, "同在物理局域网：", sortedNetworkNames(view.physical), view.physical, view)
+	lines = appendGroup(lines, "互通的局域网里的机器：", sortedNetworkNames(view.linked), view.linked, view)
 	lines = appendGroup(lines, "只能经虚拟局域网到达：", sortedNetworkNames(view.virtual), view.virtual, view)
-	lines = append(lines, "无共同网络不可达："+strings.Join(nonEmptyList(view.unreachable, "无"), "、"))
+	lines = append(lines, "没有已知线路不可达："+strings.Join(nonEmptyList(view.unreachable, "无"), "、"))
 	lines = append(lines, "未登记服务器："+strings.Join(nonEmptyList(view.unregistered, "无"), "、"))
 	lines = append(lines, "本工具不主动探测；需要现场结论请调用 probe_connectivity。")
+	if view.probeNotice != "" {
+		lines = append(lines, view.probeNotice)
+	}
 	return strings.Join(lines, "\n") + "\n"
 }
 
 func renderQueryTopologyPairView(view *queryTopologyPairView) string {
 	lines := []string{queryTopologyOriginLabel(view.origin, view.sites)}
-	originNetworks := networkSet(view.origin)
 	for _, target := range view.targets {
 		lines = append(lines, "目标："+queryTopologyPairTargetLabel(target))
 		if target.unregistered || target.device == nil {
-			lines = append(lines, "  服务器未关联拓扑设备，未登记")
+			lines = append(lines, "  服务器未关联机器地图里的设备，未登记")
 			continue
 		}
 		if view.detail {
 			lines = append(lines, "  角色："+queryTopologyDeviceRole(target.device, target.entries))
 		}
 
-		common := commonQueryNetworks(originNetworks, target.device)
 		lines = append(lines, queryTopologyMismatchLines(target.device, view.sites)...)
-		if len(common) == 0 {
-			lines = append(lines, "  无共同网络，不可达")
+		if len(target.routes) == 0 {
+			lines = append(lines, "  没有已知线路，不可达。可以让 owner 在机器地图里点自动整理")
+			if target.selectedLoginAddress {
+				lines = append(lines, "  实际会选：服务器的登录地址")
+			}
 			if target.dialFailureReason != "" {
 				lines = append(lines, "  "+target.dialFailureReason)
 			}
 			continue
 		}
-		var virtualOnly []string
-		hasPhysical := false
-		for _, network := range common {
-			if network.networkType == models.NetworkPhysical {
-				hasPhysical = true
-				continue
-			}
-			if network.networkType == models.NetworkVirtual {
-				virtualOnly = append(virtualOnly, network.name)
-			}
-		}
-		if !hasPhysical && len(virtualOnly) > 0 {
-			lines = append(lines, "  只能经虚拟局域网到达："+strings.Join(virtualOnly, "、"))
-		}
-		selected := ""
-		if target.server != nil {
-			selected = target.selected
-		}
-		for _, network := range common {
-			label := network.name + "（" + networkTypeLabel(network.networkType)
+		for index, network := range target.routes {
+			label := network.name + "（" + networkTypeLabel(network.networkType) +
+				"，线路依据：" + queryTopologyRouteBasis(network.source)
 			if network.networkType == models.NetworkPhysical && network.siteID != "" {
 				label += "，覆盖地点：" + view.sites.PathString(network.siteID)
 			}
-			label += "）"
-			if network.name == selected {
-				label = network.name + "（" + networkTypeLabel(network.networkType)
-				if network.networkType == models.NetworkPhysical && network.siteID != "" {
-					label += "，覆盖地点：" + view.sites.PathString(network.siteID)
+			if target.dialFailureReason == "" {
+				if target.server != nil && network.name == target.selected {
+					label += "，实际会选"
+				} else if (target.server == nil || target.selected == "") && index == 0 {
+					label += "，推荐线路"
 				}
-				label += "，实际会选）"
 			}
+			label += "）"
 			line := label
 			if view.detail {
 				line += " " + queryTopologyNetworkDetail(
@@ -617,12 +678,31 @@ func renderQueryTopologyPairView(view *queryTopologyPairView) string {
 			)
 			lines = append(lines, "  "+strings.TrimSpace(line))
 		}
+		if target.selectedLoginAddress {
+			lines = append(lines, "  实际会选：服务器的登录地址")
+		}
 		if target.dialFailureReason != "" {
 			lines = append(lines, "  "+target.dialFailureReason)
 		}
 	}
 	lines = append(lines, "本工具不主动探测；需要现场结论请调用 probe_connectivity。")
+	if view.probeNotice != "" {
+		lines = append(lines, view.probeNotice)
+	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+func queryTopologyRouteBasis(source sshbroker.DialAddressSource) string {
+	switch source {
+	case sshbroker.DialAddressPhysical:
+		return "同一局域网"
+	case sshbroker.DialAddressLinked:
+		return "互通的局域网"
+	case sshbroker.DialAddressVirtual:
+		return "虚拟局域网"
+	default:
+		return "没有已知线路"
+	}
 }
 
 func queryTopologyPairTargetLabel(target queryTopologyPairTarget) string {
@@ -636,6 +716,37 @@ type queryTopologyNetwork struct {
 	name        string
 	networkType models.NetworkType
 	siteID      string
+	source      sshbroker.DialAddressSource
+}
+
+func directQueryRoutes(
+	origin, target *models.Device, networkLinks []*models.NetworkLink,
+	observations []sshbroker.DialObservation, now time.Time,
+) []queryTopologyNetwork {
+	if origin == nil || target == nil {
+		return nil
+	}
+	plan := sshbroker.PlanDirectAddresses(target.Memberships, origin.Memberships, networkLinks)
+	plan = sshbroker.OrderDialPlanByMeasuredResults(plan, observations, now)
+	out := make([]queryTopologyNetwork, 0, len(plan.Candidates))
+	for _, candidate := range plan.Candidates {
+		if candidate.NetworkName == "" {
+			continue
+		}
+		var siteID string
+		var networkType models.NetworkType
+		for _, membership := range target.Memberships {
+			if membership != nil && membership.NetworkName == candidate.NetworkName {
+				siteID, networkType = membership.SiteID, membership.NetworkType
+				break
+			}
+		}
+		out = append(out, queryTopologyNetwork{
+			name: candidate.NetworkName, networkType: networkType,
+			siteID: siteID, source: candidate.Source,
+		})
+	}
+	return out
 }
 
 func commonQueryNetworks(originNetworks map[string]bool, device *models.Device) []queryTopologyNetwork {
@@ -802,14 +913,22 @@ func observationLabel(view *queryTopologyView, targetDeviceID, network string) s
 func queryTopologyObservationLabel(
 	observations map[queryTopologyObservationKey]proberesults.Observation, now time.Time, targetDeviceID, network string,
 ) string {
-	observation, exists := observations[queryTopologyObservationKey{TargetDeviceID: targetDeviceID, Network: network}]
-	if !exists || observation.ObservedAt.IsZero() {
+	var observation proberesults.Observation
+	for key, candidate := range observations {
+		if key.TargetDeviceID != targetDeviceID || key.Network != network {
+			continue
+		}
+		if observation.ObservedAt.IsZero() || candidate.ObservedAt.After(observation.ObservedAt) {
+			observation = candidate
+		}
+	}
+	if observation.ObservedAt.IsZero() {
 		return ""
 	}
 	detail := ""
 	if observation.OK {
 		if observation.Duration >= 0 {
-			detail = strconv.FormatInt(observation.Duration.Milliseconds(), 10) + "ms"
+			detail = models.FormatDurationMillisecondsCompact(observation.Duration)
 		}
 	} else {
 		detail = models.ProbeErrorCategoryLabel(observation.Category)

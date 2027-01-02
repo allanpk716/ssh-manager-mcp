@@ -1,0 +1,129 @@
+{{define "mapSuggestionItem"}}
+<label class="map-suggestion-item{{if .IsCreateNetwork}} map-create-item{{end}}">
+<input type="checkbox" name="suggestion" value="{{.ID}}"{{if .Checked}} checked{{end}}{{if .MemberOfNewNetwork}} data-member-of="{{.MemberOfNewNetwork}}"{{end}}{{if .IsCreateNetwork}} data-new-network="{{.ID}}"{{end}}{{if .LinkedSuggestionIDs}} data-linked="{{range $index, $id := .LinkedSuggestionIDs}}{{if $index}} {{end}}{{$id}}{{end}}"{{end}}>
+<span class="map-suggestion-copy">
+<strong>{{.ShortText}}</strong>
+{{if .Reason}}<small>{{.Reason}}</small>{{end}}
+</span>
+</label>
+{{if .IsCreateNetwork}}
+<div class="map-new-network">
+{{if .CreateSiteName}}
+{{$listID := .SiteDatalistID}}{{if not $listID}}{{$listID = printf "map-site-options-%s" (domID .ID)}}{{end}}
+<label>这是哪里？
+<input name="network_place_{{.ID}}" value="{{if .PlaceName}}{{.PlaceName}}{{else}}{{.CreateSiteName}}{{end}}" placeholder="例如：家、公司、机房" maxlength="40" autocomplete="off"{{if or .SiteNameOptions .SiteOptions}} list="{{$listID}}"{{end}}>
+</label>
+{{if or .SiteNameOptions .SiteOptions}}<datalist id="{{$listID}}">
+{{range .SiteNameOptions}}<option value="{{.}}">
+{{end}}
+{{if not .SiteNameOptions}}{{range .SiteOptions}}<option value="{{.Path}}">
+{{end}}{{end}}</datalist>{{end}}
+{{end}}
+<label>网络名字
+<input name="network_name_{{.ID}}" value="{{.NewNetworkName}}" maxlength="40" autocomplete="off">
+</label>
+{{if and .NewNetworkPhysical (not .CreateSiteName)}}<label>所在地点
+<select name="network_site_{{.ID}}">
+{{if .CreateSiteName}}<option value="new:{{.CreateSiteName}}"{{if .CreateSiteSelected}} selected{{end}}>新建地点：{{.CreateSiteName}}</option>{{end}}
+{{range .SiteOptions}}
+<option value="{{.SiteID}}"{{if eq .SiteID $.SelectedSiteID}} selected{{end}}>{{.Path}}</option>
+{{end}}
+</select>
+</label>{{end}}
+<p class="form-help">类型：{{.NetworkTypeLabel}}{{if .NewNetworkRange}} · 网段：{{.NewNetworkRange}}{{end}}{{if .CreateSiteName}}。网络名字不改，就会跟着地点的名字变{{end}}</p>
+</div>
+{{end}}
+{{end}}
+
+{{define "mapSuggestionSection"}}
+{{if .CreateItems}}
+<div class="map-create-list">
+<h2 class="map-section-title">新局域网（{{len .CreateItems}} 条）</h2>
+{{range .CreateItems}}{{template "mapSuggestionItem" .}}{{end}}
+</div>
+{{end}}
+{{if .MachineRows}}
+<div class="map-machine-cards">
+{{range .MachineRows}}
+<section class="map-suggestion-group map-machine-card">
+<h2>{{.DeviceName}}</h2>
+{{range .Items}}{{template "mapSuggestionItem" .}}{{end}}
+</section>
+{{end}}
+</div>
+{{end}}
+{{if .LinkRows}}
+<section class="map-suggestion-group map-link-group">
+<h2 class="map-section-title">局域网之间能直接连（{{.LinkCount}} 条）</h2>
+{{range .LinkRows}}
+<div class="map-link-row">
+<p class="map-link-head">「{{.FromNetworkName}}」能直接连到：</p>
+{{range .Targets}}
+<label class="map-suggestion-item map-link-target">
+<input type="checkbox" name="suggestion" value="{{.ID}}"{{if .Checked}} checked{{end}}>
+<span class="map-suggestion-copy">
+<strong>{{.Network}}</strong>
+{{if .Reason}}<small>{{.Reason}}</small>{{end}}
+</span>
+</label>
+{{end}}
+</div>
+{{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "content"}}
+<section class="machine-map machine-map-result-page">
+<h1>自动整理结果</h1>
+{{if .MachineMapResult.ApplyError}}
+<div class="notice notice-error map-apply-error" role="alert">
+<p><strong>一条都没有登记</strong></p>
+{{if .MachineMapResult.ApplyError.Suggestion}}<p>哪条建议：{{.MachineMapResult.ApplyError.Suggestion}}</p>{{end}}
+<p>为什么：{{.MachineMapResult.ApplyError.Reason}}</p>
+<p>怎么办：{{.MachineMapResult.ApplyError.Action}}</p>
+</div>
+{{end}}
+{{if .MachineMapResult.NoSuggestions}}
+<p class="map-summary">{{.MachineMapResult.SummaryText}}</p>
+<p class="map-no-suggestions">登记都对得上，不用改。</p>
+{{else}}
+<p class="map-summary">{{.MachineMapResult.SummaryText}}</p>
+<form method="post" action="/ui/topology/organize/apply" class="map-suggestions">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<div class="map-apply-top">
+<button type="submit" class="primary-button map-apply-button">登记勾选的建议</button>
+</div>
+{{if or .MachineMapResult.Checked.CreateItems .MachineMapResult.Checked.MachineRows .MachineMapResult.Checked.LinkRows}}
+<div class="map-checked-section">
+{{template "mapSuggestionSection" .MachineMapResult.Checked}}
+</div>
+{{end}}
+{{if .MachineMapResult.Unchecked.Count}}
+<details class="map-uncertain">
+<summary>还有 {{.MachineMapResult.Unchecked.Count}} 条拿不准，默认不登记</summary>
+{{template "mapSuggestionSection" .MachineMapResult.Unchecked}}
+</details>
+{{end}}
+{{if .MachineMapResult.Unreachable}}
+<details class="map-unreachable">
+<summary>连不上的机器（{{len .MachineMapResult.Unreachable}} 台）</summary>
+<ul>
+{{range .MachineMapResult.Unreachable}}<li><strong>{{.DeviceName}}</strong>：{{.Reason}}{{if .Detail}}<details class="map-tech-detail"><summary>技术细节</summary><code>{{.Detail}}</code></details>{{end}}</li>{{end}}
+</ul>
+</details>
+{{end}}
+{{if .MachineMapResult.LinkNotes}}
+<details class="map-link-notes">
+<summary>互通检查提示（{{len .MachineMapResult.LinkNotes}} 条）</summary>
+<ul>{{range .MachineMapResult.LinkNotes}}<li>{{.}}</li>{{end}}</ul>
+</details>
+{{end}}
+<div class="map-apply-actions">
+<button type="submit" class="primary-button map-apply-button">登记勾选的建议</button>
+</div>
+</form>
+{{end}}
+<div class="inline-form"><a class="button-link" href="/ui/topology/">返回机器地图</a></div>
+</section>
+{{end}}

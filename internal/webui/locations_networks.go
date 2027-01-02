@@ -19,6 +19,8 @@ const (
 	locationDeletePath         = "/ui/more/locations/delete"
 	networkCreatePath          = "/ui/more/networks/new"
 	networkEditPath            = "/ui/more/networks/edit"
+	networkLinkAddPath         = "/ui/more/networks/link/add"
+	networkLinkRemovePath      = "/ui/more/networks/link/remove"
 	locationsNetworksQuickPath = "/ui/more/locations-networks/quick"
 )
 
@@ -41,6 +43,17 @@ type networkRowView struct {
 	MachineCount int
 	MachineNames []string
 	CanWrite     bool
+	// Links 是这个网络已登记的互通方向；LinkTargetNames 是新建表单里
+	// 可选的其他物理局域网名。
+	Links           []networkLinkRowView
+	LinkTargetNames []string
+}
+
+// networkLinkRowView 是一个已登记的互通方向。
+type networkLinkRowView struct {
+	FromNetwork string
+	ToNetwork   string
+	Both        bool
 }
 
 // locationOptionView 是表单里的一个地点选项；Move 场景会禁用自身与下级。
@@ -127,6 +140,8 @@ func (h *handler) registerLocationsNetworksRoutes() {
 	h.mux.HandleFunc(locationDeletePath, h.requireSession(h.handleLocationDelete))
 	h.mux.HandleFunc(networkCreatePath, h.requireSession(h.handleNetworkCreate))
 	h.mux.HandleFunc(networkEditPath, h.requireSession(h.handleNetworkEdit))
+	h.mux.HandleFunc(networkLinkAddPath, h.requireSession(h.handleNetworkLinkAdd))
+	h.mux.HandleFunc(networkLinkRemovePath, h.requireSession(h.handleNetworkLinkRemove))
 	h.mux.HandleFunc(locationsNetworksQuickPath, h.requireSession(h.handleLocationsNetworksQuickCreate))
 }
 
@@ -151,7 +166,7 @@ func (h *handler) handleLocationsNetworksPage(w http.ResponseWriter, r *http.Req
 	}
 	view.Notice = locationsNetworksNotice(r.URL.Query().Get("notice"))
 	h.renderPage(w, r, http.StatusOK, "locations-networks.tmpl", pageData{
-		Title: "地点与网络", LocationsNetworks: view,
+		Title: "手动管理地点和网络", LocationsNetworks: view,
 	})
 }
 
@@ -165,6 +180,10 @@ func locationsNetworksNotice(kind string) string {
 		return "已删除地点。"
 	case "network-saved":
 		return "已保存网络。"
+	case "network-link-saved":
+		return "已保存互通登记。"
+	case "network-link-removed":
+		return "已删除互通登记。"
 	case "quick-network-saved":
 		return "已建好网络。勾选的服务器也已放进去。"
 	default:
@@ -239,6 +258,9 @@ func (h *handler) buildLocationsNetworksView(r *http.Request, tab string) (*loca
 			Network: network, MachineCount: memberCount[network.ID],
 			MachineNames: machineNamesByNetwork[network.ID], CanWrite: view.CanWrite,
 		}
+		if network.Type == networkTypePhysical {
+			row.Links, row.LinkTargetNames = networkLinkRows(data, network)
+		}
 		if network.Type == networkTypeVirtual {
 			view.VirtualNetworks = append(view.VirtualNetworks, row)
 		} else {
@@ -246,6 +268,40 @@ func (h *handler) buildLocationsNetworksView(r *http.Request, tab string) (*loca
 		}
 	}
 	return view, nil
+}
+
+// networkLinkRows 组装一个物理局域网的互通登记行与可添加的目标。
+func networkLinkRows(data *TopologyData, network TopologyNetwork) ([]networkLinkRowView, []string) {
+	networkNameByID := make(map[string]string, len(data.Networks))
+	for _, item := range data.Networks {
+		networkNameByID[item.ID] = item.Name
+	}
+	reverse := make(map[string]bool, len(data.Links))
+	for _, link := range data.Links {
+		reverse[link.ToNetworkID+"|"+link.FromNetworkID] = true
+	}
+	var links []networkLinkRowView
+	var targets []string
+	for _, link := range data.Links {
+		if link.FromNetworkID != network.ID {
+			continue
+		}
+		toName := networkNameByID[link.ToNetworkID]
+		if toName == "" {
+			continue
+		}
+		links = append(links, networkLinkRowView{
+			FromNetwork: network.Name, ToNetwork: toName,
+			Both: reverse[link.FromNetworkID+"|"+link.ToNetworkID],
+		})
+	}
+	for _, item := range data.Networks {
+		if item.Type != networkTypePhysical || item.ID == network.ID {
+			continue
+		}
+		targets = append(targets, item.Name)
+	}
+	return links, targets
 }
 
 // quickNetworkViewFromData 把有空服务器条目的设备整理成可勾选列表。网络
@@ -345,7 +401,7 @@ func (h *handler) renderQuickNetworkError(
 	quick.Error = message
 	view.Quick = quick
 	h.renderPage(w, r, status, "locations-networks.tmpl", pageData{
-		Title: "地点与网络", LocationsNetworks: view,
+		Title: "手动管理地点和网络", LocationsNetworks: view,
 	})
 }
 
@@ -798,6 +854,68 @@ func formOrQuery(r *http.Request, key string) string {
 		return r.FormValue(key)
 	}
 	return r.URL.Query().Get(key)
+}
+
+// handleNetworkLinkAdd 登记一条「能直接连到」的互通关系；勾选「反过来
+// 也通」时两个方向一起写入。
+func (h *handler) handleNetworkLinkAdd(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "登记互通只接受 POST 请求。")
+		return
+	}
+	from := strings.TrimSpace(r.PostFormValue("from"))
+	to := strings.TrimSpace(r.PostFormValue("to"))
+	if from == "" || to == "" {
+		h.renderError(w, r, http.StatusBadRequest, "缺少网络", "请先选择互通的两个网络。")
+		return
+	}
+	if from == to {
+		h.renderError(w, r, http.StatusBadRequest, "网络重复", "互通的两个网络不能是同一个网络。")
+		return
+	}
+	message, err := h.cfg.TopologyWriter.AddManagedNetworkLink(
+		from, to, r.PostFormValue("both") == "1", TopologyWriteSource{RemoteAddress: remoteIP(r)},
+	)
+	if err != nil {
+		h.renderLocationsNetworksWriteError(w, r, topologyWriteErrorText(err))
+		return
+	}
+	h.redirectLocationsNetworksWithNotice(w, r, "network-link-saved", message)
+}
+
+// handleNetworkLinkRemove 删除一条互通登记。
+func (h *handler) handleNetworkLinkRemove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		h.renderError(w, r, http.StatusMethodNotAllowed, "方法不允许", "删除互通只接受 POST 请求。")
+		return
+	}
+	from := strings.TrimSpace(r.PostFormValue("from"))
+	to := strings.TrimSpace(r.PostFormValue("to"))
+	if from == "" || to == "" {
+		h.renderError(w, r, http.StatusBadRequest, "缺少网络", "删除互通请求缺少网络名。")
+		return
+	}
+	message, err := h.cfg.TopologyWriter.RemoveManagedNetworkLink(
+		from, to, TopologyWriteSource{RemoteAddress: remoteIP(r)},
+	)
+	if err != nil {
+		h.renderLocationsNetworksWriteError(w, r, topologyWriteErrorText(err))
+		return
+	}
+	h.redirectLocationsNetworksWithNotice(w, r, "network-link-removed", message)
+}
+
+// renderLocationsNetworksWriteError 把互通写错误显示回网络页签。
+func (h *handler) renderLocationsNetworksWriteError(w http.ResponseWriter, r *http.Request, message string) {
+	view, err := h.buildLocationsNetworksView(r, "networks")
+	if err != nil {
+		h.renderError(w, r, http.StatusInternalServerError, "读取地点与网络失败", "读取地点与网络失败，请稍后重试。")
+		return
+	}
+	view.Notice = message
+	h.renderPage(w, r, http.StatusBadRequest, "locations-networks.tmpl", pageData{
+		Title: "手动管理地点和网络", LocationsNetworks: view,
+	})
 }
 
 func (h *handler) redirectLocationsNetworksWithNotice(w http.ResponseWriter, r *http.Request, kind, message string) {

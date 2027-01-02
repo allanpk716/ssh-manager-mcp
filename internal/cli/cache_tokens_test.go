@@ -433,7 +433,7 @@ func TestCacheTokensLsShowsClientVersion(t *testing.T) {
 	got := out.String()
 	for _, want := range []string{
 		"laptop-new",
-		"client_version=v0.21.1（旧版客户端:不支持机密项、网络拓扑、共享存储）",
+		"client_version=v0.21.1（旧版客户端:不支持机密项、机器地图、共享存储）",
 		"laptop-current",
 		"client_version=v0.22.0",
 		"laptop-rc",
@@ -441,7 +441,7 @@ func TestCacheTokensLsShowsClientVersion(t *testing.T) {
 		"laptop-dev",
 		"client_version=dev",
 		"laptop-old",
-		"client_version=旧版客户端:不支持机密项、网络拓扑、共享存储",
+		"client_version=旧版客户端:不支持机密项、机器地图、共享存储",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("cache-tokens ls missing %q:\n%s", want, got)

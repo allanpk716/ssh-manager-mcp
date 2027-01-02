@@ -21,7 +21,7 @@ type feature struct {
 // 里的功能展示顺序；后续新功能只在这里追加一行。
 var defaultFeatures = []feature{
 	{Name: "机密项", SinceVersion: "v0.22.0"},
-	{Name: "网络拓扑", SinceVersion: "v0.22.0"},
+	{Name: "机器地图", SinceVersion: "v0.22.0"},
 	{Name: "共享存储", SinceVersion: "v0.22.0"},
 }
 

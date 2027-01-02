@@ -20,7 +20,7 @@ type assetURLs map[string]string
 // 不作为可访问资源分发。
 var hashedAssetFiles = []string{
 	"htmx.min.js", "app.css", "app.js", "secrets-matrix.js",
-	"cytoscape.min.js", "topology.css", "topology.js",
+	"machine-map.css", "machine-map.js",
 	"standalone.css", "servers-simple.css",
 	"join.css", "advanced.css",
 	"resources.css",

@@ -18,6 +18,7 @@ type shareRemoteTaskStore struct {
 	tasks        *shareTaskTable[webui.ShareRemoteTaskStatus]
 	checkMu      sync.Mutex
 	latestChecks map[string][]webui.ShareCheckResult
+	latestReach  map[string][]webui.ShareReachServerResult
 }
 
 // RemoteTasksFromStore 返回绑定存储打开函数的共享存储远端任务视图。任
@@ -40,12 +41,14 @@ func RemoteTasksFromStoreWithContext(
 			func(task *webui.ShareRemoteTaskStatus) bool { return shareTaskFinished(task.State) },
 		),
 		latestChecks: map[string][]webui.ShareCheckResult{},
+		latestReach:  map[string][]webui.ShareReachServerResult{},
 	}
 }
 
 func cloneShareRemoteTaskStatus(task *webui.ShareRemoteTaskStatus) *webui.ShareRemoteTaskStatus {
 	status := *task
 	status.CheckResult = append([]webui.ShareCheckResult(nil), task.CheckResult...)
+	status.ReachResult = append([]webui.ShareReachServerResult(nil), task.ReachResult...)
 	if task.MountResult != nil {
 		result := *task.MountResult
 		result.Notices = append([]string(nil), task.MountResult.Notices...)
@@ -58,14 +61,15 @@ func (s *shareRemoteTaskStore) StartShareRemoteTask(
 	request webui.ShareRemoteTaskRequest,
 ) (string, error) {
 	switch request.Operation {
-	case webui.ShareRemoteOperationCheck, webui.ShareRemoteOperationMount:
+	case webui.ShareRemoteOperationCheck, webui.ShareRemoteOperationMount, webui.ShareRemoteOperationLinkMount:
 	default:
 		return "", fmt.Errorf("未知的共享存储远端操作：%s", request.Operation)
 	}
 	if request.ShareID == "" {
 		return "", fmt.Errorf("共享存储标识不能为空")
 	}
-	if request.Operation == webui.ShareRemoteOperationMount && request.ServerID == "" {
+	if (request.Operation == webui.ShareRemoteOperationMount ||
+		request.Operation == webui.ShareRemoteOperationLinkMount) && request.ServerID == "" {
 		return "", fmt.Errorf("服务器标识不能为空")
 	}
 	id, err := newShareTaskID()
@@ -101,6 +105,47 @@ func (s *shareRemoteTaskStore) LatestShareCheck(shareID string) ([]webui.ShareCh
 	return append([]webui.ShareCheckResult(nil), results...), true
 }
 
+// LatestShareReach 返回一处共享存储最近一次完成的连通检查。结果只保存
+// 在当前进程内存里，进程重启后需要重新检查。
+func (s *shareRemoteTaskStore) LatestShareReach(
+	shareID string,
+) ([]webui.ShareReachServerResult, bool) {
+	s.checkMu.Lock()
+	defer s.checkMu.Unlock()
+	results, ok := s.latestReach[shareID]
+	if !ok {
+		return nil, false
+	}
+	return append([]webui.ShareReachServerResult(nil), results...), true
+}
+
+// RecordShareReach 把刚做过的连通检查合并进一处共享存储的最近结果。同一
+// 台服务器以新结论为准，其它服务器的已有结论保留。
+func (s *shareRemoteTaskStore) RecordShareReach(
+	shareID string, results []webui.ShareReachServerResult,
+) {
+	if shareID == "" || len(results) == 0 {
+		return
+	}
+	s.checkMu.Lock()
+	defer s.checkMu.Unlock()
+	merged := append([]webui.ShareReachServerResult(nil), s.latestReach[shareID]...)
+	for _, result := range results {
+		found := false
+		for index := range merged {
+			if merged[index].ServerID == result.ServerID {
+				merged[index] = result
+				found = true
+				break
+			}
+		}
+		if !found {
+			merged = append(merged, result)
+		}
+	}
+	s.latestReach[shareID] = merged
+}
+
 // RecordShareCheckResult 把一台服务器的现场结论合并进一处共享存储的最近
 // 现场状态。已有同标识服务器时覆盖旧结论，避免清理完成后详情页继续使用
 // 过期证据。
@@ -123,6 +168,8 @@ func (s *shareRemoteTaskStore) run(
 		s.runCheck(task, request, ctx)
 	case webui.ShareRemoteOperationMount:
 		s.runMount(task, request, ctx)
+	case webui.ShareRemoteOperationLinkMount:
+		s.runLinkMount(task, request, ctx)
 	}
 }
 
@@ -130,9 +177,30 @@ func (s *shareRemoteTaskStore) runCheck(
 	task *webui.ShareRemoteTaskStatus, request webui.ShareRemoteTaskRequest, ctx context.Context,
 ) {
 	var report *sharemanage.CheckReport
+	var reachResults []webui.ShareReachServerResult
 	err := withStore(s.open, func(st *store.Store) error {
 		var operationErr error
-		report, operationErr = sharemanage.New(st).Check(ctx, sharemanage.CheckRequest{
+		manager := sharemanage.New(st)
+		// 「检查现在的状态」先测每台服务器能不能连到网络硬盘，再查现
+		// 场挂载状态；两者都进任务页与最近结论。
+		share, shareErr := manager.Share(request.ShareID)
+		if shareErr != nil {
+			return shareErr
+		}
+		serverIDs := make([]string, 0, len(share.MountableServers))
+		for _, server := range share.MountableServers {
+			serverIDs = append(serverIDs, server.ID)
+		}
+		if len(serverIDs) > 0 {
+			checked, reachErr := manager.CheckReach(ctx, sharemanage.ReachCheckInput{
+				Device: share.DeviceName, Servers: serverIDs,
+			})
+			if reachErr != nil {
+				return reachErr
+			}
+			reachResults = shareReachViews(checked, shareReachVirtualNetworks(st, checked))
+		}
+		report, operationErr = manager.Check(ctx, sharemanage.CheckRequest{
 			Share: request.ShareID,
 		})
 		return operationErr
@@ -156,11 +224,15 @@ func (s *shareRemoteTaskStore) runCheck(
 	}
 	s.checkMu.Lock()
 	s.replaceLatestShareChecks(request.ShareID, results)
+	if reachResults != nil {
+		s.latestReach[request.ShareID] = reachResults
+	}
 	s.checkMu.Unlock()
 	s.tasks.update(task.ID, func(task *webui.ShareRemoteTaskStatus) {
 		task.State = webui.ShareTaskDone
 		task.ShareName = report.ShareName
 		task.CheckResult = results
+		task.ReachResult = reachResults
 	})
 }
 
@@ -192,6 +264,50 @@ func (s *shareRemoteTaskStore) runMount(
 		result, operationErr = sharemanage.New(st).Mount(ctx, sharemanage.MountRequest{
 			Share: request.ShareID, Server: request.ServerID,
 			Source: sharemanage.WebUISource(request.Source.RemoteAddress),
+		})
+		return operationErr
+	})
+	if err != nil {
+		s.tasks.update(task.ID, func(task *webui.ShareRemoteTaskStatus) {
+			task.State = webui.ShareTaskError
+			task.Help, task.TechnicalDetail = shareMountFailureHelp(err)
+		})
+		return
+	}
+	s.tasks.update(task.ID, func(task *webui.ShareRemoteTaskStatus) {
+		task.State = webui.ShareTaskDone
+		task.ShareName = result.ShareName
+		task.MountResult = &webui.ShareMountResult{
+			ShareName: result.ShareName, ServerID: result.ServerID,
+			ServerName: result.ServerName, Version: result.Version,
+			MountPoint: result.MountPoint, Network: result.Network,
+			NetworkSequence: result.NetworkSequence, Action: result.Action,
+			Notices: append([]string(nil), result.Notices...),
+		}
+	})
+	s.recordLatestMount(request.ShareID, result)
+}
+
+// runLinkMount 先按最近一次实测能连的地址登记互通，再走同一套幂等挂载。
+func (s *shareRemoteTaskStore) runLinkMount(
+	task *webui.ShareRemoteTaskStatus, request webui.ShareRemoteTaskRequest, ctx context.Context,
+) {
+	successAddress := ""
+	s.checkMu.Lock()
+	for _, result := range s.latestReach[request.ShareID] {
+		if result.ServerID == request.ServerID {
+			successAddress = result.SuccessAddress
+			break
+		}
+	}
+	s.checkMu.Unlock()
+	var result *sharemanage.MountResult
+	err := withStore(s.open, func(st *store.Store) error {
+		var operationErr error
+		result, operationErr = sharemanage.New(st).LinkAndMount(ctx, sharemanage.LinkAndMountRequest{
+			Share: request.ShareID, Server: request.ServerID,
+			SuccessAddress: successAddress,
+			Source:         sharemanage.WebUISource(request.Source.RemoteAddress),
 		})
 		return operationErr
 	})

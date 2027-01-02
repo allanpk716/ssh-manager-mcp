@@ -302,7 +302,7 @@ func TestServerEditionWithoutTopologyDoesNotCountMissingRoleAsAttention(t *testi
 
 	handlerWithTopology, _, err := NewAuthority(Config{
 		Role: RoleServer, Servers: store, ServerWriter: &stubServerWriter{},
-		Access: access, Auth: auth, Topology: &stubTopologySource{data: topologyFixture()},
+		Access: access, Auth: auth, Topology: &stubTopologySource{data: machineMapFixture()},
 		AllowedHosts: []string{"127.0.0.1"}, Port: 7879,
 	})
 	if err != nil {

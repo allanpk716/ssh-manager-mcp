@@ -293,24 +293,40 @@ func ensureMountShareSnapshotFresh(
 	return next, false
 }
 
-// mountShareSelectionNotes 渲染成功但放弃物理局域网时的说明。它沿用连通
-// 探测的逐地址格式，只使用网络名、登记序号、错误分类和耗时。
+// mountShareSelectionNotes 渲染成功但放弃更高优先级直连线路时的说明。它
+// 沿用连通探测的逐地址格式，只使用网络名、登记序号、错误分类和耗时。
 func mountShareSelectionNotes(result *sharemount.Result) []string {
 	if result == nil || result.Physical {
 		return nil
 	}
-	physicalFailures := make([]string, 0)
+	if result.Linked {
+		physicalFailures := make([]string, 0)
+		for _, attempt := range result.Attempts {
+			if !attempt.Physical || attempt.OK {
+				continue
+			}
+			physicalFailures = append(physicalFailures, sharemount.FormatProbeAttemptFailure(attempt))
+		}
+		if len(physicalFailures) == 0 {
+			return nil
+		}
+		return []string{
+			fmt.Sprintf("已使用互通的局域网：%s 第%d个地址", result.Network, result.NetworkSequence),
+			"同一物理局域网地址不通：" + strings.Join(physicalFailures, "；"),
+		}
+	}
+	directFailures := make([]string, 0)
 	for _, attempt := range result.Attempts {
-		if !attempt.Physical || attempt.OK {
+		if (!attempt.Physical && !attempt.Linked) || attempt.OK {
 			continue
 		}
-		physicalFailures = append(physicalFailures, sharemount.FormatProbeAttemptFailure(attempt))
+		directFailures = append(directFailures, sharemount.FormatProbeAttemptFailure(attempt))
 	}
-	if len(physicalFailures) == 0 {
+	if len(directFailures) == 0 {
 		return nil
 	}
 	return []string{
 		fmt.Sprintf("已使用虚拟局域网：%s 第%d个地址", result.Network, result.NetworkSequence),
-		"物理局域网地址不通：" + strings.Join(physicalFailures, "；"),
+		"更高优先级直连线路不通：" + strings.Join(directFailures, "；"),
 	}
 }

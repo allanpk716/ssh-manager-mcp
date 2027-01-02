@@ -31,7 +31,7 @@ async function createLocation(page: Page, name: string, parent: string): Promise
     await page.getByLabel(new RegExp(parent)).check();
   }
   await page.getByRole("button", { name: "保存" }).click();
-  await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+  await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
 }
 
 test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点", async ({ page, isMobile }) => {
@@ -47,8 +47,10 @@ test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点"
     await expect(page.getByText("下面这些不设置也能正常使用。")).toBeVisible();
     await page.screenshot({ path: `${screenshotDirectory}/more-menu.png`, fullPage: true });
 
-    await page.getByRole("link", { name: "地点与网络" }).click();
-    await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByRole("link", { name: "机器地图" }).click();
+    await page.getByRole("heading", { name: "机器地图", exact: true }).waitFor();
+    await page.getByRole("link", { name: "手动管理地点和网络" }).click();
+    await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
     await page.screenshot({ path: `${screenshotDirectory}/locations-empty.png`, fullPage: true });
 
     await createLocation(page, "公司", "");
@@ -57,14 +59,14 @@ test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点"
     await page.getByLabel("名称", { exact: true }).fill("一厂区");
     await page.getByLabel(/公司/).check();
     await page.getByRole("button", { name: "保存" }).click();
-    await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
 
     const factory = locationNode(page, "公司 / 一厂区");
     await factory.getByRole("link", { name: "新建子地点" }).first().click();
     await page.getByLabel("名称", { exact: true }).fill("3 号楼");
     await page.getByLabel(/一厂区/).check();
     await page.getByRole("button", { name: "保存" }).click();
-    await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
     await expect(page.getByText("完整路径：公司 / 一厂区 / 3 号楼")).toBeVisible();
     await page.screenshot({ path: `${screenshotDirectory}/locations-three-level.png`, fullPage: true });
 
@@ -73,7 +75,7 @@ test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点"
     await page.getByRole("heading", { name: "移动地点" }).waitFor();
     await page.getByLabel("无上级（顶级地点）").check();
     await page.getByRole("button", { name: "保存" }).click();
-    await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
     await expect(page.getByText("完整路径：3 号楼")).toBeVisible();
     await page.screenshot({ path: `${screenshotDirectory}/locations-moved.png`, fullPage: true });
 
@@ -85,13 +87,13 @@ test("390 视口管理三级地点、移动、删除守卫与网络覆盖地点"
     await expect(page.getByRole("button", { name: "确认删除" })).toHaveCount(0);
     await page.screenshot({ path: `${screenshotDirectory}/location-delete-refused.png`, fullPage: true });
 
-    await page.getByRole("link", { name: "返回地点与网络" }).click();
+    await page.getByRole("link", { name: "返回手动管理地点和网络" }).click();
     await page.getByRole("link", { name: "网络", exact: true }).click();
     await page.locator(".network-row", { hasText: "家A局域网" }).getByRole("link", { name: "编辑" }).click();
     await page.getByRole("heading", { name: "编辑网络" }).waitFor();
     await page.getByLabel(/机房/).check();
     await page.getByRole("button", { name: "保存" }).click();
-    await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
     await page.getByRole("link", { name: "网络", exact: true }).click();
     const editedNetwork = page.locator(".network-row", { hasText: "家A局域网" });
     await editedNetwork.locator(".network-details > summary").click();
@@ -114,8 +116,10 @@ test("网络表单说明网段用途并在非法输入后保留字段", async ({
     await page.goto(ui.startupURL);
     await page.getByRole("heading", { name: "主页" }).waitFor();
     await openMoreMenu(page);
-    await page.getByRole("link", { name: "地点与网络" }).click();
-    await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByRole("link", { name: "机器地图" }).click();
+    await page.getByRole("heading", { name: "机器地图", exact: true }).waitFor();
+    await page.getByRole("link", { name: "手动管理地点和网络" }).click();
+    await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
     await page.getByText("更多操作").click();
     await page.getByRole("link", { name: "新建物理局域网" }).click();
     await page.getByRole("heading", { name: "新建网络" }).waitFor();
@@ -136,8 +140,8 @@ test("网络表单说明网段用途并在非法输入后保留字段", async ({
     await expect(page.getByLabel("标称带宽（Mbps）")).toHaveValue("1000");
     await expect(page.getByLabel("按流量计费")).toBeChecked();
 
-    await page.getByRole("link", { name: "返回地点与网络" }).click();
-    await page.getByRole("heading", { name: "地点与网络" }).waitFor();
+    await page.getByRole("link", { name: "返回手动管理地点和网络" }).click();
+    await page.getByRole("heading", { name: "手动管理地点和网络" }).waitFor();
     await page.locator(".network-row", { hasText: "家A局域网" }).getByRole("link", { name: "编辑" }).click();
     await page.getByRole("heading", { name: "编辑网络" }).waitFor();
     await expect(rangePurpose).toBeVisible();

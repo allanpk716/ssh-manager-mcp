@@ -24,7 +24,9 @@ test("手机视口在配对列表一次完成批准", async ({ page }) => {
     await expect(request.getByText("https://172.18.200.47:18178")).toBeVisible();
     await expect(request.getByText("246 810")).toBeVisible();
     const profileSelect = request.locator("select[name='profile']");
-    expect(await profileSelect.evaluate((element) => element.value !== "")).toBe(true);
+    expect(
+      await profileSelect.evaluate((element) => (element as HTMLSelectElement).value !== ""),
+    ).toBe(true);
     await expect(request.getByRole("checkbox", { name: "我已核对，三项都一样" })).toBeVisible();
     await request.getByRole("checkbox", { name: "web-1" }).check();
     await mkdir(screenshotDirectory, { recursive: true });

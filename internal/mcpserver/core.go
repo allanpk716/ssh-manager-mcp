@@ -205,7 +205,7 @@ func ExecCommandForProfile(ctx context.Context, st *store.Store, projectID, prof
 		return
 	}
 
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	cli, connectionNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: srv, Auth: auth, HostKeys: hostKeyStoreFor(st, hk),
 		SuccessCache: dialSource,
@@ -375,7 +375,7 @@ func DownloadForProfile(ctx context.Context, st *store.Store, projectID, profile
 		return
 	}
 
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	cli, connectionNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: srv, Auth: auth, HostKeys: hostKeyStoreFor(st, hk),
 		SuccessCache: dialSource,
@@ -493,7 +493,7 @@ func UploadForProfile(ctx context.Context, st *store.Store, projectID, profileID
 		return
 	}
 
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	cli, connectionNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: srv, Auth: auth, HostKeys: hostKeyStoreFor(st, hk),
 		SuccessCache: dialSource,
@@ -687,7 +687,7 @@ func uploadContentForProfile(ctx context.Context, st *store.Store, projectID, pr
 		return
 	}
 
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	cli, connectionNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: srv, Auth: auth, HostKeys: hostKeyStoreFor(st, hk),
 		SuccessCache: dialSource,
@@ -1011,7 +1011,7 @@ func ForwardForProfile(ctx context.Context, st *store.Store, projectID, profileI
 		return
 	}
 
-	dialSource := dialplan.NewStoreSource(st, "")
+	dialSource := dialplan.NewStoreSource(st, bridgeCacheInstance())
 	cli, connectionNotes, cerr := sshbroker.ConnectServerEntry(ctx, sshbroker.ServerDialRequest{
 		Server: srv, Auth: auth, HostKeys: hostKeyStoreFor(st, hk),
 		SuccessCache: dialSource,

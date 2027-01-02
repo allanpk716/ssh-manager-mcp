@@ -171,7 +171,7 @@ func applyServerWizardContext(form *ServerAddForm, query url.Values, topology *T
 			}
 		}
 		if !found {
-			return "网络不存在", "选择的物理局域网或虚拟局域网不存在，请回到网络拓扑后重新进入。"
+			return "网络不存在", "选择的物理局域网或虚拟局域网不存在，请回到机器地图后重新进入。"
 		}
 		form.AddressNetworks = []string{network}
 		form.AddressValues = []string{""}
@@ -191,7 +191,7 @@ func applyServerWizardContext(form *ServerAddForm, query url.Values, topology *T
 			}
 		}
 		if !found {
-			return "设备不存在", "选择的设备不存在，请回到网络拓扑后重新进入。"
+			return "设备不存在", "选择的设备不存在，请回到机器地图后重新进入。"
 		}
 	}
 	return "", ""

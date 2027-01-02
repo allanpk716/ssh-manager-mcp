@@ -678,7 +678,7 @@ func TestShareDesktopGuideShowsStepsWithoutPassword(t *testing.T) {
 		t.Fatalf("桌面手动添加引导状态码 = %d，页面：\n%s", page.StatusCode, pageBody)
 	}
 	for _, want := range []string{
-		"桌面手动添加", "这台电脑是拓扑里哪台设备", "我的电脑", "这台电脑不在拓扑里",
+		"桌面手动添加", "这台电脑是机器地图里哪台设备", "我的电脑", "这台电脑不在机器地图里",
 		"推荐地址", "192.168.1.10", "家A局域网",
 		"Windows", "Z:", `\\192.168.1.10\datasets`,
 		`\\192.168.1.10\datasets\tmp`,
@@ -702,14 +702,14 @@ func TestShareDesktopGuideShowsStepsWithoutPassword(t *testing.T) {
 
 	notInTopology := body(t, h.do(http.MethodGet, "/ui/shares/"+shareID+"/desktop?device=none", nil))
 	for _, want := range []string{
-		"这台电脑不在拓扑里", "100.64.0.10", "虚拟网", "192.168.1.10", "家A局域网",
+		"这台电脑不在机器地图里", "100.64.0.10", "虚拟网", "192.168.1.10", "家A局域网",
 	} {
 		if !strings.Contains(notInTopology, want) {
-			t.Fatalf("电脑不在拓扑里时引导缺少 %q：\n%s", want, notInTopology)
+			t.Fatalf("电脑不在机器地图里时引导缺少 %q：\n%s", want, notInTopology)
 		}
 	}
 	if strings.Contains(notInTopology, "<h2>推荐地址</h2>") {
-		t.Fatalf("电脑不在拓扑里时不得显示推荐地址区块：\n%s", notInTopology)
+		t.Fatalf("电脑不在机器地图里时不得显示推荐地址区块：\n%s", notInTopology)
 	}
 	if strings.Contains(notInTopology, passwordValue) {
 		t.Fatalf("电脑不在拓扑里的引导不得显示共享密码：\n%s", notInTopology)

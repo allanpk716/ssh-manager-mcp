@@ -5,13 +5,15 @@ package webuitopology
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ssh-manager-mcp/internal/models"
+	"ssh-manager-mcp/internal/probeobserve"
+	"ssh-manager-mcp/internal/proberesults"
 	"ssh-manager-mcp/internal/roles"
 	"ssh-manager-mcp/internal/store"
 	"ssh-manager-mcp/internal/webui"
@@ -278,6 +280,46 @@ func TestStoreSourceReturnsTopologyForWritableRole(t *testing.T) {
 	}
 }
 
+func TestStoreSourceCarriesLinksAndMeasuredCandidateOrder(t *testing.T) {
+	st, _, _, _ := seedVault(t)
+	if _, err := st.AddNetworkLink("家A局域网", "机房局域网", "专线", store.WriteSource{}); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := FromStore(st).Topology("", "self")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := deviceByName(t, initial, "工作站")
+	rack := deviceByName(t, initial, "机房机器")
+	observationPath, found, err := probeobserve.PathFor("")
+	if err != nil || !found {
+		t.Fatalf("resolve probe results path: %v found=%v", err, found)
+	}
+	if err := proberesults.NewFileProbeResults(observationPath).Record(proberesults.Observation{
+		OriginDeviceID: local.ID, TargetDeviceID: rack.ID,
+		Network: "机房局域网", Address: "10.0.0.5", Port: 22,
+		OK: false, Category: models.ProbeErrorConnectionRefused,
+		Duration: time.Millisecond, ObservedAt: time.Now(), Source: proberesults.SourceProbe,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := FromStore(st).Topology("", "self")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Links) != 1 || data.Links[0].Note != "专线" {
+		t.Fatalf("topology data links = %+v", data.Links)
+	}
+	rackView := deviceByName(t, data, "机房机器")
+	if len(rackView.Candidates) != 3 ||
+		rackView.Candidates[0].Source != "virtual" ||
+		rackView.Candidates[1].Source != "linked" ||
+		rackView.Candidates[1].NetworkName != "机房局域网" {
+		t.Fatalf("failed linked observation must move after the virtual network: %+v", rackView.Candidates)
+	}
+}
+
 func TestStoreSourceOrdersCandidatesBySelectedServerOrigin(t *testing.T) {
 	st, _, _, _ := seedVault(t)
 	servers, err := st.ListServers()
@@ -318,6 +360,9 @@ func TestStoreSourceOrdersCandidatesBySelectedServerOrigin(t *testing.T) {
 
 func TestClientSnapshotSourceCropsToAuthorizedDevices(t *testing.T) {
 	st, _, profileID, tokenID := seedVault(t)
+	if _, err := st.AddNetworkLink("家A局域网", "机房局域网", "客户端专线", store.WriteSource{}); err != nil {
+		t.Fatal(err)
+	}
 	snapshot, err := st.ExportSnapshotForProfile(profileID, false, tokenID)
 	if err != nil {
 		t.Fatalf("export client snapshot: %v", err)
@@ -352,6 +397,9 @@ func TestClientSnapshotSourceCropsToAuthorizedDevices(t *testing.T) {
 	}
 	if len(data.Sites) != 3 || len(data.Networks) != 4 {
 		t.Fatalf("客户端应看到全部站点与网络：sites=%d networks=%d", len(data.Sites), len(data.Networks))
+	}
+	if len(data.Links) != 1 || data.Links[0].Note != "客户端专线" {
+		t.Fatalf("客户端快照应携带互通的局域网：%+v", data.Links)
 	}
 	workstation := deviceByName(t, data, "工作站")
 	if len(workstation.Servers) != 1 || workstation.Servers[0].Name != "web-1" {
@@ -461,77 +509,6 @@ func TestSourcesReturnContainerLayoutCoordinates(t *testing.T) {
 	}
 }
 
-func TestTopologyWriterSavesAndResetsLayout(t *testing.T) {
-	st, _, _, _ := seedVault(t)
-	writer := WriterFromStore(st)
-	siteID := ""
-	for _, site := range mustListSites(t, st) {
-		if site.Name == "家A" {
-			siteID = site.ID
-		}
-	}
-	device := deviceByName2(t, st, "工作站")
-	save := webui.TopologyLayoutSave{
-		ViewKey: "physical",
-		Devices: []webui.TopologyLayoutCoordinate{{DeviceID: device.ID, X: 7.5, Y: -2}},
-		Containers: []webui.TopologyContainerLayoutCoordinate{
-			{EntityType: "site", EntityID: siteID, X: 100, Y: 200},
-		},
-	}
-	if err := writer.SaveTopologyLayout(save, webui.TopologyWriteSource{RemoteAddress: "192.0.2.9"}); err != nil {
-		t.Fatalf("保存布局失败：%v", err)
-	}
-	deviceRows, err := st.ListDeviceLayoutCoordinates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	containerRows, err := st.ListContainerLayoutCoordinates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(deviceRows) != 1 || deviceRows[0].ViewKey != "physical" || deviceRows[0].X != 7.5 {
-		t.Fatalf("适配层保存后的设备坐标错误：%+v", deviceRows)
-	}
-	if len(containerRows) != 1 || containerRows[0].EntityType != "site" || containerRows[0].X != 100 {
-		t.Fatalf("适配层保存后的站点区域或网络分组框坐标错误：%+v", containerRows)
-	}
-	audits := layoutAuditRows(t, st)
-	if len(audits) != 1 || audits[0].Action != "topology.layout.save" ||
-		audits[0].Source != store.AuditSourceWebUI || audits[0].SourceIP != "192.0.2.9" {
-		t.Fatalf("适配层保存布局的审计行错误：%+v", audits)
-	}
-
-	if err := writer.ResetTopologyLayout("physical", webui.TopologyWriteSource{RemoteAddress: "192.0.2.9"}); err != nil {
-		t.Fatalf("重置布局失败：%v", err)
-	}
-	deviceRows, err = st.ListDeviceLayoutCoordinates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	containerRows, err = st.ListContainerLayoutCoordinates()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(deviceRows) != 0 || len(containerRows) != 0 {
-		t.Fatalf("重置后应清空该视图坐标：%+v %+v", deviceRows, containerRows)
-	}
-	audits = layoutAuditRows(t, st)
-	if len(audits) != 2 || audits[0].Action != "topology.layout.reset" ||
-		audits[0].Source != store.AuditSourceWebUI {
-		t.Fatalf("适配层重置布局的审计行错误：%+v", audits)
-	}
-
-	// 引用不存在的设备按接口约定换算成内容非法错误。
-	invalid := webui.TopologyLayoutSave{
-		ViewKey: "physical",
-		Devices: []webui.TopologyLayoutCoordinate{{DeviceID: "missing-device", X: 1, Y: 2}},
-	}
-	err = writer.SaveTopologyLayout(invalid, webui.TopologyWriteSource{})
-	if !errors.Is(err, webui.ErrTopologyLayoutInvalid) {
-		t.Fatalf("引用不存在设备的错误应为内容非法，实际：%v", err)
-	}
-}
-
 func mustListSites(t *testing.T, st *store.Store) []*models.Site {
 	t.Helper()
 	sites, err := st.ListSites()
@@ -563,19 +540,4 @@ func deviceByName2(t *testing.T, st *store.Store, name string) *models.Device {
 	}
 	t.Fatalf("库里找不到设备 %s", name)
 	return nil
-}
-
-func layoutAuditRows(t *testing.T, st *store.Store) []store.AuditRow {
-	t.Helper()
-	rows, err := st.AuditRows(100)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var matched []store.AuditRow
-	for _, row := range rows {
-		if strings.HasPrefix(row.Action, "topology.layout.") {
-			matched = append(matched, row)
-		}
-	}
-	return matched
 }

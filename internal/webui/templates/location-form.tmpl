@@ -1,7 +1,7 @@
 {{define "content"}}
 <section class="location-form-page">
 <div class="subpage-header">
-<a class="back-link" href="/ui/more/locations-networks/" aria-label="返回地点与网络"><span aria-hidden="true">‹</span>地点与网络</a>
+<a class="back-link" href="/ui/more/locations-networks/" aria-label="返回手动管理地点和网络"><span aria-hidden="true">‹</span>地点与网络</a>
 <h1>{{if eq .LocationForm.Mode "create"}}新建地点{{else if eq .LocationForm.Mode "rename"}}地点改名{{else if eq .LocationForm.Mode "move"}}移动地点{{else}}删除地点{{end}}</h1>
 </div>
 {{if .LocationForm.Error}}<div class="operation-refusal"><p>{{.LocationForm.Error}}</p></div>{{end}}
@@ -15,7 +15,7 @@
 <form method="post" action="/ui/more/locations/delete">
 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <input type="hidden" name="site" value="{{.LocationForm.Site.LocationPath}}">
-<p class="form-help">删除地点会同时删除它在拓扑图里的区域位置记录。</p>
+<p class="form-help">删除地点会同时删除它保存的布局位置记录。</p>
 <button type="submit">确认删除</button>
 </form>
 {{end}}

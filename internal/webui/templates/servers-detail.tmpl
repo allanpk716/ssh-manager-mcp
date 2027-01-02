@@ -95,6 +95,9 @@
 <div class="card-heading"><h2>地址</h2>{{if .CanEditAddresses}}<a class="small-button" href="/ui/servers/{{$.ServerDetail.ID}}?edit=address" data-detail-edit-button="address">编辑</a>{{end}}</div>
 <p class="card-help">sshmgr 连接时会按自己所在的网络自动选择地址。</p>
 <div class="address-card-list">
+{{if .LocalConnection}}
+<p class="address-local-connection">从本机连接：{{.LocalConnection.LineText}}（{{.LocalConnection.MeasuredAtText}}测）</p>
+{{end}}
 {{range .Addresses}}{{if not .HideInAddressCard}}
 <div class="address-card-row">
 <span class="address-network">{{.NetworkName}}</span>
@@ -105,11 +108,12 @@
 {{end}}{{end}}
 {{if not .Addresses}}<p class="empty-inline">暂无可用地址。</p>{{end}}
 </div>
+{{if .HasDevice}}<p class="address-map-link"><a class="button-link" href="{{.MachineMapHref}}">看它能和谁直接连</a></p>{{end}}
 </article>
 </section>
 {{else}}
-<section aria-label="地点" id="server-card-location"><article class="shared-card"><div class="card-heading"><h2>地点</h2></div><p class="empty-inline">当前角色没有网络拓扑数据，无法显示地点。</p></article></section>
-<section aria-label="地址" id="server-card-address"><article class="shared-card address-card"><div class="card-heading"><h2>地址</h2></div><p class="empty-inline">当前角色没有网络拓扑数据，无法显示地址。</p></article></section>
+<section aria-label="地点" id="server-card-location"><article class="shared-card"><div class="card-heading"><h2>地点</h2></div><p class="empty-inline">当前角色没有机器地图数据，无法显示地点。</p></article></section>
+<section aria-label="地址" id="server-card-address"><article class="shared-card address-card"><div class="card-heading"><h2>地址</h2></div><p class="empty-inline">当前角色没有机器地图数据，无法显示地址。</p></article></section>
 {{end}}
 {{end}}
 
@@ -138,7 +142,7 @@
 <div class="row-list">
 {{with .ServerDetailPage.Topology}}{{range .SiblingAccounts}}<div class="client-row account-row"><span class="row-icon">机</span><span class="row-copy"><a class="row-name" href="/ui/servers/{{.ID}}">{{.Name}}</a><span class="row-subtitle">{{.User}}</span>{{if .Note}}<span class="row-note">{{.Note}}</span>{{end}}{{if and $.Caps.CanWrite .ConnectionTest}}<span class="row-state{{if .ConnectionTest.Succeeded}} is-succeeded{{else}} is-failed{{end}}">上次测试：{{if $.ServerDetailPage.Standalone}}{{formatConnectionTestCardTime .ConnectionTest.CompletedAt}}{{else}}{{formatTime .ConnectionTest.CompletedAt}} {{.ConnectionTest.ShortStatusText}}{{end}}</span>{{end}}</span></div>{{end}}{{end}}
 </div>
-{{if not .ServerDetailPage.Topology}}<p class="empty-inline">当前角色没有网络拓扑数据，无法显示其他账号。</p>{{else if not .ServerDetailPage.Topology.SiblingAccounts}}<p class="empty-inline">暂无其他账号。</p>{{end}}
+{{if not .ServerDetailPage.Topology}}<p class="empty-inline">当前角色没有机器地图数据，无法显示其他账号。</p>{{else if not .ServerDetailPage.Topology.SiblingAccounts}}<p class="empty-inline">暂无其他账号。</p>{{end}}
 </article>
 </section>
 {{end}}

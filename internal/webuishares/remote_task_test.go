@@ -51,9 +51,9 @@ func TestShareCheckTaskStartsPollsAndShowsEveryConclusion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	linuxID := addRemoteTaskServer(t, st, "linux-web", linuxAddress, linuxKey.Marshal(),
+	_ = addRemoteTaskServer(t, st, "linux-web", linuxAddress, linuxKey.Marshal(),
 		models.ShellPOSIX, "web 设备", true)
-	darwinID := addRemoteTaskServer(t, st, "darwin-web", darwinAddress, darwinKey.Marshal(),
+	_ = addRemoteTaskServer(t, st, "darwin-web", darwinAddress, darwinKey.Marshal(),
 		models.ShellPOSIX, "mac 设备", false)
 	_ = mustServerToDevice(t, st, "windows-web", models.ShellPowerShell, "web 设备")
 	offlineAdded, err := st.AddServerWithCredentialsToDevice(&models.Server{
@@ -72,8 +72,8 @@ func TestShareCheckTaskStartsPollsAndShowsEveryConclusion(t *testing.T) {
 	detail := body(t, h.do(http.MethodGet, "/ui/shares/"+datasetsID, nil))
 	for _, want := range []string{
 		"能用它的服务器", `action="/ui/shares/` + datasetsID + `/check"`, "检查现在的状态",
-		`action="/ui/shares/` + datasetsID + `/mount"`, `name="server_id" value="` + linuxID + `"`,
-		`name="server_id" value="` + darwinID + `"`, "挂上",
+		"线路：没有已知线路 · 还没检查能不能连上",
+		"还不知道这台服务器怎么连到网络硬盘。先点「检查能不能连上」。",
 		"Windows 不用挂。执行命令时会自动出现盘符。",
 	} {
 		if !strings.Contains(detail, want) {
@@ -110,6 +110,70 @@ func TestShareCheckTaskStartsPollsAndShowsEveryConclusion(t *testing.T) {
 	}
 	if strings.Contains(completed, "NAS_MOUNT_PASSWORD-value-不回显") || strings.Contains(completed, "127.0.0.1:") {
 		t.Fatalf("现场探测结果不得包含机密值或地址：\n%s", completed)
+	}
+}
+
+func TestShareDetailShowsRegisterLinkAfterReachCheck(t *testing.T) {
+	st := newIntegrationStore(t)
+	if _, err := st.AddSite("办公室", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddSite("机房", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetwork(models.Network{
+		Name: "办公室局域网", Type: models.NetworkPhysical, SiteName: "办公室",
+		NetworkRange: "192.0.2.0/24",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetwork(models.Network{
+		Name: "机房局域网", Type: models.NetworkPhysical, SiteName: "机房",
+		NetworkRange: "10.0.0.0/24",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddDevice("服务器设备", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddDevice("网络硬盘", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetworkMembership("服务器设备", "办公室局域网", "192.0.2.20"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetworkMembership("网络硬盘", "机房局域网", "10.0.0.30"); err != nil {
+		t.Fatal(err)
+	}
+	serverID := mustServerToDevice(t, st, "linux-web", models.ShellPOSIX, "服务器设备")
+	datasetsID := seedShare(t, st, "datasets", "网络硬盘", "NAS_MOUNT_PASSWORD", "Z", "linux-web")
+	tasks := RemoteTasksFromStore(openStoreForTest(st))
+	reachTasks, ok := tasks.(*shareRemoteTaskStore)
+	if !ok {
+		t.Fatalf("远端任务实现的类型不正确：%T", tasks)
+	}
+	reachTasks.latestReach[datasetsID] = []webui.ShareReachServerResult{{
+		ServerID: serverID, ServerName: "linux-web",
+		Outcome: webui.ShareReachOutcomeReachable, SuccessAddress: "10.0.0.30",
+		Lines: []webui.ShareReachLine{{
+			Route: "none", Reachable: true, MedianMilli: 1, Recommended: true,
+		}},
+	}}
+	h := startIntegrationHandler(t, st, func(config *webui.Config) {
+		config.SharesRemoteTasks = tasks
+		config.ShareLatestChecks = tasks
+		config.ShareLatestReach = tasks
+	})
+
+	detail := body(t, h.do(http.MethodGet, "/ui/shares/"+datasetsID, nil))
+	for _, want := range []string{
+		"线路：没有已知线路", "能连，1.0 毫秒",
+		"登记互通并挂上", `action="/ui/shares/` + datasetsID + `/link-mount"`,
+		`name="server_id" value="` + serverID + `"`,
+	} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("检查能连但未登记互通的详情页缺少 %q：\n%s", want, detail)
+		}
 	}
 }
 

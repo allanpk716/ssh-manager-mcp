@@ -24,14 +24,14 @@ type dialObserverRecorder struct {
 }
 
 func (r *dialObserverRecorder) ObserveDialAttempt(server *models.Server, candidate DialAddress, outcome DialAttemptOutcome) {
-	r.seen = append(r.seen, candidate.NetworkName+"="+string(outcome.Category))
+	r.seen = append(r.seen, DialObservationNetwork(candidate)+"="+string(outcome.Category))
 	category := outcome.Category
 	if outcome.OK {
 		category = models.ProbeErrorNone
 	}
 	_ = r.results.Record(proberesults.Observation{
 		OriginDeviceID: "device-dialer", TargetDeviceID: server.DeviceID,
-		Network: candidate.NetworkName, Address: candidate.Address, Port: server.Port,
+		Network: DialObservationNetwork(candidate), Address: candidate.Address, Port: server.Port,
 		OK: outcome.OK, Category: category, Detail: outcome.Detail,
 		Duration: outcome.Duration, ObservedAt: time.Now(), Source: proberesults.SourceDial,
 	})
@@ -39,7 +39,8 @@ func (r *dialObserverRecorder) ObserveDialAttempt(server *models.Server, candida
 
 // TestConnectServerEntryObservesEveryTriedTopologyCandidate: 统一拨号入口每
 // 试完一个拓扑候选地址就交一条观察；第一个候选失败、第二个成功时两条都
-// 写进探测结果文件，兜底主机不属于登记网络、不写。
+// 写进探测结果文件；服务器条目的登录地址也写，但保存在固定的登录地址
+// 标识下，不会被当成登记网络。
 func TestConnectServerEntryObservesEveryTriedTopologyCandidate(t *testing.T) {
 	fixtureAddr, fixtureKey, cleanup := testsshd.Start(t, testsshd.Options{Password: "pw"})
 	defer cleanup()
@@ -93,8 +94,9 @@ func TestConnectServerEntryObservesEveryTriedTopologyCandidate(t *testing.T) {
 	if len(observations) != 2 {
 		t.Fatalf("observations = %+v, want one per tried topology address", observations)
 	}
-	// 成功连接后再触发一次兜底主机拨号，证明兜底主机不写观察。
+	// 成功连接后再触发一次登录地址拨号，登录地址的观察单独保存。
 	fallbackServer := entryAt("srv-a", "203.0.113.99", 2202)
+	fallbackServer.DeviceID = "device-target"
 	if _, _, err := ConnectServerEntry(context.Background(), ServerDialRequest{
 		Server: fallbackServer, Auth: PasswordAuth("pw"), HostKeys: st, Observer: recorder,
 	}); err != nil {
@@ -104,8 +106,18 @@ func TestConnectServerEntryObservesEveryTriedTopologyCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(afterFallback) != 2 {
-		t.Fatalf("observations after fallback = %+v, want the fallback host unrecorded", afterFallback)
+	if len(afterFallback) != 3 {
+		t.Fatalf("observations after fallback = %+v, want the login address recorded separately", afterFallback)
+	}
+	foundLogin := false
+	for _, observation := range afterFallback {
+		if observation.Network == models.LoginAddressObservationNetwork &&
+			observation.Address == "203.0.113.99" && observation.OK {
+			foundLogin = true
+		}
+	}
+	if !foundLogin {
+		t.Fatalf("登录地址观察应保存在固定标识下：%+v", afterFallback)
 	}
 }
 
@@ -155,9 +167,22 @@ func TestConnectServerEntryObservesHostKeyMismatchAsFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(observations) != 1 || observations[0].OK ||
-		observations[0].Category != models.ProbeErrorOther ||
-		!strings.Contains(observations[0].Detail, "主机密钥不同") {
-		t.Fatalf("observations = %+v, want the mismatched address as a failure with detail", observations)
+	if len(observations) != 2 {
+		t.Fatalf("observations = %+v, want the mismatched address and login address", observations)
+	}
+	foundMismatch, foundLogin := false, false
+	for _, observation := range observations {
+		if observation.Network == "家A局域网" && !observation.OK &&
+			observation.Category == models.ProbeErrorOther &&
+			strings.Contains(observation.Detail, "主机密钥不同") {
+			foundMismatch = true
+		}
+		if observation.Network == models.LoginAddressObservationNetwork &&
+			observation.Address == "198.51.100.10" && observation.OK {
+			foundLogin = true
+		}
+	}
+	if !foundMismatch || !foundLogin {
+		t.Fatalf("observations = %+v, want the mismatched address as a failure and login address as success", observations)
 	}
 }

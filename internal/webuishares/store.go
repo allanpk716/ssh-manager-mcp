@@ -62,6 +62,11 @@ func (s snapshotSource) ShareDetail(instance, identifier string) (*webui.ShareRo
 	}
 	for _, row := range rows {
 		if row.ID == identifier || strings.EqualFold(row.Name, strings.TrimSpace(identifier)) {
+			snapshot, loadErr := s.load(instance)
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			decorateSnapshotShareRoutes(snapshot, &row)
 			return &row, nil
 		}
 	}
@@ -204,6 +209,9 @@ func (s storeSource) ShareDetail(_, identifier string) (*webui.ShareRow, error) 
 		for _, share := range shares {
 			if share.ID == identifier || strings.EqualFold(share.Name, strings.TrimSpace(identifier)) {
 				view := shareRow(share)
+				if routeErr := decorateStoreShareRoutes(st, &view); routeErr != nil {
+					return routeErr
+				}
 				row = &view
 				return nil
 			}
@@ -236,7 +244,7 @@ func (w writerSource) AddShare(form webui.ShareAddForm, source webui.ShareWriteS
 }
 
 func (w writerSource) AddShareSetup(
-	form webui.ShareSetupForm, source webui.ShareWriteSource,
+	form webui.ShareSetupForm, reach []webui.ShareReachServerResult, source webui.ShareWriteSource,
 ) (*webui.ShareRow, error) {
 	var row *webui.ShareRow
 	err := w.withStore(func(st *store.Store) error {
@@ -248,7 +256,7 @@ func (w writerSource) AddShareSetup(
 			Name: form.Name, Address: form.Address, Device: form.Device,
 			User: form.User, Password: form.Password, PasswordSecret: form.PasswordSecret,
 			Drive: form.Drive, Directories: directories, Note: form.Note,
-			ServerIDs: form.ServerIDs,
+			ServerIDs: form.ServerIDs, ReachChecks: ShareReachChecks(reach),
 		}, store.WebUISource(source.RemoteAddress))
 		if addErr != nil {
 			return shareSetupFormError(addErr)

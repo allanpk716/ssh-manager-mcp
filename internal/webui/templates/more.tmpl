@@ -45,8 +45,8 @@
 </a>
 {{if .Caps.ShowTopologyArea}}
 <a class="menu-row" href="/ui/topology/">
-<span class="menu-copy"><span class="menu-title">网络拓扑</span>
-<span class="menu-sub">查看服务器、网络和这台电脑的关系。</span></span>
+<span class="menu-copy"><span class="menu-title">机器地图</span>
+<span class="menu-sub">机器在哪、能不能直接连、走哪条最快。</span></span>
 </a>
 {{end}}
 </div>
@@ -126,15 +126,10 @@
 </a>
 {{end}}
 {{if .Caps.ShowTopologyArea}}
-<a class="menu-row" href="/ui/more/locations-networks/">
-<span class="menu-copy"><span class="menu-title">地点与网络</span>
-<span class="menu-sub">登记机器在哪、能不能互通</span></span>
-{{if .More.LocationsNetworksSummary}}<span class="menu-summary">{{.More.LocationsNetworksSummary}}</span>{{end}}
-</a>
 <a class="menu-row" href="/ui/topology/">
-<span class="menu-copy"><span class="menu-title">网络拓扑图</span>
-<span class="menu-sub">用一张图看清机器之间的连接</span></span>
-{{if .More.TopologySummary}}<span class="menu-summary">{{.More.TopologySummary}}</span>{{end}}
+<span class="menu-copy"><span class="menu-title">机器地图</span>
+<span class="menu-sub">机器在哪、能不能直接连、走哪条最快</span></span>
+{{if .More.MachineMapSummary}}<span class="menu-summary">{{.More.MachineMapSummary}}</span>{{end}}
 </a>
 {{end}}
 </div>

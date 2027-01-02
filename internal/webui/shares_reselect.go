@@ -219,7 +219,7 @@ func shareReselectResultLabel(result string) string {
 	case "output-invalid":
 		return "固定重选命令返回了不合法结论"
 	case "selection-failed":
-		return "候选地址探测失败或网络拓扑不完整"
+		return "候选地址探测失败或机器地图数据不完整"
 	case "missing-software":
 		return "目标服务器缺少共享存储电脑软件"
 	case "remote-version-newer":

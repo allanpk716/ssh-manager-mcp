@@ -39,6 +39,7 @@ type ReselectResult struct {
 	Network         string
 	NetworkSequence int
 	Physical        bool
+	Linked          bool
 }
 
 func buildLinuxReselectCommand(
@@ -127,6 +128,7 @@ func (s *Service) Reselect(parent context.Context, request ReselectRequest) (*Re
 	parsed.Network = selected.Network
 	parsed.NetworkSequence = selected.Sequence
 	parsed.Physical = selected.Physical
+	parsed.Linked = selected.Linked
 	return parsed, nil
 }
 

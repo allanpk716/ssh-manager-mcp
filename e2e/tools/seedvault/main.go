@@ -93,6 +93,12 @@ func seed(dir string) error {
 		return err
 	}
 	defer st.Close()
+	if strings.TrimSpace(os.Getenv("SSHMGR_E2E_FRESH_ORGANIZE")) == "1" {
+		if err := seedFreshOrganize(st); err != nil {
+			return err
+		}
+		return roles.Save(roles.State{Role: roles.RoleStandalone, SetupComplete: true})
+	}
 	credentialID, err := st.SetCredential(&models.Credential{
 		Type: models.CredPassword, Secret: []byte("browser-test-password"),
 	})
@@ -267,6 +273,37 @@ func seed(dir string) error {
 		return err
 	}
 	return seedBatchConnectionTargets(st)
+}
+
+// seedFreshOrganize 为「全新数据点一次自动整理」浏览器用例准备 4 台可登
+// 录服务器：没有地点、没有网络，也没有本机设备设定。
+func seedFreshOrganize(st *store.Store) error {
+	ports := strings.Split(strings.TrimSpace(os.Getenv("SSHMGR_E2E_FRESH_PORTS")), ",")
+	keys := strings.Split(strings.TrimSpace(os.Getenv("SSHMGR_E2E_FRESH_KEYS")), ",")
+	if len(ports) != 4 || len(keys) != 4 {
+		return fmt.Errorf("全新自动整理种子需要 4 个端口和 4 个私钥路径，实际端口 %d 个、私钥 %d 个", len(ports), len(keys))
+	}
+	for index := 0; index < 4; index++ {
+		port, err := strconv.Atoi(strings.TrimSpace(ports[index]))
+		if err != nil {
+			return fmt.Errorf("全新自动整理种子端口不是数字：%w", err)
+		}
+		key, err := os.ReadFile(strings.TrimSpace(keys[index]))
+		if err != nil {
+			return fmt.Errorf("读取全新自动整理种子私钥失败：%w", err)
+		}
+		deviceName := fmt.Sprintf("机器 %d", index+1)
+		if _, err := st.AddDevice(deviceName, "全新数据自动整理测试", ""); err != nil {
+			return err
+		}
+		if _, err := st.AddServerWithCredentialsToDevice(&models.Server{
+			Name: fmt.Sprintf("server-%d", index+1), Host: "127.0.0.1", Port: port,
+			User: "owner", ShellType: models.ShellPOSIX,
+		}, &models.Credential{Type: models.CredPrivateKey, Secret: key}, nil, deviceName); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // seedSoftwareInventoryViews 给设备优先界面测试种入多地点、物理与虚拟网
@@ -614,6 +651,9 @@ func seedTopology(st *store.Store) error {
 			return err
 		}
 	}
+	if err := seedOrganizeMachine(st); err != nil {
+		return err
+	}
 	if err := st.AddSecretWithEnvironmentName("NAS_PASSWORD", "NAS 登录密码", []byte("nas-login-secret"), "", store.CLISource()); err != nil {
 		return err
 	}
@@ -631,6 +671,61 @@ func seedTopology(st *store.Store) error {
 		return err
 	}
 	return seedProbeResults(st, workstation.ID)
+}
+
+// seedOrganizeMachine 在环境变量给出测试 SSH 服务端口与私钥路径时，登记
+// 一台可用私钥登录的「整理机」，供机器地图自动整理的浏览器测试识别网络
+// 地址。
+func seedOrganizeMachine(st *store.Store) error {
+	port := strings.TrimSpace(os.Getenv("SSHMGR_E2E_ORGANIZE_PORT"))
+	keyPath := strings.TrimSpace(os.Getenv("SSHMGR_E2E_ORGANIZE_KEY_PATH"))
+	if port == "" || keyPath == "" {
+		return nil
+	}
+	organizePort, err := strconv.Atoi(port)
+	if err != nil {
+		return fmt.Errorf("SSHMGR_E2E_ORGANIZE_PORT 不是端口号：%w", err)
+	}
+	key, err := os.ReadFile(keyPath)
+	if err != nil {
+		return fmt.Errorf("读取整理机私钥失败：%w", err)
+	}
+	if _, err := st.AddDeviceAtSite("整理机", "自动整理浏览器测试机器", "", "家A"); err != nil {
+		return err
+	}
+	_, err = st.AddServerWithCredentialsToDevice(&models.Server{
+		Name: "organize-target", Host: "127.0.0.1", Port: organizePort, User: "owner",
+		ShellType: models.ShellPOSIX,
+	}, &models.Credential{Type: models.CredPrivateKey, Secret: key}, nil, "整理机")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(os.Getenv("SSHMGR_E2E_ORGANIZE_CONFLICT")) == "1" {
+		if _, err := st.AddNetwork(models.Network{
+			Name: "整理测试局域网", Type: models.NetworkPhysical, SiteName: "机房",
+			NetworkRange: "192.168.77.0/24",
+		}); err != nil {
+			return err
+		}
+		if _, err := st.AddDeviceAtSite("占位机", "自动整理地址冲突测试", "", "机房"); err != nil {
+			return err
+		}
+		if _, err := st.AddNetworkMembership("占位机", "整理测试局域网", "192.168.77.5"); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(os.Getenv("SSHMGR_E2E_ORGANIZE_LINK")) == "1" {
+		if _, err := st.AddNetwork(models.Network{
+			Name: "家A测试局域网", Type: models.NetworkPhysical, SiteName: "家A",
+			NetworkRange: "192.168.77.0/24",
+		}); err != nil {
+			return err
+		}
+		if _, err := st.AddNetworkMembership("整理机", "家A测试局域网", "192.168.77.5"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // seedServerFilterTopology 为服务器列表筛选浏览器用例准备多级地点、未登记
@@ -786,6 +881,20 @@ func seedConnectionTestTarget(st *store.Store) error {
 		if _, err := st.AddNetworkMembership(target.Name, membership.network, membership.address); err != nil {
 			return err
 		}
+	}
+	if _, err := st.AddNetwork(models.Network{
+		Name: "共享连通局域网", Type: models.NetworkPhysical, SiteName: "机房",
+	}); err != nil {
+		return err
+	}
+	if _, err := st.AddNetworkMembership(target.Name, "共享连通局域网", "127.0.0.6"); err != nil {
+		return err
+	}
+	if _, err := st.AddDevice("共享连通网络硬盘", "共享存储连通检查目标", ""); err != nil {
+		return err
+	}
+	if _, err := st.AddNetworkMembership("共享连通网络硬盘", "共享连通局域网", "127.0.0.5"); err != nil {
+		return err
 	}
 	_, err = st.AddServerWithCredentialsToDevice(&models.Server{
 		Name: "connection-target", Host: "127.0.0.1", Port: port, User: "owner",

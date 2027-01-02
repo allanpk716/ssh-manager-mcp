@@ -165,12 +165,20 @@ JSON 转义、压缩、加密等变换后的值，也不防 agent 有意绕开�
 
 一台服务器可以登记多个地址。sshmgr 建立连接时按这个顺序尝试：
 
-1. 先试双方共同网络里的地址；物理局域网在前，虚拟局域网其次，同级按登
-   记顺序。
-2. 再试服务器条目的「主地址」（服务器条目单独登记的地址）。
+1. 先试有已知线路的地址：同一个物理局域网、互通的局域网、虚拟局域网；
+   同级先看仍有效的成功地址缓存（10 分钟内成功过），再看登记顺序。
+2. 再试服务器条目的登录地址（主地址，服务器条目单独登记的地址）。
 3. 条目已有主机密钥锚时，最后试目标设备登记的其他网络地址；物理局域
-   网在前，虚拟局域网其次。最近 10 分钟内成功过的地址会在下一次连接提前试，
-   但仍不会排在共同网络地址前面。
+   网在前，虚拟局域网其次。
+
+在以上基础顺序上，本地有线路实测结果时会稳定重排：24 小时内的最近一次
+测速中，明显更慢的线路（耗时超过最快线路的 2 倍并且多出 10 毫秒以上）
+排到后面；最近 10 分钟内连不上的排最后（电脑会换地方，旧的失败不长期
+影响顺序）。服务器条目的登录地址也参加同一套比较：默认仍排在直连候选
+之后，只有当更靠前的候选明显更慢或最近 10 分钟内连不上时才排到前面。
+真实 SSH 连接成功后的后台测速会测登录地址候选；它的观察保存在固定标
+识下，不属于任何登记网络，也不会与登记网络里的同名地址互相覆盖。成功
+地址缓存只在同一档内提前，不会越过更优先的线路类型。
 
 主机密钥锚是最后一步的安全前提。目标设备登记的其他网络地址上恰好是
 别的机器时，主机密钥会不同，这个地址会被跳过；登录密码和登录密钥只在
@@ -222,13 +230,13 @@ JSON 转义、压缩、加密等变换后的值，也不防 agent 有意绕开�
 | `hardware` | 硬件配置 |
 | `tags` / `description` | 自由标签 / owner 补充说明（优先看上面的结构化字段） |
 
-**拓扑字段只是登记信息**——它们说明 owner 把机器、站点和网络登记在什么
-位置，**不代表当前可达**；可达性与地址不由 `list_servers` 判断。拓扑字段
-只含名字，不含地址，也不受 host 披露开关影响。
+**机器地图字段只是登记信息**——它们说明 owner 把机器、地点和网络登记在
+什么位置，**不代表当前可达**；可达性与地址不由 `list_servers` 判断。这些
+字段只含名字，不含地址，也不受 host 披露开关影响。
 要把这些登记按一个出发点整理成邻居分组，用 `query_topology`；要取得现场
 连通结论，用 `probe_connectivity`。
 
-**永不含凭据**——任何字段都不出现密码/私钥，也不出现拓扑地址。空字符串/
+**永不含凭据**——任何字段都不出现密码/私钥，也不出现机器地图里的地址。空字符串/
 空数组的字段表示"没有"，不是错误。哪些 server 会出现在你的清单里、owner
 怎么改，见
 [agent-access.md](./agent-access.md)；背后的概念模型见 [concepts.md](./concepts.md)。
@@ -257,18 +265,24 @@ JSON 转义、压缩、加密等变换后的值，也不防 agent 有意绕开�
 | 字段 | 含义 |
 |---|---|
 | `name` | 共享名，同一 vault 内唯一（不区分大小写） |
-| `provider_device` | 提供这处共享的设备名（owner 在网络拓扑里登记的设备） |
+| `provider_device` | 提供这处共享的设备名（owner 在机器地图里登记的设备） |
 | `note` | owner 备注的自由文本 |
 | `directories` | 目录约定数组，每项是 `{purpose, path}`：用途对应共享内部的子路径 |
 | `drive` | Windows 固定盘符（D 到 Z 的单个字母） |
 | `version` | 共享存储版本号，只增不减；owner 修改登记、换挂载密码、提供方设备网络成员变化或可写入服务器列表变化都会加一 |
 | `change_note` | 当前版本对应的 owner 变更说明，可以为空 |
-| `servers` | 当前会话可见且被授权可挂载这处共享的服务器，每项是 `{server_id, name, mount_point}` |
+| `servers` | 当前会话可见且被授权可挂载这处共享的服务器，每项是 `{server_id, name, mount_point, route, route_notes}` |
 
 - **挂载点是约定路径**：PowerShell 与 cmd 服务器为 `<盘符>:`（如 `Z:`），
   其余为 `/mnt/sshmgr/<共享名>`。不带现场检测参数时，结果里的 `notice`
   固定说明「挂载点是约定路径，本工具不检测是否已挂载」——此时只读登记，
   不做任何网络、SSH 或文件系统检测。
+- **每台服务器的 `route`** 是按登记数据算出的到共享存储提供方设备的最佳
+  线路：`same-lan`（同一物理局域网）、`linked-lan`（互通的局域网）、
+  `virtual-lan`（虚拟局域网）或 `none`（没有已知线路）。它只读登记数据，
+  不联网。`route` 为 `none` 时附 `route_notes`：一句英文说明没有已知直连
+  线路，并建议请 owner 登记共同网络、登记互通的局域网，或让两边安装同一
+  个虚拟局域网软件；`route_notes` 不含地址、域名或机密。
 - 可选 `live_check` 为 `true` 时开启现场检测：对可见的 Linux 与 macOS
   可挂载服务器并发执行只读固定命令，每台服务器在 `mount_status` 里报告
   四种状态之一——`mounted`（已挂载）、`not-mounted`（未挂载）、
@@ -335,7 +349,7 @@ PowerShell 的 `New-SmbMapping` 完成，挂载密码只经 SSH 会话的标准�
 | `server_id` | 服务器编号，来自 `list_servers` |
 | `mount_point` | 挂载点，固定为 `/mnt/sshmgr/<共享名>` |
 | `version` | 本次使用的共享存储版本号 |
-| `network_name` / `network_sequence` | 选中的共同网络名与该网络内的地址序号；不包含地址本身 |
+| `network_name` / `network_sequence` | 选中的线路网络名与该网络内的地址序号；不包含地址本身 |
 | `result` | `first-mount-success`、`update-success`、`remount-success` 或 `no-change` |
 | `mount_notes` | 选地址降级、macOS 系统配置重建等安全提示 |
 | `paths` | 各条目录约定在目标服务器上的完整路径 |
@@ -349,6 +363,19 @@ PowerShell 的 `New-SmbMapping` 完成，挂载密码只经 SSH 会话的标准�
 - **不能卸载**：卸载、撤销、重选地址只归 owner；这个工具只负责挂载与更
   新。同一服务器上的并发挂载由远端文件锁串行化，锁残留会按持有时间自动
   回收。
+- **选地址顺序**：目标服务器先对候选地址探测共享存储提供方设备的 445 端
+  口（每个地址三次建连取中位数）。候选默认按同一物理局域网、互通的局域
+  网、虚拟局域网排列，同类按登记顺序；再按最近实测结果调整：明显更慢的
+  线路（耗时超过最快线路的 2 倍并且多出 10 毫秒以上）排后，最近 10 分钟
+  内连不上的排最后。选中的线路与降级原因写在 `mount_notes` 里。
+- **没有已知线路**：目标服务器所属设备与共享存储提供方设备既不在同一个
+  网络，也没有互通登记时，工具不探测、也不改写任何配置，报错会列出两端
+  所在网络，并提示请 owner 在机器地图里点「自动整理」、让两台设备安装同
+  一个虚拟局域网软件，或在两台设备登记共同的虚拟局域网地址。
+- **owner 侧登记与现场检查**：命令行 `sshmgr shares add NAME --device ... --server web-1 --address 192.168.50.30 [--skip-check]`
+  等价于管理界面的一页新建；给出 `--server` 时保存前从每台所选服务器实测
+  到网络硬盘的 445 端口，连不上拒绝保存，`--skip-check` 才跳过检查；
+  `--address` 指定网络硬盘地址，不填时取提供方设备的第一个网络地址。
 - **Windows 不需要**：Windows 服务器的网络盘符由每条命令执行前的会话内
   注入提供，对 Windows 服务器调用会直接报错说明不需要。
 - **可挂载范围**：目标服务器必须同时在挂载密码机密项的可写入服务器列表
@@ -778,20 +805,34 @@ v0.20.0+)。无参数。**平时你不需要调它**——owner 更新磁盘二�
 | `from` | 起点：`self`（当前 sshmgr 实例对应的本机设备）或授权范围内某台服务器的编号 |
 | `targets` | 目标列表，最多 10 个（去重后）；每项是服务器编号或设备名，可附「:端口」 |
 
-- 只测 **TCP 建连与耗时**，不测带宽；端口缺省时目标写服务器编号用条目端
-  口，否则用 22。
-- **只探测登记过的组合**：按起点设备与目标设备的共同网络逐个探测登记
-  地址（物理局域网在前、虚拟局域网其次）；没有共同网络的目标返回「无共
-  同网络，未探测」，不自动发现、不测服务器条目的主地址。
+- 只测 **TCP 建连与耗时**，不测带宽；不向目标发送登录信息、共享账号或密
+  码，也不发送应用层数据；端口缺省时目标写服务器编号用条目端口，否则用
+  22。
+- **耗时含义**：耗时是建立 TCP 连接要多久。先判断每个地址通不通；`from`
+  是受管服务器时，远端固定命令对连通的地址顺序再测 3 次建连，取中位数作
+  为最终耗时（本机起点直接测一次，记录到微秒）。服务器上的固定命令只有
+  整毫秒精度；显示时小于 10 毫秒保留一位小数，小于 1 毫秒写「不到 1 毫
+  秒」。
+- **只探测有已知线路的组合**：同一个网络里的登记地址，或起点所在网络登
+  记了到目标所在物理局域网的互通；默认顺序是同一物理局域网、互通的局域
+  网、虚拟局域网，有本地线路实测结果时再按实测快慢重排。没有已知线路的
+  目标返回「没有已知线路，未探测」，不自动发现、不测服务器条目的主地址
+  （真实 SSH 连接成功后的后台测速会单独测登录地址候选，供之后的拨号排
+  序使用）。
 - 结果为紧凑文本（不暴露 IP），**只存在发起实例本地**的探测结果文件，
   不回传权威端。
 - `from` 写服务器编号时经 SSH 在那台服务器上执行 sshmgr 生成的**固定命令**
   （按条目 shell 类型），**不经命令策略，但写审计**（与 `exec_context`
   同一先例：策略是护栏不是安全边界，见 ADR 0007）；审计摘要会注明这一
   点。
-- 共同网络地址默认每个 1.5 秒（`SSHMGR_SSH_ADDRESS_TIMEOUT` 可覆盖）、
+- 直连候选地址（同一局域网、互通的局域网或虚拟局域网）默认每个 1.5 秒
+  （`SSHMGR_SSH_ADDRESS_TIMEOUT` 可覆盖）、
   整次调用总时限 30 秒、最多 5 个目标并发；超时或被打断的地址标「探测
   未完成」。
+- owner 侧的对应入口：管理页面「机器地图」的「自动整理」与「两台机器怎
+  么连」，以及命令行 `sshmgr networks detect [--apply-defaults]`；登记
+  或删除互通的局域网用 `sshmgr networks link add/ls/rm`（`--both` 同时
+  处理两个方向）。
 
 ### query_topology
 
@@ -803,12 +844,15 @@ v0.20.0+)。无参数。**平时你不需要调它**——owner 更新磁盘二�
 | `to` | 可选目标列表；关联服务器条目的设备用服务器编号指称，不受管设备与客户端实例用设备名指称。设备上的全部服务器条目都不在你的授权范围时，这台设备仍可用设备名指称，但不会列出任何条目名。传入后只输出出发点到这些目标的逐对详情，不输出全局邻居分组 |
 | `detail` | 可选的 `detail=true` 展开参数，默认关闭；打开后展开网络成员地址、网络标称带宽、是否按流量计费与设备角色 |
 
-输出先列出出发点所属网络，再分四类：
+输出先列出出发点所属网络，再分五类：
 
 - 同在物理局域网：按网络名分组；同在物理局域网与虚拟局域网的设备只进物
   理局域网组。
+- 互通的局域网里的机器：按目标物理局域网名分组。出发网络登记的「甲 →
+  乙」互通只让甲里的机器出现在乙这一组；方向相反的登记不算，只登记互通
+  而没有同属一个网络的设备进这一组。
 - 只能经虚拟局域网到达：设备在每个共同虚拟局域网下各出现一行。
-- 无共同网络不可达：没有登记共同网络的设备压成一行。
+- 没有已知线路不可达：既不在同一个网络、也没有互通登记的设备压成一行。
 - 未登记服务器：授权范围内没有关联设备的服务器条目压成一行。
 
 设备上的服务器条目全部在授权外时，这台设备仍按设备名出现在相应分组，
@@ -821,19 +865,27 @@ v0.20.0+)。无参数。**平时你不需要调它**——owner 更新磁盘二�
 10 分钟追加「旧」，例如「25分钟前 旧」。本工具不主动探测、不建立 SSH 连
 接、不写审计、不推进快照修订号；需要现场结论时调用 `probe_connectivity`。
 
-传入 `to` 时，每个目标列出全部共同网络，物理局域网在前、虚拟局域网在
-后；每个网络名都标注是物理局域网还是虚拟局域网，并附该网络上的最新本
-地「探测结果」。目标只有共同虚拟局域网时，先单独一行写明「只能经虚拟
-局域网到达：网络名」。目标来自服务器编号时，会标出「实际会选」——也
-就是 sshmgr 真正拨号时会优先尝试的网络；它沿用按服务器条目拨号的共用
-入口（`ConnectServerEntry`）的候选地址规划：物理局域网优先，同级先看
-仍有效的成功地址缓存，再看登记顺序；条目已有主机密钥锚时，主地址
-之后还会试目标设备登记的其他网络地址；条目还没有主机密钥锚时只保留虚拟局域
-网候选；若出发点与目标没有共同虚拟局域网，该目标不标「实际会选」，
-并在目标下说明真正拨号会失败，整次查询继续输出其他目标。出发点不是本
-实例所在设备时，不读本实例的成功地址缓存，只按登记顺序与主机密钥锚规
-则标记。目标是不受管设备或客户端实例时只按共同网络排序，不标「实际会
-选」。无共同网络输出不可达；未关联设备的服务器输出未登记。
+传入 `to` 时，每个目标列出全部已知线路：默认按同一物理局域网、互通的
+局域网、虚拟局域网排列，再按本地线路实测结果调整（明显更慢的排后，最
+近 10 分钟内连不上的排最后；服务器条目的登录地址也参加比较，默认仍在
+直连线路之后）。每条线路标注是物理局域网还是虚拟局域网、
+「线路依据：同一局域网 / 互通的局域网 / 虚拟局域网」，并附该网络上的最
+新本地「探测结果」；物理局域网另写覆盖地点。目标来自服务器编号时，会
+标出「实际会选」——也就是 sshmgr 真正拨号时会优先尝试的网络；它沿用按
+服务器条目拨号的共用入口（`ConnectServerEntry`）的候选地址规划：默认同
+一物理局域网、互通的局域网、虚拟局域网，同类先看仍有效的成功地址缓存、
+再看登记顺序，再按线路实测结果重排（登录地址也参加比较）；条目已有主
+机密钥锚时，登录地址之后还会试目标设备登记的其他网络地址；条目还没有
+主机密钥锚时只保留虚拟局域网候选，登录地址的测速结果不会把它加进首次
+锚定的候选；若出发点与目标没有共同虚拟局域网，该目标不标「实际会选」，
+并在目标下说明真正拨号会失败，整次查询继续输出其他目标。实际会先用服
+务器条目的登录地址时写「实际会选：服务器的登录地址」，不显示地址本身，
+也不受 `ExposeHost` 开关影响。出发点不是本实例所在设备时，不读本实例
+的成功地址缓存，只按登记顺序、实测结果与主机密钥锚规则标记。目标是不
+受管设备或客户端实例时只按已知线路与实测结果排序，不标「实际会选」，
+第一条可达线路标「推荐线路」。没有已知线路输出「没有已知线路，不可达。
+可以让 owner 在机器地图里点自动整理」；未关联设备的服务器输出「服务器
+未关联机器地图里的设备，未登记」。
 
 默认不输出地址。`detail=true` 时，网络标称带宽未填写就显示「未登记」，
 不显示为零；地址显示遵守服务器条目的 `ExposeHost` 设置（它表示是否向
@@ -843,8 +895,10 @@ agent 披露这台服务器条目的主机地址），地址被隐藏时显示 `
 时，任一条目开启 `ExposeHost` 就显示地址，全部关闭则隐藏。网段始终不
 显示。
 
-客户端缓存快照没有推荐版本时，本工具返回「权威端版本过旧，不支持网络
-拓扑与共享存储，请先升级权威端」。
+客户端缓存快照没有推荐版本时，本工具返回「权威端版本过旧，不支持机器
+地图与共享存储，请先升级权威端」。本机还没有设定设备时（`from="self"`），
+报错为「还不知道这台电脑是机器地图里的哪台设备。请 owner 打开管理页面
+的「机器地图」点「自动整理」，或运行 sshmgr devices local set。」
 
 ### query_topology 的共享地址翻译
 
@@ -882,7 +936,9 @@ agent 披露这台服务器条目的主机地址），地址被隐藏时显示 `
 |---|---|---|
 | `invalid or unknown token`（stdio：broker 起不来；多机缓存：spawn 即拒） | token 错了 / 被 owner `rotate` 换发 / project 被 disable/revoke | **报告 owner**；别反复重试。owner 会核 status、必要时换发并更新 `.mcp.json`（见 [agent-access.md](./agent-access.md)「Project 生命周期」） |
 | `server is not in your profile — call list_servers ...` | id 不在授权清单（用错 id、拿 name 当 id、或它不在你 profile） | **重新 `list_servers` 核对 id**；还不在就是 owner 没授权，报告 owner，别试别的 id |
-| `权威端版本过旧，不支持网络拓扑与共享存储，请先升级权威端` | 多机客户端拿到的快照来自不写推荐版本的旧权威端，网络拓扑与共享存储工具整体降级 | **报告 owner** 先升级权威端，客户端随后同步缓存；重试无效 |
+| `权威端版本过旧，不支持机器地图与共享存储，请先升级权威端` | 多机客户端拿到的快照来自不写推荐版本的旧权威端，机器地图与共享存储工具整体降级 | **报告 owner** 先升级权威端，客户端随后同步缓存；重试无效 |
+| `还不知道这台电脑是机器地图里的哪台设备。请 owner 打开管理页面的「机器地图」点「自动整理」，或运行 sshmgr devices local set。` | `query_topology` 的 `from=self` 在本机没有设定设备 | 请 owner 按报错里的两个入口之一把本机登记到机器地图，然后重试 |
+| `没有已知线路：登记里目标服务器所属设备与共享存储提供方设备既不在同一个网络，也没有互通登记，所以没有探测` | `mount_share` 或 `shares reselect` 在目标服务器与共享存储提供方设备之间找不到已知线路 | **不要重试**；请 owner 在机器地图点「自动整理」，或让两台设备安装同一个虚拟局域网软件 / 登记共同的虚拟局域网地址 |
 | `server has no credential configured (set one with: ...)`（`no_credential`） | owner 建了服务器但没配登录凭据——连接前就被拒 | **报告 owner** 按错误里的提示配凭据；重试无意义 |
 | 结果里 `timed_out: true`（不是报错） | 前台命令超过 timeout（默认 120s、硬顶 5 分钟）到点——broker 发出 SIGKILL 请求并断开连接，按时返回 | **拆小命令**：分页/分文件；长活改走 `exec_background` + `exec_output` 轮询（前台永远只有 5 分钟）；少数服务器断连后远端进程残留，用 `ps`/`pgrep` 自查、必要时报告 owner 清理 |
 | 结果里 `truncated: true`（不是报错） | 输出超每通道 1 MiB（download 是文件超 1 MiB），你只有前缀 | **refine**：`tail -n` / `head -n` / `grep` 取目标段重跑；看 `*_bytes` 判断真实体量；别硬拉全量 |
@@ -1014,10 +1070,10 @@ HEAD，后续重构以符号名为准）：
 | 凭据字节永不出现在任何工具结果（owner 侧模型） | `internal/mcpserver/types.go:5`；docs/agent-access.md「安全模型回顾（铁律）」；reference.md "The security model" |
 | 每次工具调用全程审计（project/server/action/status/命令/耗时） | `internal/mcpserver/core.go:81-89` 等；reference.md "What the agent gets" |
 | 命令策略门在取凭据、建 SSH 连接之前（拦截 / 需确认都不建连接，拦截零字节到服务器）；判定内核是纯函数，权威端与客户端同一条代码路径，离线用最后一次拉到的规则 | `internal/mcpserver/policygate.go`（policyJudge）；`internal/mcpserver/core.go`（ExecCommandForProfile 的 gate 段）；`internal/mcpserver/bgtools.go`（后台同款门）；`internal/policy/policy.go`（Evaluate） |
-| probe_connectivity：只测 TCP 建连与耗时、只探测登记过的共同网络组合（不测服务器条目的主地址）、结果只存发起实例本地；经服务器探测执行固定命令、不经命令策略但写审计 | 规格 #142；ADR 0007（命令策略是护栏不是安全边界） |
-| query_topology：按出发点输出所属网络、同在物理局域网、只能经虚拟局域网到达、无共同网络不可达与未登记服务器五段；传入 to 时输出逐对全部共同网络、网络属性，并标记 sshmgr 真正拨号时会优先尝试的网络（与按服务器条目拨号的共用入口同一条候选地址规划）；`detail=true` 展开参数显示地址与设备角色，地址遵守 ExposeHost 主机披露开关；可达行附本实例最新探测结果；只读登记、成功地址缓存与本地观察，不探测、不建 SSH、不写审计、不改成功地址缓存与快照修订号；旧权威端快照固定报错；`from` 为服务器编号且 `to` 为唯一共享地址时，按挂载点约定翻译成这台服务器上的实际路径并说明是否可挂载，主机只用于识别共享存储 | 规格 #234、票 #241、票 #242、票 #243；`internal/mcpserver/query_topology.go`（QueryTopologyForProfile）；`internal/shareaddress/address.go`（Parse 与 Resolve）；`internal/sshbroker/entrydial.go`（PlanServerDialCandidates）；`internal/mcpserver/server.go`（query_topology 注册） |
-| list_shares：默认只读登记与挂载点约定、不做任何现场检测；可选现场检测参数对可见 Linux 与 macOS 可挂载服务器并发只读检测，报告已挂载、未挂载、配置缺失、不可达（附原因说明）四种状态；可挂载范围是挂载密码机密项可写入列表与会话可见服务器取交集，交集为空不返回；旧权威端快照按 ADR 0014 报错 | `internal/mcpserver/list_shares.go`（ListSharesForProfile / annotateSharedStorageMountChecks）；`internal/sharemount/check.go`（固定检测命令）；`internal/store/shared_storage.go`（SharedStorageMountPoint）；`internal/mcpserver/run.go`（hydrateCacheStore 设置快照推荐版本） |
-| mount_share：共享存储持久挂载（Linux 写 fstab 与仅 root 可读凭据文件，macOS 写 autofs 间接映射）；服务器级目录锁带 owner 文件与过期回收；撤销标记版本号不低于快照版本号时拒绝；Linux 先在 /var/run 临时挂载点试挂成功才改写正式配置；macOS 映射改写后先卸载旧 smbfs 挂载再刷新；已挂载且一致时幂等 no-change；密码只经提权会话标准输入写入，结果与审计不含地址；不提供卸载 | 规格 #198、#212；`internal/sharemount/`（service.go / linux.go / darwin.go / marker.go / lock.go / check.go）；`internal/mcpserver/mount_share.go` |
+| probe_connectivity：只测 TCP 建连与耗时、不发送登录信息；只探测有已知线路的组合（同一个网络或互通的局域网，不测服务器条目的主地址）；经受管服务器探测时先判断连通、再对连通地址顺序测 3 次建连取中位数（远端只有整毫秒精度，本机记录到微秒）、结果只存发起实例本地；经服务器探测执行固定命令、不经命令策略但写审计 | 规格 #142；ADR 0007（命令策略是护栏不是安全边界）、ADR 0026；`internal/probe/shellcommand.go`（posixProbeCommand / powerShellProbeCommand）；`internal/probe/service.go`；`internal/models/duration.go` |
+| query_topology：按出发点输出所属网络、同在物理局域网、互通的局域网里的机器、只能经虚拟局域网到达、没有已知线路不可达与未登记服务器五类；传入 to 时输出逐对全部已知线路、线路依据与网络属性，并标记 sshmgr 真正拨号时会优先尝试的网络（与按服务器条目拨号的共用入口同一条候选地址规划，含线路实测结果排序）；`detail=true` 展开参数显示地址与设备角色，地址遵守 ExposeHost 主机披露开关；可达行附本实例最新探测结果；只读登记、成功地址缓存与本地观察，不探测、不建 SSH、不写审计、不改成功地址缓存与快照修订号；旧权威端快照固定报错；`from` 为服务器编号且 `to` 为唯一共享地址时，按挂载点约定翻译成这台服务器上的实际路径并说明是否可挂载，主机只用于识别共享存储 | 规格 #234、票 #241、票 #242、票 #243；ADR 0026；`internal/mcpserver/query_topology.go`（QueryTopologyForProfile）；`internal/shareaddress/address.go`（Parse 与 Resolve）；`internal/sshbroker/entrydial.go`（PlanServerDialCandidates）；`internal/sshbroker/dial_measurements.go`（OrderDialPlanByMeasuredResults）；`internal/mcpserver/server.go`（query_topology 注册） |
+| list_shares：默认只读登记与挂载点约定、不做任何现场检测；每台服务器附 route（same-lan / linked-lan / virtual-lan / none）与 route 为 none 时的 route_notes；可选现场检测参数对可见 Linux 与 macOS 可挂载服务器并发只读检测，报告已挂载、未挂载、配置缺失、不可达（附原因说明）四种状态；可挂载范围是挂载密码机密项可写入列表与会话可见服务器取交集，交集为空不返回；旧权威端快照按 ADR 0014 报错 | ADR 0026；`internal/mcpserver/list_shares.go`（ListSharesForProfile / annotateSharedStorageMountChecks / sharedStorageRouteTable）；`internal/sharereach/reach.go`（BestRoute）；`internal/sharemount/check.go`（固定检测命令）；`internal/store/shared_storage.go`（SharedStorageMountPoint）；`internal/mcpserver/run.go`（hydrateCacheStore 设置快照推荐版本） |
+| mount_share：共享存储持久挂载（Linux 写 fstab 与仅 root 可读凭据文件，macOS 写 autofs 间接映射）；候选地址默认同一物理局域网、互通的局域网、虚拟局域网，再按实测结果重排（明显更慢或最近 10 分钟内连不上的排后）；没有已知线路时报错说明两端网络并建议自动整理，不探测也不写配置；服务器级目录锁带 owner 文件与过期回收；撤销标记版本号不低于快照版本号时拒绝；Linux 先在 /var/run 临时挂载点试挂成功才改写正式配置；macOS 映射改写后先卸载旧 smbfs 挂载再刷新；已挂载且一致时幂等 no-change；密码只经提权会话标准输入写入，结果与审计不含地址；不提供卸载 | 规格 #198、#212；ADR 0026；`internal/sharemount/service.go`（selectCandidate）；`internal/sharemount/selection.go`；`internal/sshbroker/dial_measurements.go`；`internal/sharemount/`（linux.go / darwin.go / marker.go / lock.go / check.go）；`internal/mcpserver/mount_share.go` |
 | query_software_inventory：按 profile 可见范围查询实测软件清单（软件名子串、精确版本、地点、网络、设备、类别、最低暴露级别与系统包条件；含监听端口、暴露级别、来源、采集时间与设备采集状态；`format=csv` 返回同一组条件下的平铺 CSV 总表文本）；客户端在线查询权威端，不可达时固定报错、不回退本地数据 | 票 #185、#343、#347；`internal/mcpserver/softwareinventory.go`；`internal/mcpserver/serve_softwareinventory.go`；`internal/clientops/softwareinventory_forward.go`；`internal/softwareinventory/query.go`；`internal/softwareinventory/csv.go` |
 | collect_software_inventory：请求立即采集；本地面同步执行或登记客户端请求，客户端经权威端转发 | 票 #188；`internal/mcpserver/softwareinventory_collect.go`；`internal/mcpserver/serve_softwareinventory_collect_forward.go`；`internal/clientops/softwareinventory_collect_forward.go` |
 | 确认码与「服务器编号 + 命令完整文本」的哈希绑定、5 分钟有效、单次作废、进程内存不持久化；约 6 位字母数字（字母表去 0/O、1/I/L） | `internal/mcpserver/confirmcode.go`（confirmationTTL / confirmBindingKey / issue / consume / confirmationCodeAlphabet） |

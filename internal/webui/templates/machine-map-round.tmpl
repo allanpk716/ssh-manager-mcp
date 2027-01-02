@@ -1,0 +1,46 @@
+{{define "content"}}
+<section class="machine-map-round"{{if and .MachineMapRound (eq .MachineMapRound.State "running")}} id="machine-map-round" hx-get="/ui/topology/organize/round" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+<h1>自动整理进度</h1>
+{{if .MachineMapRound}}
+<p class="map-round-summary">{{if .MachineMapRound.StageText}}{{.MachineMapRound.StageText}} · {{end}}{{.MachineMapRound.Message}}</p>
+<div class="map-progress" role="status">
+<p>已完成 {{.MachineMapRound.Completed}}/{{.MachineMapRound.Total}} 台</p>
+<progress value="{{.MachineMapRound.Completed}}" max="{{.MachineMapRound.Total}}"></progress>
+</div>
+{{if eq .MachineMapRound.State "running"}}
+<form method="post" action="/ui/topology/organize/cancel">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button type="submit" class="secondary-button">取消整理</button>
+</form>
+{{else if eq .MachineMapRound.State "error"}}
+<div class="notice notice-error"><p>{{.MachineMapRound.Message}}</p></div>
+<div class="inline-form">
+<form method="post" action="/ui/topology/organize">
+<input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+<button type="submit" class="secondary-button">重新整理</button>
+</form>
+<a class="button-link" href="/ui/topology/">返回机器地图</a>
+</div>
+{{else if eq .MachineMapRound.State "cancelled"}}
+<p class="form-success">整理已取消。</p>
+<div class="inline-form"><a class="button-link" href="/ui/topology/">返回机器地图</a></div>
+{{else}}
+<div class="inline-form">
+<a class="primary-button-link button-link" href="/ui/topology/organize/result">查看整理结果</a>
+<a class="button-link" href="/ui/topology/">返回机器地图</a>
+</div>
+{{end}}
+{{if .MachineMapRound.Events}}
+<details class="map-round-events" open>
+<summary>逐台结果</summary>
+<ul>
+{{range .MachineMapRound.Events}}<li>{{.}}</li>{{end}}
+</ul>
+</details>
+{{end}}
+{{else}}
+<p>现在没有进行中的整理。可以在机器地图点「自动整理」。</p>
+<div class="inline-form"><a class="button-link" href="/ui/topology/">返回机器地图</a></div>
+{{end}}
+</section>
+{{end}}

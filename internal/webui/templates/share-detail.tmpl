@@ -30,9 +30,22 @@
 <div class="row-list">
 {{range $index, $server := .ShareDetail.MountableServers}}
 <div class="record-row resource-location-row">
-<span class="row-copy"><strong>{{$server.Name}}</strong><small>状态：{{if eq $server.CheckStatus "mounted"}}已挂上{{else if $server.CheckStatus}}没挂上{{else}}未检查{{end}} · 位置：{{$server.MountPoint}}</small>
+<span class="row-copy"><strong>{{$server.Name}}</strong><small>状态：{{if eq $server.CheckStatus "mounted"}}已挂上{{else if $server.CheckStatus}}没挂上{{else}}未检查{{end}} · 位置：{{$server.MountPoint}} · 线路：{{if $server.RouteLabel}}{{$server.RouteLabel}}{{else}}没有已知线路{{end}}{{if $server.ReachConclusion}} · {{$server.ReachConclusion}}{{if $server.ReachCheckedAt}}（{{$server.ReachCheckedAt}}）{{end}}{{else}} · 还没检查能不能连上{{end}}</small>
 <span class="resource-prompt"><code id="share-prompt-{{$index}}">{{$server.MountPrompt}}</code><button type="button" class="copy-button" data-copy-target="share-prompt-{{$index}}">复制</button></span></span>
 {{if and $.ShareRemoteOperationsAvailable (not (isWindowsShell $server.ShellType)) (ne $server.CheckStatus "mounted")}}
+{{if $server.ReachCanRegisterLink}}
+<form method="post" action="/ui/shares/{{$.ShareDetail.ID}}/link-mount" class="inline-form">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<input type="hidden" name="server_id" value="{{$server.ID}}">
+<button type="submit" class="primary-button">登记互通并挂上</button>
+</form>
+{{else if eq $server.Route "none"}}
+<small class="resource-inline-note">还不知道这台服务器怎么连到网络硬盘。先点「检查能不能连上」。</small>
+<form method="post" action="/ui/shares/{{$.ShareDetail.ID}}/check" class="inline-form">
+<input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+<button type="submit" class="secondary-button">检查能不能连上</button>
+</form>
+{{else}}
 <form method="post" action="/ui/shares/{{$.ShareDetail.ID}}/mount" class="inline-form">
 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
 <input type="hidden" name="server_id" value="{{$server.ID}}">
@@ -43,6 +56,7 @@
 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
 <button type="submit" class="secondary-button">检查</button>
 </form>
+{{end}}
 {{end}}
 {{else if $.ShareRemoteOperationsAvailable}}
 <small class="resource-inline-note">Windows 不用挂。执行命令时会自动出现盘符。</small>

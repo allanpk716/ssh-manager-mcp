@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"io"
 	"net"
+	"os"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"ssh-manager-mcp/internal/probeobserve"
 
 	"ssh-manager-mcp/internal/models"
 	"ssh-manager-mcp/internal/roles"
@@ -88,6 +92,24 @@ func seedSkippedHostKeyCLI(t *testing.T, exec func(command string, stdin io.Read
 	})
 }
 
+func waitCLIProbeResults(t *testing.T) {
+	t.Helper()
+	path, found, err := probeobserve.PathFor("")
+	if err != nil || !found {
+		t.Fatalf("解析本地探测结果文件：%v found=%v", err, found)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("等待后台建连测速写入 %s 超时", path)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func TestOwnerSSHPrintsConnectionNotesToStderr(t *testing.T) {
 	seedSkippedHostKeyCLI(t, func(command string, _ io.Reader) (string, string, int) {
 		return "REMOTE:" + command + "\n", "", 0
@@ -100,6 +122,7 @@ func TestOwnerSSHPrintsConnectionNotesToStderr(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
+	waitCLIProbeResults(t)
 	if !bytes.Contains(stdout.Bytes(), []byte("REMOTE:echo hello")) {
 		t.Fatalf("stdout missing command result: %q", stdout.String())
 	}
@@ -128,6 +151,7 @@ func TestServersProbeShellPrintsConnectionNotesToStderr(t *testing.T) {
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
+	waitCLIProbeResults(t)
 	if !bytes.Contains(stdout.Bytes(), []byte("real shell=posix")) {
 		t.Fatalf("stdout missing probe result: %q", stdout.String())
 	}

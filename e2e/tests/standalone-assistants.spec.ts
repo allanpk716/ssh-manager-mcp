@@ -135,7 +135,7 @@ async function expectChoiceLabelAlignment(page: import("@playwright/test").Page)
     const row = document.querySelector(".assistant-tool-choice");
     const input = row?.querySelector("input[type='radio']");
     const label = row?.querySelector(".assistant-choice-copy");
-    if (row === null || input === null || label === null) {
+    if (row === null || !input || !label) {
       throw new Error("找不到 AI 工具单选项");
     }
     return Math.abs(

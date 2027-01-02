@@ -214,6 +214,106 @@ func TestStoreSourceSuccessCacheLocationByRole(t *testing.T) {
 	}
 }
 
+func TestStoreSourceNamedInstanceSuccessCacheOnAuthorityMachine(t *testing.T) {
+	configRoot := t.TempDir()
+	t.Setenv("APPDATA", configRoot)
+	t.Setenv("XDG_CONFIG_HOME", configRoot)
+	t.Setenv("SSHMGR_CONFIG_ROOT", configRoot)
+	t.Setenv("SSHMGR_CACHE_DIR", "")
+	vaultDir := t.TempDir()
+	t.Setenv("SSHMGR_STORE", filepath.Join(vaultDir, "store.db"))
+	if err := roles.Save(roles.State{Role: roles.RoleServer, SetupComplete: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	source := NewStoreSource(nil, "agent")
+	server := &models.Server{ID: "srv-a", Host: "192.0.2.10"}
+	if err := source.RecordServerDialSuccess(server, sshbroker.DialSuccessRecord{
+		Address: "192.0.2.10", SucceededAt: time.Now(), Duration: 10 * time.Millisecond,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(configRoot, "ssh-manager", "instances", "agent", "ssh-dial-successes.json")
+	if _, err := os.Stat(want); err != nil {
+		t.Fatalf("named instance success cache: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(vaultDir, "ssh-dial-successes.json")); !os.IsNotExist(err) {
+		t.Fatalf("authority directory must not receive the named instance cache, stat err = %v", err)
+	}
+}
+
+func TestStoreSourceServerDialTopologyCarriesNetworkLinks(t *testing.T) {
+	vaultDir := t.TempDir()
+	storePath := filepath.Join(vaultDir, "store.db")
+	t.Setenv("SSHMGR_STORE", storePath)
+	if err := roles.Save(roles.State{Role: roles.RoleStandalone, SetupComplete: true}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := store.GenerateMasterKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(storePath, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.AddSite("家A", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddSite("公司", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetwork(models.Network{Name: "家A局域网", Type: models.NetworkPhysical, SiteName: "家A"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetwork(models.Network{Name: "公司局域网", Type: models.NetworkPhysical, SiteName: "公司"}); err != nil {
+		t.Fatal(err)
+	}
+	local, err := st.AddDevice("本机", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := st.AddDevice("目标服务器", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetworkMembership(local.Name, "家A局域网", "192.0.2.2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetworkMembership(target.Name, "公司局域网", "192.0.2.10"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddNetworkLink("家A局域网", "公司局域网", "", store.WriteSource{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := roles.SetLocalDeviceID(local.ID); err != nil {
+		t.Fatal(err)
+	}
+	added, err := st.AddServerWithCredentialsToDevice(&models.Server{
+		Name: "目标 SSH", Host: "198.51.100.10", Port: 22, User: "u", AuthMethod: models.AuthPassword,
+	}, nil, nil, target.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := st.GetServer(added.ServerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	topology, err := NewStoreSource(st, "").ServerDialTopology(server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := sshbroker.PlanDirectAddresses(
+		topology.TargetMemberships, topology.DialerMemberships, topology.NetworkLinks,
+	)
+	if len(plan.Candidates) != 1 || plan.Candidates[0].Source != sshbroker.DialAddressLinked ||
+		plan.Candidates[0].NetworkName != "公司局域网" {
+		t.Fatalf("topology source must carry links for dial planning: %+v", plan.Candidates)
+	}
+}
+
 // TestStoreSourceMarksDeletedLocalDevice: 单机部署与权威端的本机设备设定指向
 // 已删除设备时，拓扑结果保留这个原因，统一拨号入口才能给出重新设定提示。
 func TestStoreSourceMarksDeletedLocalDevice(t *testing.T) {

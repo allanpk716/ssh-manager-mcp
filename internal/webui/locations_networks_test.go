@@ -89,7 +89,7 @@ func TestLocationsNetworksPageShowsTreeNetworksAndRefusalReasons(t *testing.T) {
 
 	body := locationsNetworksGet(t, handler, cookie, "/ui/more/locations-networks/")
 	for _, want := range []string{
-		"<h1>地点与网络</h1>", "地点", "网络",
+		"<h1>手动管理地点和网络</h1>", "地点", "网络", "返回机器地图",
 		"公司", "一厂区", "3 号楼", "公司 / 一厂区 / 3 号楼",
 		"1 台机器 · 1 个物理网", "下级共 1 台机器", "工作站",
 		"登记其他设备（路由器、网络硬盘等）", `/ui/devices/new`,
