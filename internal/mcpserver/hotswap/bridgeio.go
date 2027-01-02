@@ -283,11 +283,12 @@ func (b *BridgeIO) Close() {
 // ---------------------------------------------------------------------------
 // feeder:真实标准输入的独占读者。
 //
-// 读循环是窥视式的:管道无数据时不发起阻塞读(短暂轮询)。「挂起的读
-// 迟到返回」的字节已离开管道,既回不去也送不到继任——Park(后续代停读)
-// 需要一个「无在飞读」的确定点生效,阻塞读给不出这个点。平台不支持
-// 窥视时退回阻塞读;退位编排会继续等待宿主侧关闭,不在未确认停读时
-// 关闭软件开发工具包读侧。
+// 读循环是窥视式的:先做零超时窥视;管道无数据时按平台等待,Unix 用
+// 带超时的 poll 阻塞,其他平台用退避睡眠。「挂起的读迟到返回」的字节
+// 已离开管道,既回不去也送不到继任——Park(后续代停读)需要一个
+// 「无在飞读」的确定点生效,阻塞读给不出这个点。平台不支持窥视时退回
+// 阻塞读;退位编排会继续等待宿主侧关闭,不在未确认停读时关闭软件开发
+// 工具包读侧。
 //
 // Hold(首代冻结)与 Park(后续代停读)都只在消息边界生效:线上帧是换行
 // 分隔 JSON(串内换行必转义),转发流最后字节是 '\n' 即帧边界。跨请求
@@ -302,12 +303,24 @@ const (
 	feederPump                    // 退位后:转发进泵侧管道
 )
 
-// feederIdlePoll 是窥视无数据时的轮询间隔;peekProbeTimeout 是单次窥视
-// 的卡死探测预算(正常窥视在微秒级返回,超时即认定该句柄形态不可窥视)。
+// feederIdlePoll 是无法使用平台等待时的短睡眠间隔;peekProbeTimeout 是
+// 单次窥视的卡死探测预算(正常窥视在微秒级返回,超时即认定该句柄形态
+// 不可窥视)。
 const (
-	feederIdlePoll   = 2 * time.Millisecond
-	peekProbeTimeout = 250 * time.Millisecond
+	feederIdlePoll             = 2 * time.Millisecond
+	feederIdleBackoffThreshold = time.Second
+	feederIdleBackoffLong      = 25 * time.Millisecond
+	peekProbeTimeout           = 250 * time.Millisecond
 )
+
+// feederIdleBackoff 计算没有平台等待能力时的睡眠时长。连续空闲不足
+// 1 秒时保持 2 毫秒,避免新空闲阶段变慢;超过 1 秒后退到 25 毫秒。
+func feederIdleBackoff(idle time.Duration) time.Duration {
+	if idle < feederIdleBackoffThreshold {
+		return feederIdlePoll
+	}
+	return feederIdleBackoffLong
+}
 
 type feeder struct {
 	in *os.File
@@ -368,6 +381,7 @@ func newFeeder(in, dest *os.File, sdkDelivered *atomic.Int64) *feeder {
 func (f *feeder) loop() {
 	defer close(f.loopDone)
 	buf := make([]byte, 32*1024)
+	var idleSince time.Time
 	for {
 		readable, known, stuck := f.peekProbe()
 		if stuck {
@@ -380,10 +394,13 @@ func (f *feeder) loop() {
 			f.mu.Unlock()
 		}
 		if known && !readable {
+			if idleSince.IsZero() {
+				idleSince = time.Now()
+			}
 			if f.idleCycle() {
 				return // Park 已生效:此后的字节留在管道里归继任
 			}
-			time.Sleep(feederIdlePoll)
+			waitReadable(f.in, time.Since(idleSince))
 			continue
 		}
 		if !f.beginRealRead() {
@@ -391,6 +408,9 @@ func (f *feeder) loop() {
 		}
 		n, rerr := f.in.Read(buf) // 不持锁读:状态切换只动锁内状态
 		f.finishRealRead()
+		if n > 0 {
+			idleSince = time.Time{} // 已重新收到数据,连续空闲时长从零开始。
+		}
 		f.mu.Lock()
 		if f.dead {
 			f.mu.Unlock()

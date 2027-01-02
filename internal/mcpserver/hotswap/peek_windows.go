@@ -5,6 +5,7 @@ package hotswap
 import (
 	"os"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -31,4 +32,10 @@ func peekReadable(f *os.File) (readable, ok bool) {
 		return true, true
 	}
 	return false, false
+}
+
+// waitReadable 在 Windows 窥视无数据后按连续空闲时长退避睡眠。此处没有
+// 可用的阻塞等待原语,短暂空闲保持 2 毫秒,超过 1 秒后退到 25 毫秒。
+func waitReadable(f *os.File, idle time.Duration) {
+	time.Sleep(feederIdleBackoff(idle))
 }
