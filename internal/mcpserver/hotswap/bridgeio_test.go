@@ -479,6 +479,81 @@ func TestBridgeIOParkAndFreeze(t *testing.T) {
 	}
 }
 
+// TestBridgeIOLongIdleDeliversParksAndCloses 覆盖长时间空闲后的关键
+// 语义:第一条请求仍要及时送达软件开发工具包;Park 要在 1 秒内生效,
+// 之后写入的字节要留在真实输入管道里;Close 也要及时返回。
+func TestBridgeIOLongIdleDeliversParksAndCloses(t *testing.T) {
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		inR.Close()
+		inW.Close()
+		t.Fatal(err)
+	}
+	b, err := hotswap.NewBridgeIO(inR, outW, true)
+	if err != nil {
+		inR.Close()
+		inW.Close()
+		outR.Close()
+		outW.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		b.Close()
+		inR.Close()
+		inW.Close()
+		outR.Close()
+		outW.Close()
+	})
+	conn, err := b.Transport().Connect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(1100 * time.Millisecond)
+	request := `{"jsonrpc":"2.0","id":81,"method":"ping"}` + "\n"
+	if _, err := inW.WriteString(request); err != nil {
+		t.Fatal(err)
+	}
+	readCtx, cancelRead := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancelRead()
+	message, err := conn.Read(readCtx)
+	if err != nil {
+		t.Fatalf("request after long idle was not delivered promptly: %v", err)
+	}
+	if method := message.(*jsonrpc.Request).Method; method != "ping" {
+		t.Fatalf("delivered request method = %q, want %q", method, "ping")
+	}
+
+	if !b.Park() {
+		t.Fatal("Park must succeed after long idle")
+	}
+	if !b.WaitFrozen(900 * time.Millisecond) {
+		t.Fatal("Park did not freeze within 900ms after long idle")
+	}
+	parked := `{"jsonrpc":"2.0","id":82,"method":"parked"}` + "\n"
+	if _, err := inW.WriteString(parked); err != nil {
+		t.Fatal(err)
+	}
+	if got := readLineWithTimeout(t, "parked bytes in the real input pipe", inR, 500*time.Millisecond); got != parked {
+		t.Fatalf("parked bytes were consumed; real input pipe contains %q", got)
+	}
+
+	closeDone := make(chan struct{})
+	go func() {
+		b.Close()
+		close(closeDone)
+	}()
+	select {
+	case <-closeDone:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not return within 1s after long idle")
+	}
+}
+
 // 确认 copier phase1 的排干信号在 SDK 写端关闭后置位。
 func TestBridgeIOCopierPhase1Done(t *testing.T) {
 	b, _, _ := newTestIO(t)
