@@ -422,11 +422,13 @@ func (p *autoUpdateMCPProcess) handshake(t *testing.T) {
 func (p *autoUpdateMCPProcess) waitReloadSelfVersion(t *testing.T, want string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
+	var last json.RawMessage
 	for id := int64(3); time.Now().Before(deadline); id++ {
 		result, err := p.callTool(id, "reload_self")
 		if err != nil {
 			t.Fatalf("reload_self: %v", err)
 		}
+		last = result
 		var envelope struct {
 			StructuredContent struct {
 				Version string `json:"version"`
@@ -440,7 +442,7 @@ func (p *autoUpdateMCPProcess) waitReloadSelfVersion(t *testing.T, want string) 
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Fatalf("same MCP session did not answer from version %s", want)
+	t.Fatalf("same MCP session did not answer from version %s; last reload_self: %s\nstderr:\n%s", want, last, p.stderrText(t))
 }
 
 func (p *autoUpdateMCPProcess) stderrText(t *testing.T) string {
@@ -750,6 +752,26 @@ func startAutoUpdateE2ERun(t *testing.T, e2e *autoUpdateE2E, corruptChecksum, di
 			t.Fatal(err)
 		}
 	}
+
+	// 失败时留下现场:状态文件、审计记录、程序目录内容。
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		instanceDir := filepath.Join(authority.clientEnv["SSHMGR_CONFIG_ROOT"], "ssh-manager", "instances", "laptop")
+		for _, path := range []string{
+			filepath.Join(instanceDir, "auto-update-state.json"),
+			filepath.Join(instanceDir, "cache-audit.log"),
+			updater.SignalPath(clientBinary),
+		} {
+			blob, err := os.ReadFile(path)
+			t.Logf("%s: err=%v\n%s", filepath.Base(path), err, blob)
+		}
+		entries, _ := os.ReadDir(filepath.Dir(clientBinary))
+		for _, entry := range entries {
+			t.Logf("程序目录：%s", entry.Name())
+		}
+	})
 
 	return &autoUpdateE2ERun{
 		e2e:          e2e,
