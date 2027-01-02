@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -169,6 +170,39 @@ func TestRunOnceReportsFailureStatusAndNeverRunsWhenUpdateFails(t *testing.T) {
 	}
 	if manager.Status() != string(StatusDownloadFailed) {
 		t.Fatalf("Status = %q, want %q", manager.Status(), StatusDownloadFailed)
+	}
+}
+
+func TestRunOnceStateLockCoversConcurrentManagers(t *testing.T) {
+	cfg := baseConfig(t)
+	var calls atomic.Int64
+	cfg.RunUpdate = func(context.Context, RunRequest) error {
+		calls.Add(1)
+		return errors.New("network failed")
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		manager := New(cfg)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, _ = manager.RunOnce(context.Background())
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if calls.Load() != 1 {
+		t.Fatalf("two managers sharing one state file must run only one update, calls=%d", calls.Load())
+	}
+	state, err := readState(cfg.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state == nil || state.Count != 1 || state.Status != StatusDownloadFailed {
+		t.Fatalf("failure state = %+v, want exactly one recorded failure", state)
 	}
 }
 

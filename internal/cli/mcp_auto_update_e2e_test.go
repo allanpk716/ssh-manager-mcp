@@ -313,6 +313,7 @@ type autoUpdateMCPProcess struct {
 	stdin  io.WriteCloser
 	lines  chan string
 	stderr *os.File
+	env    map[string]string
 }
 
 func startAutoUpdateMCP(t *testing.T, binary string, env map[string]string) *autoUpdateMCPProcess {
@@ -336,7 +337,9 @@ func startAutoUpdateMCP(t *testing.T, binary string, env map[string]string) *aut
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	process := &autoUpdateMCPProcess{cmd: cmd, stdin: stdin, lines: make(chan string, 128), stderr: stderrFile}
+	process := &autoUpdateMCPProcess{
+		cmd: cmd, stdin: stdin, lines: make(chan string, 128), stderr: stderrFile, env: env,
+	}
 	go func() {
 		scanner := bufio.NewScanner(stdout)
 		scanner.Buffer(make([]byte, 0, 64<<10), 4<<20)
@@ -348,14 +351,60 @@ func startAutoUpdateMCP(t *testing.T, binary string, env map[string]string) *aut
 		}
 	}()
 	t.Cleanup(func() {
-		_ = stdin.Close()
+		stopAutoUpdateMCP(t, process)
+	})
+	return process
+}
+
+func stopAutoUpdateMCP(t *testing.T, process *autoUpdateMCPProcess) {
+	t.Helper()
+	if process == nil {
+		return
+	}
+	_ = process.stdin.Close()
+	waitDone := make(chan error, 1)
+	go func() { waitDone <- process.cmd.Wait() }()
+	select {
+	case <-waitDone:
+	case <-time.After(5 * time.Second):
 		if process.cmd.Process != nil {
 			_ = process.cmd.Process.Kill()
 		}
-		_ = process.cmd.Wait()
-		_ = stderrFile.Close()
-	})
-	return process
+		<-waitDone
+	}
+	_ = process.stderr.Close()
+	if runtime.GOOS == "windows" {
+		waitAutoUpdateCacheAuditReleased(t, process.env)
+	}
+}
+
+func waitAutoUpdateCacheAuditReleased(t *testing.T, env map[string]string) {
+	t.Helper()
+	root := env["SSHMGR_CONFIG_ROOT"]
+	if root == "" {
+		return
+	}
+	path := filepath.Join(root, "ssh-manager", "instances", "laptop", "cache-audit.log")
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	var lastErr error
+	for {
+		renamed := path + ".rename-check"
+		lastErr = os.Rename(path, renamed)
+		if lastErr == nil {
+			if restoreErr := os.Rename(renamed, path); restoreErr != nil {
+				t.Errorf("恢复实例审计日志 %s 失败：%v", path, restoreErr)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("10 秒内实例审计日志仍被接手的进程占用：%v", lastErr)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (p *autoUpdateMCPProcess) sendJSON(value any) error {

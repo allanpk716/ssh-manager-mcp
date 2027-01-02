@@ -108,7 +108,7 @@ func cachedSnapshotRevision(instance string) (int64, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	blob, err := os.ReadFile(bin)
+	blob, err := readAtomicallyReplacedFile(bin)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return 0, false, nil

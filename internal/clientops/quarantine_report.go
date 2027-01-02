@@ -84,7 +84,7 @@ func QuarantineReport(loadErr error) (string, bool) {
 // record can supersede the manifest (never pulled, or the quarantine deleted
 // the meta in §2 step 5). onRecord=true: fresh is the strict ts > pulled_at.
 func manifestVersusMeta(ts int64, metaPath string) (fresh, onRecord bool) {
-	mb, err := os.ReadFile(metaPath)
+	mb, err := readAtomicallyReplacedFile(metaPath)
 	if err != nil {
 		return false, false
 	}
@@ -98,7 +98,7 @@ func manifestVersusMeta(ts int64, metaPath string) (fresh, onRecord bool) {
 // metaOnRecord reports whether a parseable cache.meta.json exists — i.e. a
 // successful pull is on record for this cache dir.
 func metaOnRecord(metaPath string) bool {
-	mb, err := os.ReadFile(metaPath)
+	mb, err := readAtomicallyReplacedFile(metaPath)
 	if err != nil {
 		return false
 	}

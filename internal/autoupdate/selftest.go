@@ -17,13 +17,83 @@ import (
 
 const selfTestEnv = "SSHMGR_UPDATE_SELFTEST"
 const selfTestTimeout = 30 * time.Second
+const selfTestTotalTimeout = 60 * time.Second
+const selfTestMaxAttempts = 3
+const selfTestRetryInterval = time.Second
+const selfTestStderrLimit = 2 << 10
 const selfTestLineLimit = 16 << 20
 
 func runSelfTest(ctx context.Context, cfg Config, staged, targetVersion string) error {
-	// 上限从升级的 ctx 派生：桥退出或换手取消升级时，自检子进程立即终止。
-	ctx, cancel := context.WithTimeout(ctx, selfTestTimeout)
+	ctx, cancel := context.WithTimeout(ctx, selfTestTotalTimeout)
 	defer cancel()
-	cmd := selfTestCommand(ctx, cfg, staged, targetVersion)
+	return runSelfTestWithRetry(ctx, cfg, staged, targetVersion, runSelfTestOnce, selfTestRetryInterval)
+}
+
+func runSelfTestWithRetry(
+	ctx context.Context,
+	cfg Config,
+	staged, targetVersion string,
+	attempt func(context.Context, Config, string, string) error,
+	retryInterval time.Duration,
+) error {
+	for attemptNumber := 1; attemptNumber <= selfTestMaxAttempts; attemptNumber++ {
+		err := attempt(ctx, cfg, staged, targetVersion)
+		if err == nil {
+			return nil
+		}
+		if !selfTestShouldRetry(err) {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if attemptNumber == selfTestMaxAttempts {
+			return err
+		}
+		timer := time.NewTimer(retryInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return nil
+}
+
+func selfTestShouldRetry(err error) bool {
+	if err == nil {
+		return false
+	}
+	var mismatch selfTestVersionMismatch
+	if errors.As(err, &mismatch) || errors.Is(err, errSelfTestNoTools) {
+		return false
+	}
+	return true
+}
+
+func runSelfTestOnce(ctx context.Context, cfg Config, staged, targetVersion string) (returnErr error) {
+	// 单次上限从升级的 ctx 派生：桥退出或换手取消升级时，自检子进程立即终止。
+	attemptCtx, cancel := context.WithTimeout(ctx, selfTestTimeout)
+	defer cancel()
+	var stderr *selfTestStderrBuffer
+	defer func() {
+		if returnErr != nil {
+			output := ""
+			if stderr != nil {
+				output = strings.TrimSpace(stderr.String())
+			}
+			if output != "" {
+				returnErr = selfTestErrorWithOutput(fmt.Errorf(
+					"%w\n桥自检错误输出(最后 %d 字节):\n%s",
+					returnErr, selfTestStderrLimit, output,
+				), cfg.Token)
+				return
+			}
+			returnErr = selfTestErrorWithOutput(returnErr, cfg.Token)
+		}
+	}()
+	cmd := selfTestCommand(attemptCtx, cfg, staged, targetVersion)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -32,7 +102,8 @@ func runSelfTest(ctx context.Context, cfg Config, staged, targetVersion string) 
 	if err != nil {
 		return err
 	}
-	cmd.Stderr = io.Discard
+	stderr = &selfTestStderrBuffer{limit: selfTestStderrLimit}
+	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -68,16 +139,72 @@ func runSelfTest(ctx context.Context, cfg Config, staged, targetVersion string) 
 		return err
 	}
 	if len(response.Tools) == 0 {
-		return errors.New("tools/list returned no tools")
+		return errSelfTestNoTools
 	}
 	if updater.NormalizeVersionOutput(bridgeVersion) != updater.NormalizeVersionOutput(targetVersion) {
-		return fmt.Errorf("bridge version %q does not match target %q", bridgeVersion, targetVersion)
+		return selfTestVersionMismatch{actual: bridgeVersion, target: targetVersion}
 	}
 	if err := stdin.Close(); err != nil {
 		return err
 	}
 	waited = true
 	return cmd.Wait()
+}
+
+var errSelfTestNoTools = errors.New("tools/list returned no tools")
+
+type selfTestVersionMismatch struct {
+	actual string
+	target string
+}
+
+func (e selfTestVersionMismatch) Error() string {
+	return fmt.Sprintf("bridge version %q does not match target %q", e.actual, e.target)
+}
+
+type selfTestStderrBuffer struct {
+	limit int
+	data  []byte
+}
+
+func (b *selfTestStderrBuffer) Write(p []byte) (int, error) {
+	if b.limit <= 0 {
+		return len(p), nil
+	}
+	b.data = append(b.data, p...)
+	if len(b.data) > b.limit {
+		b.data = append([]byte(nil), b.data[len(b.data)-b.limit:]...)
+	}
+	return len(p), nil
+}
+
+func (b *selfTestStderrBuffer) String() string {
+	return string(b.data)
+}
+
+type redactedSelfTestError struct {
+	cause   error
+	message string
+}
+
+func (e *redactedSelfTestError) Error() string { return e.message }
+func (e *redactedSelfTestError) Unwrap() error { return e.cause }
+
+func selfTestErrorWithOutput(err error, token string) error {
+	if err == nil {
+		return nil
+	}
+	return &redactedSelfTestError{
+		cause:   err,
+		message: redactSelfTestText(err.Error(), token),
+	}
+}
+
+func redactSelfTestText(text, token string) string {
+	if token == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, token, "[已替换的项目令牌]")
 }
 
 func selfTestCommand(ctx context.Context, cfg Config, staged, targetVersion string) *exec.Cmd {

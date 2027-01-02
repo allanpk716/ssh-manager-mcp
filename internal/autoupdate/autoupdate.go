@@ -318,6 +318,18 @@ func (m *Manager) runOnce(ctx context.Context) (Result, error) {
 	}
 
 	target := withLeadingV(snap.RecommendedVersion)
+	if cfg.StatePath == "" {
+		return Result{Target: target}, errors.New("automatic update state path is empty")
+	}
+	stateLock, lockErr := updater.AcquireProgramUpdateLock(cfg.StatePath)
+	if lockErr != nil {
+		if errors.Is(lockErr, updater.ErrProgramUpdateBusy) {
+			return Result{Target: target}, nil
+		}
+		return Result{Target: target}, lockErr
+	}
+	defer stateLock.Unlock()
+
 	if state, stateErr := readState(cfg.StatePath); stateErr == nil && state != nil && state.TargetVersion != target {
 		_ = os.Remove(cfg.StatePath)
 	} else if stateErr != nil {

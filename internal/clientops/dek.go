@@ -2,7 +2,9 @@ package clientops
 
 import (
 	"errors"
+	"io/fs"
 
+	"ssh-manager-mcp/internal/paths"
 	"ssh-manager-mcp/internal/store"
 )
 
@@ -32,5 +34,26 @@ func loadOrCreateDEK(instance string) ([]byte, error) {
 // surfaces as store.ErrNotFound — the caller reports "run cache pull first".
 // Takes an instance name ("" = default instance).
 func loadDEK(instance string) ([]byte, error) {
-	return DekProvider(instance).Get()
+	provider := DekProvider(instance)
+	var providerPath string
+	switch fileProvider := provider.(type) {
+	case store.FileKeyProvider:
+		providerPath = fileProvider.Path
+	case *store.FileKeyProvider:
+		providerPath = fileProvider.Path
+	default:
+		return provider.Get()
+	}
+	path, pathErr := paths.CacheDekPathFor(instance)
+	if pathErr != nil || path == "" || providerPath != path {
+		return provider.Get()
+	}
+	blob, err := readAtomicallyReplacedFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, store.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return blob, nil
 }
